@@ -142,8 +142,10 @@ Organisation du code (dossier `autotranscript/`) :
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions
 (`.github/workflows/installateur-windows.yml`, dossier `installer/`) : il embarque une
-version privée de Python et toutes les bibliothèques. Pour publier une nouvelle version,
-il suffit d'envoyer une étiquette (tag) `v1.2.3` sur GitHub.
+version privée de Python et toutes les bibliothèques. Pour publier une nouvelle version :
+onglet **Actions › Installateur Windows › Run workflow**, en indiquant le numéro de version
+(par exemple `1.1.0`). L'installateur est testé sur Windows avec de vrais modèles avant
+d'être publié.
 
 Lancer les tests (après un premier démarrage) :
 

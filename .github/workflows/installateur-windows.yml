@@ -1,6 +1,7 @@
 # Crée l'installateur Windows sur une machine Windows de GitHub.
-# - Lancement manuel (onglet « Actions ») : construit et teste, l'installateur
-#   est disponible dans les « artifacts » du lancement.
+# - Lancement manuel (onglet « Actions » › « Run workflow ») : construit et teste.
+#   Si un numéro de version est indiqué (ex. 1.2.0), publie aussi une release.
+#   Sans numéro, l'installateur est seulement disponible dans les « artifacts ».
 # - Envoi d'une étiquette « v1.2.3 » : construit, teste et publie une release.
 name: Installateur Windows
 
@@ -8,6 +9,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Numéro de version à publier (ex. 1.2.0). Laisser vide pour un simple test."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -40,12 +46,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Créer l'installateur
+        env:
+          VERSION_DEMANDEE: ${{ inputs.version }}
         run: |
           if ($env:GITHUB_REF_TYPE -eq "tag") {
             $version = $env:GITHUB_REF_NAME.TrimStart("v")
+          } elseif ($env:VERSION_DEMANDEE) {
+            $version = $env:VERSION_DEMANDEE.Trim().TrimStart("v")
           } else {
             $version = & "build\Auto Transcript\python\python.exe" -c "import autotranscript; print(autotranscript.__version__)"
           }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Numéro de version invalide : $version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc /Qp "/DAppVersion=$version" installer\auto-transcript.iss
@@ -58,9 +70,11 @@ jobs:
           path: dist/*.exe
 
       - name: Publier la release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.version != ''
         uses: softprops/action-gh-release@v2
         with:
-          name: Auto Transcript ${{ github.ref_name }}
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Auto Transcript v${{ env.VERSION }}
           body_path: installer/notes-de-version.md
           files: dist/*.exe
