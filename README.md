@@ -19,7 +19,20 @@ Ce que l'application sait faire :
 
 ---
 
-## 1. Installation (une seule fois)
+## 1. Installation
+
+### Windows : l'installateur (le plus simple)
+
+1. Ouvrez la page des [versions publiées (Releases)](https://github.com/supaflakes/auto-transcript/releases/latest)
+   et téléchargez **AutoTranscript-Installateur-….exe**.
+2. Double-cliquez dessus. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur
+   **Informations complémentaires** puis **Exécuter quand même** (l'application n'est pas signée
+   par un éditeur payant, ce message est normal).
+3. Lancez **Auto Transcript** depuis le menu Démarrer ou le Bureau.
+
+Tout est inclus, il n'y a rien d'autre à installer. Passez directement à la partie 3.
+
+### Mac, Linux, ou Windows sans l'installateur
 
 L'application a besoin de **Python**, un programme gratuit qui permet de la faire fonctionner.
 
@@ -30,7 +43,7 @@ L'application a besoin de **Python**, un programme gratuit qui permet de la fair
 2. Téléchargez ce dossier (bouton vert **Code › Download ZIP** sur GitHub) et décompressez-le
    où vous voulez (par exemple dans *Documents*).
 
-## 2. Lancer l'application
+## 2. Lancer l'application (sans l'installateur)
 
 Double-cliquez sur le fichier qui correspond à votre ordinateur :
 
@@ -126,6 +139,11 @@ Organisation du code (dossier `autotranscript/`) :
 | `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt` |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan |
 | `server.py`, `static/` | Serveur local et interface |
+
+L'installateur Windows est fabriqué automatiquement par GitHub Actions
+(`.github/workflows/installateur-windows.yml`, dossier `installer/`) : il embarque une
+version privée de Python et toutes les bibliothèques. Pour publier une nouvelle version,
+il suffit d'envoyer une étiquette (tag) `v1.2.3` sur GitHub.
 
 Lancer les tests (après un premier démarrage) :
 

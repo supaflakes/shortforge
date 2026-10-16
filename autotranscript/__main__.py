@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import socket
 import threading
 import time
@@ -31,6 +32,14 @@ def main() -> None:
     import uvicorn
 
     from .server import app
+
+    if os.name == "nt":  # titre de la fenêtre noire sous Windows
+        try:
+            import ctypes
+
+            ctypes.windll.kernel32.SetConsoleTitleW("Auto Transcript")
+        except Exception:
+            pass
 
     port = _free_port(args.port)
     url = f"http://127.0.0.1:{port}"

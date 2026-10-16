@@ -6,3 +6,7 @@ __pycache__/
 
 # Modèles téléchargés (plusieurs Go)
 modeles/
+
+# Fabrication de l installateur Windows
+build/
+dist/
