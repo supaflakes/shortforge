@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auto Transcript</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%235b5bd6'/%3E%3Cpath d='M7 9v6M10 7v10M13 10v4M16 8v8' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6"/><path d="M7 9v6M10 7v10M13 10v4M16 8v8"/></svg>
+      <span>Auto Transcript</span>
+    </div>
+    <p class="tagline">Transcrivez vos fichiers audio et vidéo, directement sur votre ordinateur. Rien n'est envoyé sur Internet.</p>
+  </header>
+
+  <main>
+    <!-- Modèles -->
+    <section class="card" id="models-card">
+      <button class="card-toggle" id="models-toggle" aria-expanded="true">
+        <h2>Modèles de transcription</h2>
+        <span class="toggle-label" id="models-summary"></span>
+        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div id="models-body">
+        <p class="hint">Un modèle se télécharge une seule fois. Ensuite, la transcription fonctionne sans Internet.</p>
+        <ul class="model-list" id="model-list"></ul>
+      </div>
+    </section>
+
+    <!-- Nouvelle transcription -->
+    <section class="card" id="setup-card">
+      <h2><span class="step">1</span> Choisissez un fichier</h2>
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="file-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+        <span class="dz-title" id="dz-title">Glissez votre fichier audio ou vidéo ici</span>
+        <span class="dz-sub" id="dz-sub">ou cliquez pour le choisir (MP3, WAV, M4A, MP4, MOV, MKV…)</span>
+      </label>
+
+      <h2><span class="step">2</span> Réglages</h2>
+      <div class="grid">
+        <label class="field">
+          <span>Modèle</span>
+          <select id="model-select"></select>
+        </label>
+        <label class="field">
+          <span>Langue parlée</span>
+          <select id="language-select"><option value="">Détection automatique</option></select>
+        </label>
+      </div>
+
+      <label class="switch">
+        <input type="checkbox" id="diarize">
+        <span class="switch-ui" aria-hidden="true"></span>
+        <span>
+          <strong>Distinguer les personnes qui parlent</strong>
+          <small>Le texte indiquera « Personne 1 », « Personne 2 »… (un peu plus long)</small>
+        </span>
+      </label>
+      <div class="indent" id="speakers-row" hidden>
+        <label class="field inline">
+          <span>Nombre de personnes</span>
+          <select id="speakers-select">
+            <option value="0">Je ne sais pas (automatique)</option>
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+            <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+            <option value="7">7</option><option value="8">8</option>
+          </select>
+        </label>
+        <p class="hint small">Si vous le connaissez, indiquez-le : le résultat sera bien plus fiable.</p>
+      </div>
+
+      <p class="notice" id="setup-notice" hidden></p>
+      <button class="btn primary big" id="start-btn" disabled>Lancer la transcription</button>
+    </section>
+
+    <!-- Progression -->
+    <section class="card" id="progress-card" hidden>
+      <h2>Transcription en cours</h2>
+      <p class="file-name" id="progress-file"></p>
+      <div class="bar"><div id="progress-bar"></div></div>
+      <div class="progress-info">
+        <span id="progress-stage">Préparation…</span>
+        <span id="progress-percent">0 %</span>
+      </div>
+      <p class="hint small" id="progress-eta"></p>
+      <button class="btn" id="cancel-btn">Annuler</button>
+    </section>
+
+    <!-- Résultat -->
+    <section class="card" id="result-card" hidden>
+      <div class="result-head">
+        <h2>Transcription terminée</h2>
+        <button class="btn" id="new-btn">Nouvelle transcription</button>
+      </div>
+      <p class="file-name" id="result-file"></p>
+      <ul class="facts" id="result-facts"></ul>
+      <div id="result-warnings"></div>
+
+      <div id="names-section" hidden>
+        <h3>Nommer les personnes <small>(facultatif)</small></h3>
+        <p class="hint small">Écoutez le début du fichier et remplacez « Personne 1 », « Personne 2 »… par les vrais prénoms. Donnez le même nom à deux personnes pour les fusionner.</p>
+        <div class="names" id="names"></div>
+      </div>
+
+      <h3>Exporter</h3>
+      <div class="formats" id="formats">
+        <label class="format">
+          <input type="radio" name="format" value="texte" checked>
+          <span class="format-ui"><strong>Texte</strong><small>Fichier .txt avec tout le texte</small></span>
+        </label>
+        <label class="format">
+          <input type="radio" name="format" value="word">
+          <span class="format-ui"><strong>Word</strong><small>Document .docx mis en page</small></span>
+        </label>
+        <label class="format" id="format-dialogue">
+          <input type="radio" name="format" value="dialogue">
+          <span class="format-ui"><strong>Dialogue</strong><small>Une réplique par personne (.txt)</small></span>
+        </label>
+        <label class="format">
+          <input type="radio" name="format" value="srt">
+          <span class="format-ui"><strong>Sous-titres</strong><small>Fichier .srt pour DaVinci Resolve</small></span>
+        </label>
+      </div>
+      <p class="notice" id="dialogue-notice" hidden>Pour un dialogue, cochez « Distinguer les personnes qui parlent » avant de lancer la transcription. Sans cela, le fichier contiendra le texte découpé en paragraphes.</p>
+
+      <div class="options" id="text-options">
+        <label class="check" id="opt-speakers-wrap"><input type="checkbox" id="opt-speakers" checked> Afficher les noms des personnes</label>
+        <label class="check"><input type="checkbox" id="opt-timestamps"> Afficher le minutage (ex. [00:01:23])</label>
+      </div>
+
+      <div class="options" id="srt-options" hidden>
+        <label class="field range">
+          <span>Nombre de mots maximum par sous-titre : <strong id="wps-value">3</strong></span>
+          <input type="range" id="opt-wps" min="1" max="10" value="3">
+          <span class="range-scale"><span>1</span><span>Style TikTok : 2 à 4</span><span>10</span></span>
+        </label>
+        <label class="check"><input type="checkbox" id="opt-upper"> Tout en MAJUSCULES</label>
+        <label class="check"><input type="checkbox" id="opt-punct"> Retirer la ponctuation (virgules, points…)</label>
+        <label class="check"><input type="checkbox" id="opt-sentences" checked> Ne pas mélanger deux phrases dans un même sous-titre</label>
+        <details class="tip">
+          <summary>Comment importer les sous-titres dans DaVinci Resolve ?</summary>
+          <ol>
+            <li>Dans DaVinci Resolve, ouvrez votre projet, page <em>Edit</em> (montage).</li>
+            <li>Menu <em>File › Import › Subtitle…</em> (Fichier › Importer › Sous-titres) et choisissez le fichier <em>.srt</em>.</li>
+            <li>Le fichier apparaît dans le <em>Media Pool</em> : faites-le glisser sur la timeline, au tout début (00:00:00:00) si votre vidéo commence au début de la timeline.</li>
+            <li>Pour changer la police, la taille ou la position : sélectionnez la piste de sous-titres puis ouvrez l'<em>Inspector</em>.</li>
+          </ol>
+        </details>
+      </div>
+
+      <button class="btn primary big" id="download-btn">Télécharger</button>
+
+      <h3>Aperçu du fichier</h3>
+      <pre class="preview" id="preview"></pre>
+    </section>
+  </main>
+
+  <footer class="foot" id="foot"></footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

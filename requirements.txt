@@ -1,0 +1,9 @@
+# Bibliothèques nécessaires (installées automatiquement par le lanceur).
+faster-whisper>=1.1.1,<2   # moteur de transcription Whisper
+av>=12                     # lecture des fichiers audio et vidéo (FFmpeg intégré)
+sherpa-onnx>=1.12.0,<2     # séparation des voix (qui parle ?)
+numpy>=1.24
+python-docx>=1.1           # export Word
+starlette>=0.37            # petit serveur web local pour l'interface
+uvicorn>=0.29
+certifi                    # certificats pour télécharger les modèles en HTTPS

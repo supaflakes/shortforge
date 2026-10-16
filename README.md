@@ -1,0 +1,135 @@
+# Auto Transcript
+
+Transformez un fichier **audio ou vidéo** en texte, directement sur votre ordinateur.
+Rien n'est envoyé sur Internet : la transcription est faite par un modèle **Whisper**
+(par exemple *Whisper Large V3 Turbo*) que l'application télécharge une seule fois.
+
+Ce que l'application sait faire :
+
+- transcrire un fichier audio (MP3, WAV, M4A…) ou vidéo (MP4, MOV, MKV…) ;
+- **distinguer les personnes** qui parlent (Personne 1, Personne 2…), et vous laisser
+  les renommer (« Marie », « Paul »…) ;
+- exporter le résultat en :
+  - **Texte** (`.txt`) ;
+  - **Word** (`.docx`) ;
+  - **Dialogue** (`.txt`, une réplique par personne) ;
+  - **Sous-titres** (`.srt`) à importer dans **DaVinci Resolve**, avec le nombre de mots
+    par sous-titre que vous voulez (2 à 4 mots pour un style TikTok), en majuscules ou
+    sans ponctuation si vous le souhaitez.
+
+---
+
+## 1. Installation (une seule fois)
+
+L'application a besoin de **Python**, un programme gratuit qui permet de la faire fonctionner.
+
+1. Allez sur <https://www.python.org/downloads/> et installez **Python 3.12**
+   (les versions 3.10 à 3.13 fonctionnent aussi).
+   - **Sur Windows** : sur le premier écran de l'installation, cochez bien la case
+     **« Add python.exe to PATH »**.
+2. Téléchargez ce dossier (bouton vert **Code › Download ZIP** sur GitHub) et décompressez-le
+   où vous voulez (par exemple dans *Documents*).
+
+## 2. Lancer l'application
+
+Double-cliquez sur le fichier qui correspond à votre ordinateur :
+
+| Ordinateur | Fichier à ouvrir |
+|---|---|
+| Windows | `Lancer-Windows.bat` |
+| Mac | `Lancer-Mac.command` |
+| Linux | `Lancer-Linux.sh` |
+
+Une fenêtre noire (le « terminal ») s'ouvre, puis l'application s'affiche dans votre
+navigateur internet.
+
+- **La première fois**, l'installation des bibliothèques prend quelques minutes.
+- **Laissez la fenêtre noire ouverte** pendant que vous utilisez l'application.
+  Pour arrêter l'application, fermez simplement cette fenêtre.
+- **Sur Mac**, si un message dit que le fichier « ne peut pas être ouvert », faites un
+  **clic droit › Ouvrir** sur `Lancer-Mac.command`, puis confirmez.
+
+## 3. Utilisation
+
+1. **Téléchargez un modèle** dans la partie « Modèles de transcription ».
+   *Whisper Large V3 Turbo* (1,6 Go) est recommandé. Le téléchargement ne se fait qu'une fois.
+2. **Glissez votre fichier** audio ou vidéo dans la zone prévue.
+3. Choisissez la **langue** (ou laissez « Détection automatique »).
+4. Pour savoir qui parle, activez **« Distinguer les personnes qui parlent »**.
+   Si vous connaissez le nombre de personnes, indiquez-le : le résultat sera bien plus fiable.
+5. Cliquez sur **Lancer la transcription** et patientez. Une barre indique l'avancement.
+6. Une fois terminé : donnez un nom à chaque personne si vous le souhaitez, choisissez le
+   format d'export, regardez l'aperçu, puis cliquez sur **Télécharger**.
+   Vous pouvez télécharger plusieurs formats à partir de la même transcription.
+
+> Astuce : si deux « personnes » sont en réalité la même, donnez-leur le même nom : leurs
+> répliques seront fusionnées.
+
+## 4. Importer les sous-titres dans DaVinci Resolve
+
+1. Dans l'application, choisissez **Sous-titres**, réglez le nombre de mots par sous-titre
+   (3 par exemple), puis téléchargez le fichier `.srt`.
+2. Dans DaVinci Resolve, page **Edit**, menu **File › Import › Subtitle…**, choisissez le
+   fichier `.srt`.
+3. Faites glisser le fichier qui apparaît dans le *Media Pool* sur la timeline, au début.
+4. Pour modifier la police, la taille ou la position des sous-titres : sélectionnez la piste
+   de sous-titres et ouvrez l'**Inspector**.
+
+Les sous-titres ne mélangent jamais deux personnes, et (si l'option est cochée) jamais
+deux phrases. Les mots sont répartis équitablement : avec 3 mots maximum, une phrase de
+4 mots donne 2 + 2 plutôt que 3 + 1.
+
+## 5. Bon à savoir
+
+- **Durée du calcul** : elle dépend beaucoup de votre ordinateur. Une estimation du temps
+  restant s'affiche pendant la transcription. Les modèles *Small* et *Base* sont bien plus
+  rapides mais moins précis. Si vous avez une carte graphique NVIDIA correctement configurée,
+  elle est utilisée automatiquement (beaucoup plus rapide).
+- **Où sont les modèles ?** Dans le dossier `modeles` de l'application. Vous pouvez les
+  supprimer depuis l'application pour libérer de la place.
+- **Séparation des voix** : un petit modèle (47 Mo) est téléchargé automatiquement la première
+  fois que vous activez « Distinguer les personnes ». Elle fonctionne mieux quand les voix sont
+  bien distinctes et que les personnes ne parlent pas en même temps.
+
+## 6. En cas de problème
+
+- **« Python est introuvable »** : installez Python 3.12 (voir plus haut). Sur Windows,
+  pensez à cocher « Add python.exe to PATH ».
+- **L'installation échoue** : vérifiez votre connexion Internet. Si vous utilisez une version
+  très récente de Python, installez plutôt Python 3.12, supprimez le dossier `.venv` (dossier
+  caché dans le dossier de l'application) puis relancez.
+- **La page ne s'ouvre pas** : copiez dans votre navigateur l'adresse affichée dans la fenêtre
+  noire (par exemple `http://127.0.0.1:8765`).
+- **Le modèle n'a pas pu être chargé** : il est peut-être incomplet. Supprimez-le dans
+  l'application puis téléchargez-le de nouveau.
+
+---
+
+## Pour les curieux : comment ça marche ?
+
+- **Transcription** : [faster-whisper](https://github.com/SYSTRAN/faster-whisper), une version
+  optimisée de Whisper (OpenAI). Les modèles viennent de [Hugging Face](https://huggingface.co).
+- **Séparation des voix** : [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) avec les modèles
+  *pyannote segmentation 3.0* et *NeMo TitaNet*. Ce calcul tourne dans un processus séparé.
+- **Interface** : une page web servie uniquement sur votre ordinateur (`127.0.0.1`), elle n'est
+  pas accessible depuis le réseau.
+
+Organisation du code (dossier `autotranscript/`) :
+
+| Fichier | Rôle |
+|---|---|
+| `models.py` | Catalogue et téléchargement des modèles |
+| `audio.py` | Lecture du son des fichiers audio et vidéo |
+| `engine.py` | Transcription avec Whisper |
+| `diarize.py` | Séparation des voix |
+| `transcript.py` | Mots, personnes, répliques et paragraphes |
+| `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt` |
+| `jobs.py` | Déroulement d'une transcription en arrière-plan |
+| `server.py`, `static/` | Serveur local et interface |
+
+Lancer les tests (après un premier démarrage) :
+
+```
+.venv/bin/python -m pip install pytest      (Windows : .venv\Scripts\python)
+.venv/bin/python -m pytest
+```

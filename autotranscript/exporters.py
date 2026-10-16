@@ -1,0 +1,307 @@
+"""Création des fichiers d'export : texte, Word, dialogue et sous-titres (.srt)."""
+
+from __future__ import annotations
+
+import io
+import math
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Optional
+
+from .languages import language_name
+from .transcript import Block, Transcript, Word, ends_sentence, join_words, paragraphs, speaker_blocks
+
+FORMATS = {
+    # identifiant : (extension, suffixe ajouté au nom du fichier, type MIME)
+    "texte": (".txt", "", "text/plain; charset=utf-8"),
+    "dialogue": (".txt", " - dialogue", "text/plain; charset=utf-8"),
+    "word": (
+        ".docx",
+        "",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ),
+    "srt": (".srt", "", "application/x-subrip; charset=utf-8"),
+}
+
+# Sous-titres : au-delà de ce silence, on n'enchaîne pas deux sous-titres.
+SUBTITLE_MAX_GAP = 0.8
+# Sous-titres : un trou plus court que ça est comblé pour éviter le clignotement.
+SUBTITLE_FILL_GAP = 0.6
+SUBTITLE_MIN_DURATION = 0.4
+
+
+@dataclass
+class ExportOptions:
+    format: str = "texte"
+    show_speakers: bool = True
+    show_timestamps: bool = False
+    names: dict[int, str] = field(default_factory=dict)
+    words_per_subtitle: int = 3
+    uppercase: bool = False
+    remove_punctuation: bool = False
+    split_on_sentences: bool = True
+
+
+@dataclass
+class ExportedFile:
+    content: bytes
+    filename: str
+    media_type: str
+
+
+def export(transcript: Transcript, options: ExportOptions) -> ExportedFile:
+    if options.format not in FORMATS:
+        raise ValueError(f"Format inconnu : {options.format}")
+    extension, suffix, media_type = FORMATS[options.format]
+    builders = {
+        "texte": _plain_text,
+        "dialogue": _dialogue,
+        "word": _word,
+        "srt": _srt,
+    }
+    content = builders[options.format](transcript, options)
+    if isinstance(content, str):
+        content = content.encode("utf-8")
+    stem = Path(transcript.source_name).stem or "transcription"
+    return ExportedFile(content, f"{stem}{suffix}{extension}", media_type)
+
+
+# --------------------------------------------------------------------------
+# Outils communs
+# --------------------------------------------------------------------------
+
+
+def speaker_name(options: ExportOptions, speaker: Optional[int]) -> str:
+    if speaker is None:
+        return ""
+    custom = (options.names.get(speaker) or "").strip()
+    return custom or f"Personne {speaker + 1}"
+
+
+def _uses_speakers(transcript: Transcript, options: ExportOptions) -> bool:
+    return transcript.has_speakers and options.show_speakers
+
+
+def _blocks(transcript: Transcript, options: ExportOptions) -> list[Block]:
+    """Répliques si les personnes sont distinguées, sinon un seul bloc."""
+    if transcript.has_speakers:
+        return speaker_blocks(transcript.words, lambda s: speaker_name(options, s))
+    if not transcript.words:
+        return []
+    return [Block(speaker=None, words=transcript.words)]
+
+
+def clock(seconds: float) -> str:
+    """00:01:23"""
+    seconds = int(seconds)
+    return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+
+
+def human_duration(seconds: float) -> str:
+    seconds = int(round(seconds))
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours} h {minutes:02d} min"
+    if minutes:
+        return f"{minutes} min {secs:02d} s"
+    return f"{secs} s"
+
+
+# --------------------------------------------------------------------------
+# Texte simple
+# --------------------------------------------------------------------------
+
+
+def _plain_text(transcript: Transcript, options: ExportOptions) -> str:
+    with_names = _uses_speakers(transcript, options)
+    lines = []
+    for block in _blocks(transcript, options):
+        for i, paragraph in enumerate(paragraphs(block.words)):
+            line = join_words(paragraph)
+            if with_names and i == 0:
+                line = f"{speaker_name(options, block.speaker)} : {line}"
+            if options.show_timestamps:
+                line = f"[{clock(paragraph[0].start)}] {line}"
+            lines.append(line)
+    return "\n\n".join(lines) + "\n"
+
+
+# --------------------------------------------------------------------------
+# Dialogue : une réplique par personne
+# --------------------------------------------------------------------------
+
+
+def _dialogue(transcript: Transcript, options: ExportOptions) -> str:
+    lines = []
+    for block in _blocks(transcript, options):
+        name = speaker_name(options, block.speaker)
+        groups = [block.words] if name else paragraphs(block.words)
+        for words in groups:
+            line = f"{name} : {join_words(words)}" if name else join_words(words)
+            if options.show_timestamps:
+                line = f"[{clock(words[0].start)}] {line}"
+            lines.append(line)
+    return "\n\n".join(lines) + "\n"
+
+
+# --------------------------------------------------------------------------
+# Document Word
+# --------------------------------------------------------------------------
+
+SPEAKER_COLORS = ("1F5FAD", "B5470F", "2E7D32", "8E24AA", "C62828", "00838F", "6D4C41", "5D6D7E")
+
+
+def _word(transcript: Transcript, options: ExportOptions) -> bytes:
+    from docx import Document
+    from docx.shared import Pt, RGBColor
+
+    grey = RGBColor(0x6B, 0x6B, 0x6B)
+    document = Document()
+    document.core_properties.title = f"Transcription – {transcript.source_name}"
+    document.add_heading(f"Transcription – {transcript.source_name}", level=1)
+
+    details = [
+        f"Date : {date.today().strftime('%d/%m/%Y')}",
+        f"Durée : {human_duration(transcript.duration)}",
+        f"Langue : {language_name(transcript.language)}",
+    ]
+    with_names = _uses_speakers(transcript, options)
+    if with_names:
+        names = []
+        for speaker in transcript.speakers:
+            name = speaker_name(options, speaker)
+            if name not in names:
+                names.append(name)
+        details.append("Personnes : " + ", ".join(names))
+    meta = document.add_paragraph()
+    meta_run = meta.add_run("  ·  ".join(details))
+    meta_run.font.size = Pt(9)
+    meta_run.font.color.rgb = grey
+
+    for block in _blocks(transcript, options):
+        if with_names:
+            header = document.add_paragraph()
+            header.paragraph_format.space_before = Pt(10)
+            header.paragraph_format.space_after = Pt(2)
+            header.paragraph_format.keep_with_next = True
+            name_run = header.add_run(speaker_name(options, block.speaker))
+            name_run.bold = True
+            name_run.font.color.rgb = RGBColor.from_string(
+                SPEAKER_COLORS[(block.speaker or 0) % len(SPEAKER_COLORS)]
+            )
+            if options.show_timestamps:
+                time_run = header.add_run(f"   {clock(block.start)}")
+                time_run.font.size = Pt(9)
+                time_run.font.color.rgb = grey
+        for words in paragraphs(block.words):
+            paragraph = document.add_paragraph()
+            if options.show_timestamps and not with_names:
+                time_run = paragraph.add_run(f"[{clock(words[0].start)}] ")
+                time_run.font.color.rgb = grey
+            paragraph.add_run(join_words(words))
+
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+# --------------------------------------------------------------------------
+# Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class Cue:
+    start: float
+    end: float
+    text: str
+
+
+def _phrases(words: list[Word], split_on_sentences: bool) -> list[list[Word]]:
+    """Morceaux qu'un sous-titre ne doit jamais chevaucher."""
+    phrases: list[list[Word]] = []
+    current: list[Word] = []
+    for i, word in enumerate(words):
+        current.append(word)
+        next_word = words[i + 1] if i + 1 < len(words) else None
+        if (
+            next_word is None
+            or (split_on_sentences and ends_sentence(word))
+            or next_word.speaker != word.speaker
+            or next_word.start - word.end > SUBTITLE_MAX_GAP
+        ):
+            phrases.append(current)
+            current = []
+    return phrases
+
+
+def _balanced_chunks(words: list[Word], size: int) -> list[list[Word]]:
+    """Coupe en morceaux d'au plus `size` mots, de longueurs équilibrées.
+
+    Exemple avec 3 mots maximum : 4 mots donnent 2 + 2 plutôt que 3 + 1.
+    """
+    count = math.ceil(len(words) / size)
+    base, extra = divmod(len(words), count)
+    chunks, index = [], 0
+    for i in range(count):
+        length = base + (1 if i < extra else 0)
+        chunks.append(words[index:index + length])
+        index += length
+    return chunks
+
+
+def clean_subtitle_text(text: str, uppercase: bool, remove_punctuation: bool) -> str:
+    if remove_punctuation:
+        # Retire virgules, points… sauf dans les nombres (3,5 ou 10.000).
+        text = re.sub(r"[,.;:…](?!\d)|(?<!\d)[,.;:…]", "", text)
+        text = re.sub(r"[«»“”\"]", "", text)
+        text = re.sub(r"\s+", " ", text).strip()
+    if uppercase:
+        text = text.upper()
+    return text
+
+
+def build_cues(transcript: Transcript, options: ExportOptions) -> list[Cue]:
+    size = max(1, int(options.words_per_subtitle))
+    groups: list[list[Word]] = []
+    for phrase in _phrases(transcript.words, options.split_on_sentences):
+        groups.extend(_balanced_chunks(phrase, size))
+
+    cues: list[Cue] = []
+    for words in groups:
+        text = clean_subtitle_text(
+            join_words(words), options.uppercase, options.remove_punctuation
+        )
+        if text:
+            cues.append(Cue(words[0].start, words[-1].end, text))
+
+    # Ajuste les horaires : pas de chevauchement, pas de clignotement.
+    for i, cue in enumerate(cues):
+        next_start = cues[i + 1].start if i + 1 < len(cues) else math.inf
+        if i > 0 and cue.start < cues[i - 1].end:
+            cue.start = cues[i - 1].end
+        if next_start - cue.end < SUBTITLE_FILL_GAP:
+            cue.end = next_start
+        cue.end = max(cue.end, min(cue.start + SUBTITLE_MIN_DURATION, next_start))
+        cue.end = min(cue.end, next_start)
+        if cue.end <= cue.start:
+            cue.end = cue.start + 0.05
+    return cues
+
+
+def srt_time(seconds: float) -> str:
+    millis = int(round(max(seconds, 0) * 1000))
+    hours, millis = divmod(millis, 3_600_000)
+    minutes, millis = divmod(millis, 60_000)
+    secs, millis = divmod(millis, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def _srt(transcript: Transcript, options: ExportOptions) -> str:
+    entries = []
+    for number, cue in enumerate(build_cues(transcript, options), start=1):
+        entries.append(f"{number}\n{srt_time(cue.start)} --> {srt_time(cue.end)}\n{cue.text}\n")
+    return "\n".join(entries)

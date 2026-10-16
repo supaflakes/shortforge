@@ -1,0 +1,8 @@
+# Environnement Python créé par le lanceur
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Modèles téléchargés (plusieurs Go)
+modeles/
