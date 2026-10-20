@@ -46,8 +46,10 @@ def check_transcription(audio_path: str, model_id: str) -> None:
         exported = export(transcript, ExportOptions(format=name, words_per_subtitle=3))
         assert exported.content, name
         print(f"[ok] export {name} : {exported.filename} ({len(exported.content)} octets)")
-    srt = export(transcript, ExportOptions(format="srt", words_per_subtitle=3)).content.decode()
-    print("\n".join(srt.splitlines()[:8]))
+    print(f"     {len(transcript.speech_regions)} passages de parole détectés : "
+          + ", ".join(f"{a:.2f}-{b:.2f}" for a, b in transcript.speech_regions))
+    options = ExportOptions(format="srt", words_per_subtitle=3, split_on_sentences=False)
+    print(export(transcript, options).content.decode())
 
 
 def check_server() -> None:

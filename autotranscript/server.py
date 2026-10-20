@@ -18,7 +18,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import __version__, models
-from .exporters import ExportOptions, export
+from .exporters import SUBTITLE_PAUSE, ExportOptions, export
 from .jobs import Job, JobManager, JobOptions
 from .languages import LANGUAGES, language_name
 from .transcript import speaker_blocks
@@ -204,6 +204,7 @@ async def export_job(request: Request) -> Response:
             uppercase=bool(body.get("uppercase", False)),
             remove_punctuation=bool(body.get("remove_punctuation", False)),
             split_on_sentences=bool(body.get("split_on_sentences", True)),
+            pause_split=max(0.1, min(float(body.get("pause_split", SUBTITLE_PAUSE)), 10.0)),
         )
         preview = bool(body.get("preview", False))
         if preview and options.format == "word":

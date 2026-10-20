@@ -11,7 +11,16 @@ from pathlib import Path
 from typing import Optional
 
 from .languages import language_name
-from .transcript import Block, Transcript, Word, ends_sentence, join_words, paragraphs, speaker_blocks
+from .transcript import (
+    Block,
+    Transcript,
+    Word,
+    ends_sentence,
+    join_words,
+    paragraphs,
+    silence_between,
+    speaker_blocks,
+)
 
 FORMATS = {
     # identifiant : (extension, suffixe ajouté au nom du fichier, type MIME)
@@ -25,8 +34,8 @@ FORMATS = {
     "srt": (".srt", "", "application/x-subrip; charset=utf-8"),
 }
 
-# Sous-titres : au-delà de ce silence, on n'enchaîne pas deux sous-titres.
-SUBTITLE_MAX_GAP = 0.8
+# Sous-titres : une pause plus longue que ça coupe le sous-titre (réglable).
+SUBTITLE_PAUSE = 0.5
 # Sous-titres : un trou plus court que ça est comblé pour éviter le clignotement.
 SUBTITLE_FILL_GAP = 0.6
 SUBTITLE_MIN_DURATION = 0.4
@@ -42,6 +51,7 @@ class ExportOptions:
     uppercase: bool = False
     remove_punctuation: bool = False
     split_on_sentences: bool = True
+    pause_split: float = SUBTITLE_PAUSE
 
 
 @dataclass
@@ -220,8 +230,13 @@ class Cue:
     text: str
 
 
-def _phrases(words: list[Word], split_on_sentences: bool) -> list[list[Word]]:
-    """Morceaux qu'un sous-titre ne doit jamais chevaucher."""
+def _phrases(transcript: Transcript, options: ExportOptions) -> list[list[Word]]:
+    """Morceaux qu'un sous-titre ne doit jamais chevaucher.
+
+    On coupe à chaque changement de personne, à chaque pause, et (si l'option
+    est cochée) à chaque fin de phrase, quel que soit le nombre de mots choisi.
+    """
+    words = transcript.words
     phrases: list[list[Word]] = []
     current: list[Word] = []
     for i, word in enumerate(words):
@@ -229,9 +244,10 @@ def _phrases(words: list[Word], split_on_sentences: bool) -> list[list[Word]]:
         next_word = words[i + 1] if i + 1 < len(words) else None
         if (
             next_word is None
-            or (split_on_sentences and ends_sentence(word))
+            or (options.split_on_sentences and ends_sentence(word))
             or next_word.speaker != word.speaker
-            or next_word.start - word.end > SUBTITLE_MAX_GAP
+            or silence_between(transcript.speech_regions, word.end, next_word.start)
+            >= options.pause_split
         ):
             phrases.append(current)
             current = []
@@ -267,7 +283,7 @@ def clean_subtitle_text(text: str, uppercase: bool, remove_punctuation: bool) ->
 def build_cues(transcript: Transcript, options: ExportOptions) -> list[Cue]:
     size = max(1, int(options.words_per_subtitle))
     groups: list[list[Word]] = []
-    for phrase in _phrases(transcript.words, options.split_on_sentences):
+    for phrase in _phrases(transcript, options):
         groups.extend(_balanced_chunks(phrase, size))
 
     cues: list[Cue] = []

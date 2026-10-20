@@ -45,6 +45,7 @@ function savePrefs() {
     upper: $("opt-upper").checked,
     punct: $("opt-punct").checked,
     sentences: $("opt-sentences").checked,
+    pause: $("opt-pause").value,
   };
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -68,6 +69,7 @@ function applyPrefs() {
   if (p.upper !== undefined) $("opt-upper").checked = p.upper;
   if (p.punct !== undefined) $("opt-punct").checked = p.punct;
   if (p.sentences !== undefined) $("opt-sentences").checked = p.sentences;
+  if (p.pause && document.querySelector(`#opt-pause option[value="${p.pause}"]`)) $("opt-pause").value = p.pause;
   $("wps-value").textContent = $("opt-wps").value;
   $("speakers-row").hidden = !$("diarize").checked;
   return p;
@@ -483,6 +485,7 @@ function exportOptions(extra = {}) {
     uppercase: $("opt-upper").checked,
     remove_punctuation: $("opt-punct").checked,
     split_on_sentences: $("opt-sentences").checked,
+    pause_split: Number($("opt-pause").value),
     ...extra,
   };
 }
@@ -577,7 +580,7 @@ async function init() {
   for (const radio of document.querySelectorAll('input[name="format"]')) {
     radio.addEventListener("change", updateExportOptions);
   }
-  for (const id of ["opt-speakers", "opt-timestamps", "opt-upper", "opt-punct", "opt-sentences"]) {
+  for (const id of ["opt-speakers", "opt-timestamps", "opt-upper", "opt-punct", "opt-sentences", "opt-pause"]) {
     $(id).addEventListener("change", updateExportOptions);
   }
   $("opt-wps").addEventListener("input", updateExportOptions);

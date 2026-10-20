@@ -2,7 +2,7 @@ import io
 import zipfile
 
 from autotranscript.exporters import ExportOptions, build_cues, clean_subtitle_text, export, srt_time
-from autotranscript.transcript import Transcript, Word, assign_speakers, clean_words
+from autotranscript.transcript import Transcript, Word, assign_speakers, clean_words, fit_words_to_speech
 
 
 def make_words(text, start=0.0, step=0.4, speaker=None, segment=0):
@@ -103,3 +103,56 @@ def test_assign_speakers_numbers_by_first_appearance():
     words = make_words("Bonjour.", speaker=None) + make_words("Salut.", start=2.0)
     assign_speakers(words, [(0.0, 1.0, 3), (1.9, 3.0, 1)])
     assert [w.speaker for w in words] == [0, 1]
+
+
+def test_pause_hidden_by_whisper_splits_subtitle():
+    # « fin » est suivi de 2 secondes de silence, mais Whisper a étiré le mot
+    # jusqu'à 12,0 s : sans correction, « fin on continue » formait un seul sous-titre.
+    words = [
+        Word(9.2, 9.5, "c'est"), Word(9.5, 9.7, "la"), Word(9.7, 9.9, "vraie"),
+        Word(9.9, 12.0, "fin"), Word(12.05, 12.4, "on"), Word(12.4, 12.9, "continue"),
+    ]
+    regions = [(9.1, 10.2), (12.35, 13.0)]  # moments où l'on parle vraiment
+    fit_words_to_speech(words, regions)
+    assert (words[3].start, words[3].end) == (9.9, 10.2)
+    assert words[4].start == 12.35
+
+    transcript = make_transcript(words)
+    transcript.speech_regions = regions
+    cues = build_cues(transcript, ExportOptions(format="srt", words_per_subtitle=3))
+    assert [c.text for c in cues] == ["c'est la", "vraie fin", "on continue"]
+    # Le sous-titre « vraie fin » disparaît pendant la pause.
+    assert cues[1].end < 11 and cues[2].start >= 12.35
+
+
+def test_pause_duration_setting():
+    words = make_words("un deux trois", step=0.3) + make_words("quatre cinq six", start=1.6, step=0.3)
+    transcript = make_transcript(words)
+    transcript.speech_regions = [(0.0, 0.9), (1.6, 2.5)]  # 0,7 s de silence
+    short = build_cues(transcript, ExportOptions(format="srt", words_per_subtitle=6, pause_split=0.5))
+    long = build_cues(transcript, ExportOptions(format="srt", words_per_subtitle=6, pause_split=1.0))
+    assert [c.text for c in short] == ["un deux trois", "quatre cinq six"]
+    assert [c.text for c in long] == ["un deux trois quatre cinq six"]
+
+
+def test_short_gap_inside_speech_is_not_a_pause():
+    # Écart entre deux mots dans les horaires de Whisper, mais la personne parle
+    # sans s'arrêter : pas de coupure.
+    words = [Word(0.0, 0.4, "bonjour"), Word(1.0, 1.4, "Marie")]
+    transcript = make_transcript(words)
+    transcript.speech_regions = [(0.0, 1.5)]
+    cues = build_cues(transcript, ExportOptions(format="srt", words_per_subtitle=3))
+    assert [c.text for c in cues] == ["bonjour Marie"]
+
+
+def test_stretched_word_touching_next_speech_is_trimmed():
+    # 0,6 s de silence après « débuté », mais le mot est étiré jusqu'à 16,15 s
+    # et touche (de 0,05 s) la parole suivante.
+    words = [Word(15.1, 16.15, "débuté"), Word(16.17, 16.5, "Oui")]
+    regions = [(11.5, 15.5), (16.1, 21.3)]
+    fit_words_to_speech(words, regions)
+    assert (words[0].start, words[0].end) == (15.1, 15.5)
+    transcript = make_transcript(words)
+    transcript.speech_regions = regions
+    cues = build_cues(transcript, ExportOptions(format="srt", words_per_subtitle=3))
+    assert [c.text for c in cues] == ["débuté", "Oui"]

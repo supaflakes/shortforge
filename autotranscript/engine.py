@@ -10,6 +10,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from .audio import SAMPLE_RATE
 from .transcript import Word, clean_words
 
 
@@ -112,3 +113,32 @@ class WhisperEngine:
             on_progress(min(segment.end / duration, 1.0))
         on_progress(1.0)
         return clean_words(raw), info.language
+
+
+def detect_speech(
+    audio: np.ndarray,
+    on_progress: Callable[[float], None],
+    cancel: threading.Event,
+) -> list[tuple[float, float]]:
+    """Repère les moments où quelqu'un parle (début, fin en secondes).
+
+    Sert à retrouver les pauses que les horaires de Whisper masquent parfois.
+    """
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    # Petite marge autour de la parole : les pauses mesurées restent fidèles.
+    options = VadOptions(min_silence_duration_ms=300, speech_pad_ms=50)
+    chunk = 60 * SAMPLE_RATE  # par minute, pour afficher l'avancement
+    regions: list[tuple[float, float]] = []
+    for offset in range(0, len(audio), chunk):
+        if cancel.is_set():
+            raise TranscriptionCancelled()
+        for found in get_speech_timestamps(audio[offset:offset + chunk], options):
+            start = (offset + found["start"]) / SAMPLE_RATE
+            end = (offset + found["end"]) / SAMPLE_RATE
+            if regions and start <= regions[-1][1] + 0.01:  # suite de la minute précédente
+                regions[-1] = (regions[-1][0], max(end, regions[-1][1]))
+            else:
+                regions.append((start, end))
+        on_progress(min((offset + chunk) / len(audio), 1.0))
+    return regions

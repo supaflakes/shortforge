@@ -16,8 +16,8 @@ from typing import Callable, Optional
 from . import models
 from .audio import SAMPLE_RATE, AudioError, decode_audio
 from .diarize import DiarizationCancelled, DiarizationError, diarize
-from .engine import TranscriptionCancelled, WhisperEngine
-from .transcript import Transcript, assign_speakers
+from .engine import TranscriptionCancelled, WhisperEngine, detect_speech
+from .transcript import Transcript, assign_speakers, fit_words_to_speech
 
 MAX_JOBS_KEPT = 10
 
@@ -151,7 +151,11 @@ class JobManager:
                         "Vous pouvez aussi décocher « Distinguer les personnes »."
                     ) from exc
 
-        weights = (0.03, 0.08, 0.12, 0.85) if options.diarize else (0.0, 0.05, 0.08, 0.99)
+        # Part de la barre de progression occupée par chaque étape (début de l'étape).
+        if options.diarize:
+            weights = (0.03, 0.08, 0.12, 0.80, 0.85)
+        else:
+            weights = (0.0, 0.05, 0.08, 0.94, 0.99)
         update = job.step("Lecture du fichier", weights[0], weights[1])
         audio = decode_audio(str(job.input_path), update)
         duration = len(audio) / SAMPLE_RATE
@@ -182,12 +186,21 @@ class JobManager:
             words=words,
         )
 
+        update = job.step("Détection des pauses", weights[3], weights[4])
+        try:
+            transcript.speech_regions = detect_speech(audio, update, job.cancel_event)
+            fit_words_to_speech(words, transcript.speech_regions)
+        except (JobCancelled, TranscriptionCancelled):
+            raise
+        except Exception:
+            traceback.print_exc()  # pas grave : on garde les horaires de Whisper
+
         if diarization_dir is not None and words:
             if options.num_speakers == 1:
                 assign_speakers(words, [])
                 transcript.has_speakers = True
             else:
-                update = job.step("Identification des personnes", weights[3], 0.99, show_eta=True)
+                update = job.step("Identification des personnes", weights[4], 0.99, show_eta=True)
                 try:
                     turns = diarize(
                         audio, job.work_dir, diarization_dir, options.num_speakers,

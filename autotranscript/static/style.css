@@ -228,6 +228,9 @@ select:focus, input[type="text"]:focus { outline: 2px solid var(--accent); outli
 .indent { margin: 12px 0 0 52px; }
 .indent .hint { margin: 6px 0 0; }
 
+.pause-field { margin: 12px 0 4px; flex-wrap: wrap; }
+.pause-field > span { font-weight: 400; color: var(--text); font-size: 15px; }
+.pause-field + .hint { margin: 0 0 4px; }
 .check { display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 8px 0; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
 

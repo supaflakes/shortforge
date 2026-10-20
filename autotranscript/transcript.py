@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
@@ -38,6 +39,8 @@ class Transcript:
     words: list[Word] = field(default_factory=list)
     has_speakers: bool = False
     warnings: list[str] = field(default_factory=list)
+    # Moments où quelqu'un parle vraiment (début, fin), en secondes.
+    speech_regions: list[tuple[float, float]] = field(default_factory=list)
 
     @property
     def speakers(self) -> list[int]:
@@ -103,6 +106,57 @@ def clean_words(raw_words: Iterable[tuple[float, float, str, int]]) -> list[Word
     if prefix and words:
         words[-1].text += prefix
     return words
+
+
+# --------------------------------------------------------------------------
+# Pauses : recalage des mots sur les moments où l'on parle vraiment
+# --------------------------------------------------------------------------
+
+
+def _overlapping(regions: list[tuple[float, float]], start: float, end: float):
+    """Régions de parole qui chevauchent [start, end] (régions triées, disjointes)."""
+    starts = [r[0] for r in regions]
+    ends = [r[1] for r in regions]
+    first = bisect_right(ends, start)
+    last = bisect_left(starts, end)
+    return regions[first:last]
+
+
+def fit_words_to_speech(words: list[Word], regions: list[tuple[float, float]]) -> None:
+    """Retire des mots les morceaux de silence que Whisper leur attribue parfois.
+
+    Whisper a tendance à « étirer » le mot qui précède (ou qui suit) une pause
+    pour couvrir le silence. Sans correction, la pause devient invisible et un
+    sous-titre peut afficher des mots qui ne seront prononcés que plus tard.
+    """
+    if not regions:
+        return
+    for word in words:
+        inside = _overlapping(regions, word.start, word.end)
+        if not inside:
+            continue  # rien de détecté : on garde les horaires de Whisper
+        # Un mot ne contient pas de vraie pause : s'il déborde sur plusieurs
+        # passages de parole, il appartient à celui qu'il recouvre le plus.
+        r_start, r_end = max(
+            inside, key=lambda r: min(r[1], word.end) - max(r[0], word.start)
+        )
+        start = max(word.start, r_start)
+        end = min(word.end, r_end)
+        if end - start >= 0.05:
+            word.start, word.end = start, end
+
+
+def silence_between(regions: list[tuple[float, float]], start: float, end: float) -> float:
+    """Durée de vrai silence entre deux instants (toute la durée si on ne sait pas)."""
+    if end <= start:
+        return 0.0
+    if not regions:
+        return end - start
+    speech = sum(
+        min(r_end, end) - max(r_start, start)
+        for r_start, r_end in _overlapping(regions, start, end)
+    )
+    return max(0.0, (end - start) - speech)
 
 
 # --------------------------------------------------------------------------
