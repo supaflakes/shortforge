@@ -355,8 +355,11 @@ def srt_time(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
 
+def srt_text(cues: list[Cue]) -> str:
+    return "\n".join(
+        f"{n}\n{srt_time(c.start)} --> {srt_time(c.end)}\n{c.text}\n" for n, c in enumerate(cues, 1)
+    )
+
+
 def _srt(transcript: Transcript, options: ExportOptions) -> str:
-    entries = []
-    for number, cue in enumerate(build_cues(transcript, options), start=1):
-        entries.append(f"{number}\n{srt_time(cue.start)} --> {srt_time(cue.end)}\n{cue.text}\n")
-    return "\n".join(entries)
+    return srt_text(build_cues(transcript, options))

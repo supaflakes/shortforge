@@ -18,7 +18,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import __version__, davinci, models
-from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export, srt_time
+from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export, srt_text
 from .jobs import Job, JobManager, JobOptions
 from .fonts import text_width
 from .languages import LANGUAGES, language_name
@@ -205,6 +205,11 @@ def _export_options(body: dict) -> ExportOptions:
     )
 
 
+def _davinci_mode(body: dict) -> str:
+    """« subtitles » : vrais sous-titres ; « titles » : titres Text+ animés."""
+    return "titles" if body.get("davinci_mode") == "titles" else "subtitles"
+
+
 def _davinci_style(body: dict) -> davinci.DavinciStyle:
     style = body.get("style") or {}
     default = davinci.DavinciStyle()
@@ -220,12 +225,6 @@ def _davinci_style(body: dict) -> davinci.DavinciStyle:
     )
 
 
-def _srt_text(cues) -> str:
-    return "\n".join(
-        f"{n}\n{srt_time(c.start)} --> {srt_time(c.end)}\n{c.text}\n" for n, c in enumerate(cues, 1)
-    )
-
-
 async def export_job(request: Request) -> Response:
     job = _job_or_404(request)
     if job is None or job.transcript is None:
@@ -234,9 +233,11 @@ async def export_job(request: Request) -> Response:
         body = await request.json()
         options = _export_options(body)
         preview = bool(body.get("preview", False))
+        if options.format == "davinci" and _davinci_mode(body) == "subtitles":
+            options.format = "srt"  # aperçu du fichier .srt envoyé à DaVinci Resolve
         if options.format == "davinci":  # aperçu seulement : l'envoi a sa propre adresse
             cues = davinci.davinci_cues(job.transcript, options, _davinci_style(body))
-            text = _srt_text(cues)
+            text = srt_text(cues)
             return JSONResponse({
                 "text": text[:PREVIEW_CHARS],
                 "truncated": len(text) > PREVIEW_CHARS,
@@ -281,7 +282,7 @@ async def send_to_davinci(request: Request) -> Response:
         body = await request.json()
         options = _export_options(body)
         style = _davinci_style(body)
-        summary = davinci.send(job.transcript, options, style)
+        summary = davinci.send(job.transcript, options, style, mode=_davinci_mode(body))
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Options invalides : {exc}")
     except OSError as exc:

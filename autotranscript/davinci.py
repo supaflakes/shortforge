@@ -1,13 +1,18 @@
-"""Sous-titres animés pour DaVinci Resolve.
+"""Sous-titres pour DaVinci Resolve.
 
 L'application prépare tout dans un dossier d'échange :
-  - « sous-titres.lua » : la liste des sous-titres (début, fin, texte) ;
-  - « comps/0001.comp »… : pour chaque sous-titre, un titre Text+ déjà stylé
-    et animé, au format de Fusion (le module d'effets de DaVinci Resolve) ;
-  - « fond-transparent.png » : une image vide qui sert de support aux titres.
+  - « sous-titres.lua » : la liste des sous-titres (début, fin, texte) et le
+    mode choisi ;
+  - mode « subtitles » (vrais sous-titres) : un fichier « .srt », placé par le
+    script sur une piste de sous-titres de la timeline. Le style et
+    l'animation se règlent ensuite dans DaVinci Resolve ;
+  - mode « titles » (titres animés) : « comps/0001.comp »…, pour chaque
+    sous-titre un titre Text+ déjà stylé et animé, au format de Fusion (le
+    module d'effets de DaVinci Resolve), et « fond-transparent.png », une
+    image vide qui sert de support aux titres sur une piste vidéo.
 
 Dans DaVinci Resolve, le script « Auto Transcript » (menu Workspace > Scripts)
-lit ce dossier et place chaque sous-titre au bon moment sur une nouvelle piste.
+lit ce dossier et place les sous-titres au bon moment dans la timeline.
 """
 
 from __future__ import annotations
@@ -22,11 +27,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from .exporters import ExportOptions, build_cues
+from .exporters import ExportOptions, build_cues, srt_text
 from .fonts import text_width
 from .transcript import Transcript
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 DATA_FILE = "sous-titres.lua"
 CARRIER_FILE = "fond-transparent.png"
 SCRIPT_NAME = "Auto Transcript.lua"
@@ -237,35 +242,52 @@ def davinci_cues(transcript: Transcript, options: ExportOptions, style: DavinciS
 
 
 def send(transcript: Transcript, options: ExportOptions, style: DavinciStyle,
-         folder: Optional[Path] = None) -> dict:
+         folder: Optional[Path] = None, mode: str = "subtitles") -> dict:
     """Prépare le dossier d'échange lu par le script DaVinci Resolve."""
     folder = folder or data_dir()
-    cues = davinci_cues(transcript, options, style)
+    folder.mkdir(parents=True, exist_ok=True)
     comps = folder / "comps"
     if comps.exists():
         shutil.rmtree(comps)
-    comps.mkdir(parents=True)
-    carrier = folder / CARRIER_FILE
-    if not carrier.exists():
-        carrier.write_bytes(transparent_png())
+    for old_srt in folder.glob("*.srt"):
+        old_srt.unlink()
 
+    header = []
     lines = []
-    for number, cue in enumerate(cues, start=1):
-        name = f"comps/{number:04d}.comp"
-        (folder / name).write_text(comp_file(cue.text, style), encoding="utf-8")
-        lines.append(
-            f"\t\t{{ {cue.start:.3f}, {cue.end:.3f}, {lua_string(name)}, {lua_string(cue.text)} }},"
-        )
+    if mode == "titles":
+        cues = davinci_cues(transcript, options, style)
+        comps.mkdir()
+        carrier = folder / CARRIER_FILE
+        if not carrier.exists():
+            carrier.write_bytes(transparent_png())
+        header.append(f"\tcarrier = {lua_string(CARRIER_FILE)},")
+        for number, cue in enumerate(cues, start=1):
+            name = f"comps/{number:04d}.comp"
+            (folder / name).write_text(comp_file(cue.text, style), encoding="utf-8")
+            lines.append(
+                f"\t\t{{ {cue.start:.3f}, {cue.end:.3f}, {lua_string(name)}, {lua_string(cue.text)} }},"
+            )
+    else:
+        cues = build_cues(transcript, options)
+        # Un nom différent à chaque envoi : DaVinci Resolve ne confond pas avec
+        # un fichier déjà importé.
+        stem = Path(transcript.source_name).stem or "transcription"
+        srt_name = f"{stem} - {datetime.now().strftime('%Y-%m-%d %Hh%Mm%Ss')}.srt"
+        (folder / srt_name).write_text(srt_text(cues), encoding="utf-8")
+        header.append(f"\tsrt = {lua_string(srt_name)},")
+        for cue in cues:
+            lines.append(f"\t\t{{ {cue.start:.3f}, {cue.end:.3f}, \"\", {lua_string(cue.text)} }},")
 
     content = "\n".join([
         "-- Sous-titres préparés par Auto Transcript pour DaVinci Resolve.",
         "-- Dans DaVinci Resolve : menu Workspace > Scripts > Auto Transcript.",
         "return {",
         f"\tversion = {FORMAT_VERSION},",
+        f"\tmode = {lua_string(mode)},",
         f"\tsource = {lua_string(transcript.source_name)},",
         f"\tcreated = {lua_string(datetime.now().strftime('%d/%m/%Y à %H:%M'))},",
         f"\tdir = {lua_string(str(folder) + os.sep)},",
-        f"\tcarrier = {lua_string(CARRIER_FILE)},",
+        *header,
         "\tcues = {",
         *lines,
         "\t},",
@@ -277,4 +299,5 @@ def send(transcript: Transcript, options: ExportOptions, style: DavinciStyle,
     os.replace(temporary, folder / DATA_FILE)
 
     longest = max((c.text for c in cues), key=len, default="")
-    return {"count": len(cues), "folder": str(folder), "longest": longest, "script": install_script()}
+    return {"count": len(cues), "folder": str(folder), "longest": longest, "mode": mode,
+            "script": install_script()}

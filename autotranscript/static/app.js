@@ -48,6 +48,7 @@ function savePrefs() {
     punct: $("opt-punct").checked,
     sentences: $("opt-sentences").checked,
     pause: $("opt-pause").value,
+    davinci_mode: davinciMode(),
     style: davinciStyle(),
   };
   try {
@@ -75,6 +76,10 @@ function applyPrefs() {
   if (p.punct !== undefined) $("opt-punct").checked = p.punct;
   if (p.sentences !== undefined) $("opt-sentences").checked = p.sentences;
   if (p.pause && document.querySelector(`#opt-pause option[value="${p.pause}"]`)) $("opt-pause").value = p.pause;
+  if (p.davinci_mode) {
+    const radio = document.querySelector(`input[name="davinci-mode"][value="${p.davinci_mode}"]`);
+    if (radio) radio.checked = true;
+  }
   if (p.style) {
     const st = p.style;
     if (st.size) $("st-size").value = st.size * 100;
@@ -432,6 +437,11 @@ function currentFormat() {
   return document.querySelector('input[name="format"]:checked').value;
 }
 
+// « subtitles » : vrais sous-titres ; « titles » : titres Text+ animés.
+function davinciMode() {
+  return document.querySelector('input[name="davinci-mode"]:checked').value;
+}
+
 function showResult(job) {
   const result = job.result;
   state.result = result;
@@ -477,12 +487,17 @@ function showResult(job) {
 function updateExportOptions() {
   const format = currentFormat();
   const subtitles = format === "srt" || format === "davinci";
+  const titles = format === "davinci" && davinciMode() === "titles";
   $("srt-options").hidden = !subtitles;
   $("text-options").hidden = subtitles;
-  $("chars-wrap").hidden = format === "davinci";
-  $("autofit-note").hidden = format !== "davinci";
+  $("chars-wrap").hidden = titles;
+  $("autofit-note").hidden = !titles;
+  $("titles-style").hidden = !titles;
+  for (const item of document.querySelectorAll(".mode-subtitles")) item.hidden = titles;
+  for (const item of document.querySelectorAll(".mode-titles")) item.hidden = !titles;
   $("srt-tip").hidden = format !== "srt";
   $("davinci-options").hidden = format !== "davinci";
+  $("davinci-mode-options").hidden = format !== "davinci";
   $("download-btn").hidden = format === "davinci";
   if (format !== "davinci") $("davinci-result").hidden = true;
   if (format === "davinci" && !state.davinciChecked) checkDavinciScript();
@@ -515,6 +530,7 @@ function exportOptions(extra = {}) {
     remove_punctuation: $("opt-punct").checked,
     split_on_sentences: $("opt-sentences").checked,
     pause_split: Number($("opt-pause").value),
+    davinci_mode: davinciMode(),
     style: davinciStyle(),
     ...extra,
   };
@@ -699,8 +715,11 @@ async function init() {
   $("cancel-btn").addEventListener("click", cancelTranscription);
   $("new-btn").addEventListener("click", newTranscription);
   $("download-btn").addEventListener("click", download);
-  for (const radio of document.querySelectorAll('input[name="format"]')) {
-    radio.addEventListener("change", updateExportOptions);
+  for (const radio of document.querySelectorAll('input[name="format"], input[name="davinci-mode"]')) {
+    radio.addEventListener("change", () => {
+      $("davinci-result").hidden = true;
+      updateExportOptions();
+    });
   }
   for (const id of ["opt-speakers", "opt-timestamps", "opt-upper", "opt-punct", "opt-sentences", "opt-pause"]) {
     $(id).addEventListener("change", updateExportOptions);

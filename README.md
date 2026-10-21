@@ -80,20 +80,29 @@ navigateur internet.
 
 ## 4. Sous-titres pour DaVinci Resolve
 
-### Automatique : sous-titres animés, déjà stylés
+### Automatique : envoi direct dans la timeline
 
-1. Dans l'application, choisissez l'export **DaVinci Resolve**.
-2. Réglez le style une seule fois (il est mémorisé) : taille du texte, hauteur à l'écran,
-   police (Open Sans Bold par défaut), couleur du texte (jaune) et du contour (noir),
-   animation d'apparition « petit vers grand ». L'aperçu montre le sous-titre le plus long.
-3. Cliquez sur **Envoyer vers DaVinci Resolve**.
-4. Dans DaVinci Resolve, ouvrez la timeline de votre vidéo (la vidéo doit commencer au
+1. Dans l'application, choisissez l'export **DaVinci Resolve**, puis le type de sous-titres
+   (voir ci-dessous).
+2. Cliquez sur **Envoyer vers DaVinci Resolve**.
+3. Dans DaVinci Resolve, ouvrez la timeline de votre vidéo (la vidéo doit commencer au
    début de la timeline), puis menu **Workspace › Scripts › Auto Transcript** et **Ajouter**.
 
-Les sous-titres apparaissent sur une nouvelle piste vidéo « Sous-titres (Auto Transcript) ».
-Chacun est un titre Text+ que l'on peut modifier comme n'importe quel titre. Le nombre de
-mots s'adapte à la taille du texte : la largeur réelle de chaque sous-titre est calculée, et
-un mot trop long pour l'écran est affiché un peu plus petit. Rien ne déborde.
+**Vrais sous-titres** (choix par défaut) : les sous-titres arrivent sur une nouvelle piste
+de sous-titres « Sous-titres (Auto Transcript) », comme si vous aviez importé le `.srt`.
+Le script vérifie qu'ils tombent au bon moment ; sinon il les retire et explique comment
+les placer à la main.
+
+- **Style** (police, taille, couleurs, contour) : cliquez sur un sous-titre, puis
+  **Inspector › Track**. Le réglage vaut pour toute la piste.
+- **Animation** (DaVinci Resolve 20 ou plus récent) : **Effects › Titles › Animated**,
+  puis faites glisser un effet (*Lollipop*, *Slide In*…) sur l'en-tête de la piste de
+  sous-titres.
+
+**Titres animés** : chaque sous-titre devient un titre Text+ sur une nouvelle piste vidéo,
+déjà stylé avec les réglages de l'application (taille, hauteur, police, couleurs, contour,
+animation « petit vers grand »). Le nombre de mots s'adapte à la taille du texte : rien ne
+déborde de l'image.
 
 Le script est installé automatiquement dans DaVinci Resolve à chaque démarrage d'Auto
 Transcript (redémarrez DaVinci s'il était ouvert). Pour annuler, supprimez la piste.

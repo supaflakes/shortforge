@@ -270,6 +270,7 @@ select:focus, input[type="text"]:focus { outline: 2px solid var(--accent); outli
 .names input { flex: 1; width: 100%; }
 
 .formats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.davinci-modes.formats { grid-template-columns: repeat(2, 1fr); margin-bottom: 6px; }
 .format { cursor: pointer; }
 .format input { position: absolute; opacity: 0; }
 .format-ui {

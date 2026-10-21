@@ -126,7 +126,7 @@
         </label>
         <label class="format">
           <input type="radio" name="format" value="davinci">
-          <span class="format-ui"><strong>DaVinci Resolve</strong><small>Sous-titres animés, style automatique</small></span>
+          <span class="format-ui"><strong>DaVinci Resolve</strong><small>Envoi direct dans la timeline</small></span>
         </label>
       </div>
       <p class="notice" id="dialogue-notice" hidden>Pour un dialogue, cochez « Distinguer les personnes qui parlent » avant de lancer la transcription. Sans cela, le fichier contiendra le texte découpé en paragraphes.</p>
@@ -134,6 +134,20 @@
       <div class="options" id="text-options">
         <label class="check" id="opt-speakers-wrap"><input type="checkbox" id="opt-speakers" checked> Afficher les noms des personnes</label>
         <label class="check"><input type="checkbox" id="opt-timestamps"> Afficher le minutage (ex. [00:01:23])</label>
+      </div>
+
+      <div class="options" id="davinci-mode-options" hidden>
+        <h3>Type de sous-titres pour DaVinci Resolve</h3>
+        <div class="formats davinci-modes">
+          <label class="format">
+            <input type="radio" name="davinci-mode" value="subtitles" checked>
+            <span class="format-ui"><strong>Vrais sous-titres</strong><small>Sur une piste de sous-titres. Style et animation se règlent dans DaVinci Resolve.</small></span>
+          </label>
+          <label class="format">
+            <input type="radio" name="davinci-mode" value="titles">
+            <span class="format-ui"><strong>Titres animés</strong><small>Un titre Text+ par sous-titre, sur une piste vidéo, avec le style choisi ici.</small></span>
+          </label>
+        </div>
       </div>
 
       <div class="options" id="srt-options" hidden>
@@ -176,6 +190,7 @@
       </div>
 
       <div class="options" id="davinci-options" hidden>
+        <div id="titles-style">
         <h3>Style des sous-titres</h3>
         <div class="davinci-grid">
           <div class="davinci-controls">
@@ -206,6 +221,7 @@
             <figcaption>Aperçu approximatif avec le sous-titre le plus long</figcaption>
           </figure>
         </div>
+        </div>
         <button class="btn primary big" id="davinci-btn">Envoyer vers DaVinci Resolve</button>
         <div class="notice success" id="davinci-result" hidden></div>
         <p class="hint small" id="davinci-status"></p>
@@ -215,7 +231,10 @@
             <li>Cliquez sur <em>Envoyer vers DaVinci Resolve</em> : l'application prépare les sous-titres.</li>
             <li>Dans DaVinci Resolve, ouvrez la timeline de votre vidéo (la vidéo doit commencer au début de la timeline).</li>
             <li>Menu <em>Workspace › Scripts › Auto Transcript</em>, puis <em>Ajouter</em>.</li>
-            <li>Les sous-titres apparaissent sur une nouvelle piste vidéo « Sous-titres (Auto Transcript) », déjà stylés et animés. Pour annuler, supprimez simplement cette piste.</li>
+            <li class="mode-subtitles">Les sous-titres apparaissent sur une nouvelle piste de sous-titres « Sous-titres (Auto Transcript) ». Pour annuler, supprimez simplement cette piste.</li>
+            <li class="mode-subtitles">Pour le style (police, taille, couleurs, contour) : cliquez sur un sous-titre, puis <em>Inspector › Track</em>. Il s'applique à toute la piste.</li>
+            <li class="mode-subtitles">Pour l'animation (DaVinci Resolve 20 ou plus récent) : <em>Effects › Titles › Animated</em>, puis faites glisser un effet (<em>Lollipop</em>, <em>Slide In</em>…) sur l'en-tête de la piste de sous-titres.</li>
+            <li class="mode-titles" hidden>Les sous-titres apparaissent sur une nouvelle piste vidéo « Sous-titres (Auto Transcript) », déjà stylés et animés. Pour annuler, supprimez simplement cette piste.</li>
           </ol>
           <p class="hint small">Le script est installé automatiquement dans DaVinci Resolve au démarrage d'Auto Transcript. Si DaVinci était ouvert à ce moment-là, redémarrez-le pour voir le menu.</p>
         </details>
