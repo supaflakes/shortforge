@@ -3,6 +3,7 @@
 - télécharge de vrais modèles (Whisper et séparation des voix) ;
 - transcrit un vrai fichier audio, avec séparation des voix ;
 - crée les quatre exports ;
+- transcrit une vidéo faite avec ce son et y incruste les sous-titres ;
 - démarre le serveur et interroge l'interface.
 
 Usage : python installer/smoke_test.py fichier_audio [modèle ...]
@@ -51,13 +52,44 @@ def check_transcription(audio_path: str, model_id: str) -> None:
     options = ExportOptions(format="srt", words_per_subtitle=3, split_on_sentences=False)
     print(export(transcript, options).content.decode())
 
-    from autotranscript import davinci
 
-    summary = davinci.send(transcript, ExportOptions(format="srt", uppercase=True), davinci.DavinciStyle())
-    data_file = davinci.data_dir() / davinci.DATA_FILE
-    assert data_file.exists() and summary["count"] > 0, summary
-    print(f"[ok] envoi vers DaVinci Resolve : {summary['count']} sous-titres dans {summary['folder']}"
-          f" (script : {summary['script']})")
+
+def check_video(audio_path: str, model_id: str) -> None:
+    """Vidéo verticale faite avec le son de test : transcription, puis vidéo sous-titrée."""
+    from autotranscript import models, video
+    from autotranscript.exporters import ExportOptions, build_cues
+    from autotranscript.jobs import JobManager, JobOptions
+    from autotranscript.subtitles import PRESETS, SubtitleStyle, max_text_width, measure_for
+
+    jobs = JobManager(models.DownloadManager())
+    job = jobs.create("Vidéo d'essai été.mp4", JobOptions(model_id=model_id))
+    subprocess.run([
+        video.ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=30", "-i", audio_path, "-shortest",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(job.input_path),
+    ], check=True)
+    jobs._run(job)
+    assert job.status == "termine", f"échec : {job.status} {job.error}"
+    assert job.video is not None and job.input_path.exists(), "la vidéo n'a pas été gardée"
+    print(f"[ok] vidéo transcrite : {job.video}")
+
+    for name, preset in PRESETS.items():
+        style = SubtitleStyle.from_dict({k: v for k, v in preset.items() if k != "name"})
+        cues = build_cues(job.transcript, ExportOptions(words_per_subtitle=3), measure_for(style),
+                          max_text_width(style))
+        image = video.render_frame(job.input_path, job.work_dir, cues, style, job.video, cues[0].start + 0.2)
+        assert image[:2] == b"\xff\xd8", "l'aperçu n'est pas une image JPEG"
+        output = job.work_dir / f"sortie-{name}.mp4"
+        started = time.monotonic()
+        video.burn(job.input_path, output, job.work_dir, cues, style, job.video)
+        result = video.probe(output)
+        assert (result.width, result.height) == (1080, 1920), result
+        assert abs(result.duration - job.video.duration) < 0.2, result
+        assert result.audio_codecs == ["aac"], result
+        print(f"[ok] vidéo sous-titrée « {preset['name']} » en {time.monotonic() - started:.0f} s "
+              f"({output.stat().st_size // 1000} ko, {len(cues)} sous-titres)")
+    jobs.cleanup()
+    assert not job.work_dir.exists(), "les fichiers de travail n'ont pas été supprimés"
 
 
 def check_server() -> None:
@@ -81,8 +113,10 @@ def check_server() -> None:
 
 def main() -> None:
     audio_path = sys.argv[1]
-    for model_id in sys.argv[2:] or ["base"]:
+    model_ids = sys.argv[2:] or ["base"]
+    for model_id in model_ids:
         check_transcription(audio_path, model_id)
+    check_video(audio_path, model_ids[0])
     check_server()
     print("Tous les tests sont passés.")
 

@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from .languages import language_name
 from .transcript import (
@@ -49,9 +49,6 @@ class ExportOptions:
     names: dict[int, str] = field(default_factory=dict)
     words_per_subtitle: int = 3
     max_chars: int = 0  # caractères par sous-titre, espaces compris (0 = pas de limite)
-    # Largeur maximale d'un sous-titre, en multiples de la taille de police
-    # (0 = pas de limite). Utilisée pour les sous-titres DaVinci Resolve.
-    max_width: float = 0.0
     uppercase: bool = False
     remove_punctuation: bool = False
     split_on_sentences: bool = True
@@ -228,10 +225,18 @@ def _word(transcript: Transcript, options: ExportOptions) -> bytes:
 
 
 @dataclass
+class CueWord:
+    start: float
+    end: float
+    text: str  # tel qu'affiché (après majuscules, ponctuation)
+
+
+@dataclass
 class Cue:
     start: float
     end: float
     text: str
+    words: list[CueWord] = field(default_factory=list)
 
 
 def _phrases(transcript: Transcript, options: ExportOptions) -> list[list[Word]]:
@@ -307,16 +312,25 @@ def clean_subtitle_text(text: str, uppercase: bool, remove_punctuation: bool) ->
     return text
 
 
-def build_cues(transcript: Transcript, options: ExportOptions) -> list[Cue]:
+def build_cues(
+    transcript: Transcript,
+    options: ExportOptions,
+    measure: Optional[Callable[[str], float]] = None,
+    max_width: float = 0.0,
+) -> list[Cue]:
+    """Découpe le texte en sous-titres.
+
+    La longueur d'un sous-titre est limitée en caractères (options.max_chars),
+    ou, si `measure` est donné, en largeur à l'écran : `measure(texte)` renvoie
+    la largeur d'un texte, qui ne doit pas dépasser `max_width` (0 = pas de limite).
+    """
     max_words = max(1, int(options.words_per_subtitle))
 
     def shown(word: Word) -> str:  # texte affiché (après majuscules, ponctuation)
         return clean_subtitle_text(word.text, options.uppercase, options.remove_punctuation)
 
-    if options.max_width > 0:  # largeur réelle à l'écran (sous-titres DaVinci)
-        from .fonts import text_width
-
-        measure, space, limit = text_width, text_width(" "), options.max_width
+    if measure is not None:  # largeur réelle à l'écran
+        space, limit = measure(" "), max(0.0, max_width)
     else:  # nombre de caractères
         measure, space, limit = len, 1, max(0, int(options.max_chars))
 
@@ -327,11 +341,11 @@ def build_cues(transcript: Transcript, options: ExportOptions) -> list[Cue]:
 
     cues: list[Cue] = []
     for words in groups:
-        text = clean_subtitle_text(
-            join_words(words), options.uppercase, options.remove_punctuation
-        )
-        if text:
-            cues.append(Cue(words[0].start, words[-1].end, text))
+        shown_words = [CueWord(w.start, w.end, shown(w)) for w in words]
+        shown_words = [w for w in shown_words if w.text]
+        if shown_words:
+            text = " ".join(w.text for w in shown_words)
+            cues.append(Cue(words[0].start, words[-1].end, text, shown_words))
 
     # Ajuste les horaires : pas de chevauchement, pas de clignotement.
     for i, cue in enumerate(cues):
@@ -344,6 +358,9 @@ def build_cues(transcript: Transcript, options: ExportOptions) -> list[Cue]:
         cue.end = min(cue.end, next_start)
         if cue.end <= cue.start:
             cue.end = cue.start + 0.05
+        for word in cue.words:  # les mots restent dans leur sous-titre
+            word.start = min(max(word.start, cue.start), cue.end)
+            word.end = min(max(word.end, word.start), cue.end)
     return cues
 
 

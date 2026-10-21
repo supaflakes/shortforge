@@ -18,8 +18,12 @@ from .audio import SAMPLE_RATE, AudioError, decode_audio
 from .diarize import DiarizationCancelled, DiarizationError, diarize
 from .engine import TranscriptionCancelled, WhisperEngine, detect_speech
 from .transcript import Transcript, assign_speakers, fit_words_to_speech
+from .video import Render, VideoInfo, probe
 
 MAX_JOBS_KEPT = 10
+# Les vidéos (plusieurs centaines de Mo) ne sont gardées que pour les dernières
+# transcriptions, le temps d'y incruster les sous-titres.
+MAX_VIDEOS_KEPT = 3
 
 
 class JobCancelled(Exception):
@@ -48,6 +52,8 @@ class Job:
         self.eta_seconds: Optional[float] = None
         self.error = ""
         self.transcript: Optional[Transcript] = None
+        self.video: Optional[VideoInfo] = None  # None : fichier audio (ou vidéo supprimée)
+        self.render: Optional[Render] = None  # export de la vidéo avec les sous-titres
         self.cancel_event = threading.Event()
         self.created_at = time.time()
         self.started_at: Optional[float] = None
@@ -89,8 +95,25 @@ class JobManager:
             while len(self._jobs) > MAX_JOBS_KEPT:
                 _, old = self._jobs.popitem(last=False)
                 old.cancel_event.set()
-                shutil.rmtree(old.work_dir, ignore_errors=True)
+                self._forget_video(old)
+            for old in list(self._jobs.values())[:-MAX_VIDEOS_KEPT]:
+                if old.status in ("termine", "erreur", "annule"):  # pas pendant la transcription
+                    self._forget_video(old)
         return job
+
+    @staticmethod
+    def _forget_video(job: Job) -> None:
+        if job.render is not None:
+            job.render.cancel_event.set()
+        job.video = None
+        shutil.rmtree(job.work_dir, ignore_errors=True)
+
+    def cleanup(self) -> None:
+        """Supprime tous les fichiers de travail (à la fermeture de l'application)."""
+        with self._lock:
+            for job in self._jobs.values():
+                job.cancel_event.set()
+                self._forget_video(job)
 
     def get(self, job_id: str) -> Optional[Job]:
         with self._lock:
@@ -127,7 +150,9 @@ class JobManager:
             finally:
                 job.eta_seconds = None
                 job.finished_at = time.time()
-                shutil.rmtree(job.work_dir, ignore_errors=True)
+                if job.video is None or job.status != "termine":
+                    job.video = None
+                    shutil.rmtree(job.work_dir, ignore_errors=True)
 
     def _pipeline(self, job: Job) -> Transcript:
         options = job.options
@@ -157,9 +182,11 @@ class JobManager:
         else:
             weights = (0.0, 0.05, 0.08, 0.94, 0.99)
         update = job.step("Lecture du fichier", weights[0], weights[1])
+        job.video = probe(job.input_path)
         audio = decode_audio(str(job.input_path), update)
         duration = len(audio) / SAMPLE_RATE
-        job.input_path.unlink(missing_ok=True)  # libère de la place sur le disque
+        if job.video is None:
+            job.input_path.unlink(missing_ok=True)  # libère de la place sur le disque
 
         job.step(f"Chargement du modèle {model.name}", weights[1], weights[2])
         try:

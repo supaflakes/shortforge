@@ -41,11 +41,9 @@ def main() -> None:
         except Exception:
             pass
 
-    from . import davinci
+    from .legacy import remove_davinci_leftovers
 
-    script = davinci.install_script()  # menu Workspace > Scripts de DaVinci Resolve
-    if script["installed"]:
-        print(f"  Script DaVinci Resolve à jour : {script['path']}")
+    remove_davinci_leftovers()
 
     port = _free_port(args.port)
     url = f"http://127.0.0.1:{port}"

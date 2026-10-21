@@ -7,9 +7,13 @@ Rien n'est envoyé sur Internet : la transcription est faite par un modèle **Wh
 Ce que l'application sait faire :
 
 - transcrire un fichier audio (MP3, WAV, M4A…) ou vidéo (MP4, MOV, MKV…) ;
+- **incruster des sous-titres animés dans une vidéo**, façon TikTok : le mot prononcé
+  s'allume en couleur, chaque sous-titre apparaît en « pop », avec des styles prêts à
+  l'emploi. Vous corrigez le texte, vous choisissez le style, et l'application crée la
+  vidéo finale, en qualité identique à l'original ;
 - **distinguer les personnes** qui parlent (Personne 1, Personne 2…), et vous laisser
   les renommer (« Marie », « Paul »…) ;
-- exporter le résultat en :
+- exporter le texte en :
   - **Texte** (`.txt`) ;
   - **Word** (`.docx`) ;
   - **Dialogue** (`.txt`, une réplique par personne) ;
@@ -78,36 +82,31 @@ navigateur internet.
 > Astuce : si deux « personnes » sont en réalité la même, donnez-leur le même nom : leurs
 > répliques seront fusionnées.
 
-## 4. Sous-titres pour DaVinci Resolve
+## 4. Sous-titres incrustés dans la vidéo
 
-### Automatique : envoi direct dans la timeline
+Faites d'abord tout le montage (dans DaVinci Resolve par exemple), exportez la vidéo
+finale, puis transcrivez-la avec Auto Transcript. Pour une vidéo, la partie **« Sous-titres
+dans la vidéo »** apparaît sous le résultat :
 
-1. Dans l'application, choisissez l'export **DaVinci Resolve**, puis le type de sous-titres
-   (voir ci-dessous).
-2. Cliquez sur **Envoyer vers DaVinci Resolve**.
-3. Dans DaVinci Resolve, ouvrez la timeline de votre vidéo (la vidéo doit commencer au
-   début de la timeline), puis menu **Workspace › Scripts › Auto Transcript** et **Ajouter**.
+- **Aperçu en direct** : la vidéo avec ses sous-titres, comme dans la vidéo finale.
+  Le bouton **« Aperçu exact de cette image »** montre l'image réellement calculée.
+- **Onglet Style** : des styles prêts à l'emploi (*Hormozi*, *MrBeast*, *Néon*,
+  *Fond noir*, *Impact*), puis la police, la taille, la hauteur à l'écran, les couleurs,
+  le contour, l'ombre ou un fond derrière le texte. Le **mot prononcé** peut s'afficher en
+  couleur et un peu plus gros, et chaque sous-titre peut apparaître en **« pop »** ou en
+  fondu. Le style est mémorisé pour la prochaine fois.
+- **Onglet Textes** : corrigez chaque sous-titre, changez ses horaires, coupez-le en
+  deux (✂), fusionnez-le avec le suivant (⊕) ou supprimez-le (✕).
+- **Onglet Découpage** : le nombre de mots par sous-titre (2 à 4 pour un style TikTok),
+  la ponctuation, les pauses. Un sous-titre ne déborde jamais de l'image.
 
-**Vrais sous-titres** (choix par défaut) : les sous-titres arrivent sur une nouvelle piste
-de sous-titres « Sous-titres (Auto Transcript) », comme si vous aviez importé le `.srt`.
-Le script vérifie qu'ils tombent au bon moment ; sinon il les retire et explique comment
-les placer à la main.
+Cliquez ensuite sur **« Créer la vidéo sous-titrée »**, puis sur **Télécharger**. La vidéo
+garde la même taille, le même nombre d'images par seconde et le son d'origine. Elle est
+réencodée en très haute qualité (H.264, ou ProRes si votre vidéo est en ProRes) : la
+différence avec l'original ne se voit pas. Comptez de quelques secondes à quelques minutes
+selon la durée de la vidéo et votre ordinateur.
 
-- **Style** (police, taille, couleurs, contour) : cliquez sur un sous-titre, puis
-  **Inspector › Track**. Le réglage vaut pour toute la piste.
-- **Animation** (DaVinci Resolve 20 ou plus récent) : **Effects › Titles › Animated**,
-  puis faites glisser un effet (*Lollipop*, *Slide In*…) sur l'en-tête de la piste de
-  sous-titres.
-
-**Titres animés** : chaque sous-titre devient un titre Text+ sur une nouvelle piste vidéo,
-déjà stylé avec les réglages de l'application (taille, hauteur, police, couleurs, contour,
-animation « petit vers grand »). Le nombre de mots s'adapte à la taille du texte : rien ne
-déborde de l'image.
-
-Le script est installé automatiquement dans DaVinci Resolve à chaque démarrage d'Auto
-Transcript (redémarrez DaVinci s'il était ouvert). Pour annuler, supprimez la piste.
-
-### Manuel : fichier .srt
+## 5. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
 
 1. Dans l'application, choisissez **Sous-titres**, réglez le nombre de mots par sous-titre
    (3 par exemple), puis téléchargez le fichier `.srt`.
@@ -126,7 +125,7 @@ Les sous-titres ne mélangent jamais deux personnes, et (si l'option est cochée
 deux phrases. Ils sont aussi coupés à chaque pause. Les mots sont répartis équitablement : avec 3 mots maximum, une phrase de
 4 mots donne 2 + 2 plutôt que 3 + 1.
 
-## 5. Bon à savoir
+## 6. Bon à savoir
 
 - **Durée du calcul** : elle dépend beaucoup de votre ordinateur. Une estimation du temps
   restant s'affiche pendant la transcription. Les modèles *Small* et *Base* sont bien plus
@@ -138,7 +137,7 @@ deux phrases. Ils sont aussi coupés à chaque pause. Les mots sont répartis é
   fois que vous activez « Distinguer les personnes ». Elle fonctionne mieux quand les voix sont
   bien distinctes et que les personnes ne parlent pas en même temps.
 
-## 6. En cas de problème
+## 7. En cas de problème
 
 - **« Python est introuvable »** : installez Python 3.12 (voir plus haut). Sur Windows,
   pensez à cocher « Add python.exe to PATH ».
@@ -149,6 +148,9 @@ deux phrases. Ils sont aussi coupés à chaque pause. Les mots sont répartis é
   noire (par exemple `http://127.0.0.1:8765`).
 - **Le modèle n'a pas pu être chargé** : il est peut-être incomplet. Supprimez-le dans
   l'application puis téléchargez-le de nouveau.
+- **La vidéo ne se lit pas dans l'aperçu** : certains formats (ProRes par exemple) ne sont
+  pas lisibles par les navigateurs. Les sous-titres s'affichent quand même, le bouton
+  « Aperçu exact » montre l'image réelle, et la vidéo finale est créée normalement.
 
 ---
 
@@ -158,6 +160,11 @@ deux phrases. Ils sont aussi coupés à chaque pause. Les mots sont répartis é
   optimisée de Whisper (OpenAI). Les modèles viennent de [Hugging Face](https://huggingface.co).
 - **Séparation des voix** : [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) avec les modèles
   *pyannote segmentation 3.0* et *NeMo TitaNet*. Ce calcul tourne dans un processus séparé.
+- **Sous-titres incrustés** : [FFmpeg](https://ffmpeg.org) (fourni par
+  [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)) dessine les sous-titres avec
+  libass, à partir d'un fichier `.ass`, puis encode la vidéo. Polices sous licence libre
+  (dossier `autotranscript/static/fonts`, licences incluses) : Montserrat, Poppins, Anton,
+  Bangers, Luckiest Guy.
 - **Interface** : une page web servie uniquement sur votre ordinateur (`127.0.0.1`), elle n'est
   pas accessible depuis le réseau.
 
@@ -170,20 +177,23 @@ Organisation du code (dossier `autotranscript/`) :
 | `engine.py` | Transcription avec Whisper |
 | `diarize.py` | Séparation des voix |
 | `transcript.py` | Mots, personnes, répliques et paragraphes |
-| `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt` |
+| `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt`, découpage en sous-titres |
+| `subtitles.py` | Style et effets des sous-titres incrustés, fichier `.ass` |
+| `fonts.py` | Polices des sous-titres et largeur du texte |
+| `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan |
-| `server.py`, `static/` | Serveur local et interface |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : éditeur de sous-titres) |
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions
 (`.github/workflows/installateur-windows.yml`, dossier `installer/`) : il embarque une
 version privée de Python et toutes les bibliothèques. Pour publier une nouvelle version :
 onglet **Actions › Installateur Windows › Run workflow**, en indiquant le numéro de version
-(par exemple `1.1.0`). L'installateur est testé sur Windows avec de vrais modèles avant
+(par exemple `2.0.0`). L'installateur est testé sur Windows avec de vrais modèles avant
 d'être publié.
 
 Lancer les tests (après un premier démarrage) :
 
 ```
-.venv/bin/python -m pip install pytest      (Windows : .venv\Scripts\python)
+.venv/bin/python -m pip install -r requirements-dev.txt      (Windows : .venv\Scripts\python)
 .venv/bin/python -m pytest
 ```

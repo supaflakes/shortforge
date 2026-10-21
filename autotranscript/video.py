@@ -1,0 +1,368 @@
+"""Vidéo : analyse du fichier, aperçu exact d'une image, et export de la vidéo
+avec les sous-titres incrustés.
+
+Le dessin des sous-titres et l'encodage sont faits par FFmpeg (programme
+fourni par le paquet imageio-ffmpeg, avec libass pour les sous-titres).
+La vidéo est réencodée en très haute qualité et le son est copié tel quel :
+la différence avec l'original ne se voit pas.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Optional
+
+import av
+
+from .exporters import Cue
+from .fonts import FONTS_DIR, all_fonts
+from .subtitles import SubtitleStyle, build_ass
+
+# Qualité de l'encodage H.264 / H.265 : plus le nombre est bas, meilleure est
+# la qualité. 16 est visuellement identique à l'original.
+QUALITY_CRF = 16
+ENCODER_PRESET = "medium"
+ASS_FILE = "sous-titres.ass"
+PREVIEW_ASS_FILE = "apercu.ass"  # fichier à part : un aperçu ne gêne pas un export en cours
+FONTS_SUBDIR = "polices"
+# Codecs vidéo que les navigateurs savent lire (pour l'aperçu dans la page).
+BROWSER_CODECS = {"h264", "vp8", "vp9", "av1", "hevc"}
+# Sons que l'on peut copier sans les réencoder, selon le format du fichier
+# (ceux que tous les lecteurs savent lire dans ce format). Les autres sont
+# convertis en AAC de très haute qualité.
+COPYABLE_AUDIO = {
+    ".mp4": {"aac", "mp3", "alac", "ac3", "eac3"},
+    ".mov": {"aac", "mp3", "alac", "ac3", "eac3"},
+}
+
+
+class VideoError(Exception):
+    """Erreur lisible par l'utilisateur."""
+
+
+class RenderCancelled(Exception):
+    pass
+
+
+@dataclass
+class VideoInfo:
+    width: int  # dimensions affichées (après rotation éventuelle)
+    height: int
+    duration: float
+    fps: float
+    codec: str
+    pix_fmt: str
+    audio_codecs: list[str]
+    extension: str  # extension du fichier d'origine (« .mp4 »…)
+
+    @property
+    def bit_depth(self) -> int:
+        match = re.search(r"p(\d+)", self.pix_fmt)
+        return int(match.group(1)) if match else 8
+
+    @property
+    def browser_playable(self) -> bool:
+        return self.codec in BROWSER_CODECS
+
+    def to_dict(self) -> dict:
+        return {
+            "width": self.width,
+            "height": self.height,
+            "duration": self.duration,
+            "fps": self.fps,
+            "codec": self.codec,
+            "playable": self.browser_playable,
+        }
+
+
+def ffmpeg_exe() -> str:
+    import imageio_ffmpeg
+
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def probe(path: Path) -> Optional[VideoInfo]:
+    """Caractéristiques de la vidéo, ou None si le fichier n'a pas d'image
+    (fichier audio, ou simple pochette d'album)."""
+    try:
+        container = av.open(str(path))
+    except Exception:
+        return None
+    with container:
+        streams = [
+            s for s in container.streams.video
+            if not (s.disposition & av.stream.Disposition.attached_pic)
+        ]
+        if not streams:
+            return None
+        stream = streams[0]
+        rotation = 0
+        try:
+            frame = next(container.decode(stream))
+            rotation = int(getattr(frame, "rotation", 0) or 0)
+        except Exception:
+            pass
+        width, height = stream.codec_context.width, stream.codec_context.height
+        if not width or not height:
+            return None
+        if rotation % 180:
+            width, height = height, width
+        duration = 0.0
+        if stream.duration and stream.time_base:
+            duration = float(stream.duration * stream.time_base)
+        elif container.duration:
+            duration = container.duration / av.time_base
+        rate = stream.average_rate or stream.guessed_rate
+        return VideoInfo(
+            width=width,
+            height=height,
+            duration=duration,
+            fps=float(rate) if rate else 0.0,
+            codec=stream.codec_context.name,
+            pix_fmt=stream.codec_context.pix_fmt or "yuv420p",
+            audio_codecs=[a.codec_context.name for a in container.streams.audio],
+            extension=path.suffix.lower(),
+        )
+
+
+# --------------------------------------------------------------------------
+# Réglages de l'export
+# --------------------------------------------------------------------------
+
+
+def output_extension(info: VideoInfo) -> str:
+    if info.codec == "prores" or info.extension == ".mov":
+        return ".mov"
+    return ".mp4"
+
+
+def video_args(info: VideoInfo) -> list[str]:
+    """Encodage vidéo : même famille de format que l'original, très haute qualité."""
+    if info.codec == "prores":  # format de montage : on reste en ProRes 422 HQ
+        pix = "yuv444p10le" if "444" in info.pix_fmt else "yuv422p10le"
+        profile = "4" if "444" in info.pix_fmt else "3"
+        return ["-c:v", "prores_ks", "-profile:v", profile, "-vendor", "apl0", "-pix_fmt", pix]
+    if info.bit_depth > 8:  # vidéo 10 bits (HDR…) : H.265 10 bits
+        return ["-c:v", "libx265", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET,
+                "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    return ["-c:v", "libx264", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET,
+            "-pix_fmt", "yuv420p", "-profile:v", "high"]
+
+
+def audio_args(info: VideoInfo, extension: str) -> list[str]:
+    copyable = COPYABLE_AUDIO.get(extension, set())
+    if extension == ".mov":
+        copyable = copyable | {c for c in info.audio_codecs if c.startswith("pcm_")}
+    if all(codec in copyable for codec in info.audio_codecs):
+        return ["-c:a", "copy"]  # son d'origine, sans aucune perte
+    return ["-c:a", "aac", "-b:a", "320k"]
+
+
+def prepare(work_dir: Path, cues: list[Cue], style: SubtitleStyle, info: VideoInfo,
+            ass_file: str = ASS_FILE) -> None:
+    """Écrit le fichier de sous-titres et les polices dans le dossier de travail."""
+    (work_dir / ass_file).write_text(build_ass(cues, style, info.width, info.height), encoding="utf-8")
+    fonts = work_dir / FONTS_SUBDIR
+    fonts.mkdir(exist_ok=True)
+    for font in all_fonts().values():
+        target = fonts / font.file
+        if not target.exists():
+            shutil.copy(FONTS_DIR / font.file, target)
+
+
+def _subtitles_filter(ass_file: str = ASS_FILE) -> str:
+    # Chemins relatifs (FFmpeg est lancé dans le dossier de travail) : évite
+    # les problèmes de caractères spéciaux dans les chemins Windows.
+    return f"ass={ass_file}:fontsdir={FONTS_SUBDIR}"
+
+
+def _creation_flags() -> int:
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pas de fenêtre noire en plus sous Windows
+
+
+# --------------------------------------------------------------------------
+# Aperçu exact d'une image
+# --------------------------------------------------------------------------
+
+
+def render_frame(input_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
+                 info: VideoInfo, time_s: float, max_height: int = 1280) -> bytes:
+    """Image JPEG de la vidéo au temps `time_s`, avec les sous-titres dessinés par FFmpeg."""
+    prepare(work_dir, cues, style, info, PREVIEW_ASS_FILE)
+    time_s = max(0.0, min(time_s, max(info.duration - 0.05, 0.0)))
+    command = [
+        ffmpeg_exe(), "-hide_banner", "-nostdin", "-loglevel", "error",
+        "-ss", f"{time_s:.3f}", "-i", str(input_path),
+        "-frames:v", "1",
+        # Après le saut au temps voulu, l'image a le temps 0 : on lui redonne
+        # son vrai temps pour que les sous-titres correspondent.
+        "-vf", f"setpts=PTS+{time_s:.3f}/TB,{_subtitles_filter(PREVIEW_ASS_FILE)},scale=-2:'min(ih,{max_height})'",
+        "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "pipe:1",
+    ]
+    result = subprocess.run(command, cwd=work_dir, capture_output=True, timeout=60,
+                            creationflags=_creation_flags())
+    if result.returncode != 0 or not result.stdout:
+        raise VideoError("L'aperçu n'a pas pu être créé : "
+                         + (result.stderr.decode("utf-8", "replace").strip()[-300:] or "erreur inconnue"))
+    return result.stdout
+
+
+# --------------------------------------------------------------------------
+# Export de la vidéo avec les sous-titres
+# --------------------------------------------------------------------------
+
+
+def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
+         info: VideoInfo, on_progress: Optional[Callable[[float], None]] = None,
+         cancel_event: Optional[threading.Event] = None) -> None:
+    """Crée la vidéo finale avec les sous-titres incrustés."""
+    prepare(work_dir, cues, style, info)
+    extension = output_path.suffix.lower()
+    command = [
+        ffmpeg_exe(), "-hide_banner", "-nostdin", "-y",
+        "-i", str(input_path),
+        "-map", "0:v:0", "-map", "0:a?",
+        "-vf", _subtitles_filter(),
+        *video_args(info),
+        *audio_args(info, extension),
+        "-fps_mode", "passthrough",  # garde exactement les mêmes images
+        "-map_metadata", "0",
+        "-movflags", "+faststart",
+        "-progress", "pipe:1", "-nostats",
+        str(output_path),
+    ]
+    log_path = work_dir / "ffmpeg.log"
+    with open(log_path, "wb") as log:
+        process = subprocess.Popen(command, cwd=work_dir, stdout=subprocess.PIPE, stderr=log,
+                                   creationflags=_creation_flags())
+        watcher = threading.Thread(target=_stop_when_cancelled, args=(process, cancel_event), daemon=True)
+        watcher.start()
+        assert process.stdout is not None
+        for raw in process.stdout:
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("out_time_us=") and on_progress and info.duration > 0:
+                try:
+                    done = int(line.split("=", 1)[1]) / 1e6 / info.duration
+                except ValueError:
+                    continue
+                on_progress(max(0.0, min(done, 1.0)))
+        code = process.wait()
+
+    if cancel_event is not None and cancel_event.is_set():
+        output_path.unlink(missing_ok=True)
+        raise RenderCancelled()
+    if code != 0 or not output_path.exists():
+        output_path.unlink(missing_ok=True)
+        details = log_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-6:]
+        print("Erreur FFmpeg :\n" + "\n".join(details))
+        raise VideoError("La vidéo n'a pas pu être créée. " + (details[-1] if details else ""))
+    if on_progress:
+        on_progress(1.0)
+
+
+def _stop_when_cancelled(process: subprocess.Popen, cancel_event: Optional[threading.Event]) -> None:
+    if cancel_event is None:
+        return
+    while process.poll() is None:
+        if cancel_event.wait(0.3):
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            return
+
+
+# --------------------------------------------------------------------------
+# Suivi d'un export (dans un fil d'exécution séparé)
+# --------------------------------------------------------------------------
+
+
+class Render:
+    """Un export en cours ou terminé, consulté par la page."""
+
+    _lock = threading.Lock()  # un seul export à la fois : il occupe tout le processeur
+
+    def __init__(self, output_path: Path) -> None:
+        self.output_path = output_path
+        self.status = "en_attente"  # en_attente, en_cours, termine, erreur, annule
+        self.progress = 0.0
+        self.eta_seconds: Optional[float] = None
+        self.error = ""
+        self.cancel_event = threading.Event()
+        self.started_at = 0.0
+
+    def start(self, input_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
+              info: VideoInfo) -> None:
+        args = (input_path, work_dir, cues, style, info)
+        threading.Thread(target=self._run, args=args, daemon=True).start()
+
+    def _update(self, fraction: float) -> None:
+        self.progress = fraction
+        elapsed = time.monotonic() - self.started_at
+        if fraction > 0.02 and elapsed > 3:
+            self.eta_seconds = elapsed * (1 - fraction) / fraction
+
+    def _run(self, input_path, work_dir, cues, style, info) -> None:
+        with self._lock:
+            if self.cancel_event.is_set():
+                self.status = "annule"
+                return
+            self.status = "en_cours"
+            self.started_at = time.monotonic()
+            try:
+                burn(input_path, self.output_path, work_dir, cues, style, info,
+                     self._update, self.cancel_event)
+                self.status = "termine"
+            except RenderCancelled:
+                self.status = "annule"
+            except VideoError as exc:
+                self.status = "erreur"
+                self.error = str(exc)
+            except Exception as exc:  # FFmpeg introuvable, disque plein…
+                self.status = "erreur"
+                self.error = f"Une erreur inattendue s'est produite : {exc}"
+            finally:
+                self.eta_seconds = None
+
+    def to_dict(self) -> dict:
+        size = self.output_path.stat().st_size if self.status == "termine" and self.output_path.exists() else 0
+        return {
+            "status": self.status,
+            "progress": self.progress,
+            "eta_seconds": self.eta_seconds,
+            "error": self.error,
+            "filename": self.output_path.name,
+            "size": size,
+        }
+
+
+def safe_stem(name: str) -> str:
+    stem = Path(name).stem or "video"
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", stem)
+    stem = re.sub(r"\s+", " ", stem).strip(" .")
+    return stem or "video"
+
+
+def output_name(source_name: str, info: VideoInfo) -> str:
+    return f"{safe_stem(source_name)} - sous-titres{output_extension(info)}"
+
+
+def cleanup_old_work_dirs(max_age_hours: float = 12) -> None:
+    """Supprime les dossiers de travail oubliés (application fermée brutalement)."""
+    import tempfile
+
+    limit = time.time() - max_age_hours * 3600
+    for folder in Path(tempfile.gettempdir()).glob("autotranscript-*"):
+        try:
+            if folder.is_dir() and folder.stat().st_mtime < limit:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass
+

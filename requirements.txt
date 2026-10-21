@@ -4,6 +4,7 @@ av>=12                     # lecture des fichiers audio et vidéo (FFmpeg intég
 sherpa-onnx>=1.12.0,<2     # séparation des voix (qui parle ?)
 numpy>=1.24
 python-docx>=1.1           # export Word
-starlette>=0.37            # petit serveur web local pour l'interface
+imageio-ffmpeg>=0.6        # FFmpeg complet : sous-titres incrustés dans la vidéo
+starlette>=0.39            # petit serveur web local pour l'interface
 uvicorn>=0.29
 certifi                    # certificats pour télécharger les modèles en HTTPS

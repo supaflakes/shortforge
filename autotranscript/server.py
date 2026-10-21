@@ -6,10 +6,12 @@ depuis Internet ou depuis le réseau local.
 
 from __future__ import annotations
 
+import contextlib
 import urllib.parse
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
@@ -17,11 +19,12 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, davinci, models
-from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export, srt_text
+from . import __version__, models, subtitles, video
+from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export
+from .fonts import DEFAULT_WIDTH, all_fonts
 from .jobs import Job, JobManager, JobOptions
-from .fonts import text_width
 from .languages import LANGUAGES, language_name
+from .subtitles import SubtitleStyle, cues_from_json, max_text_width, measure_for
 from .transcript import speaker_blocks
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -154,6 +157,7 @@ def _result(job: Job) -> dict:
         "blocks": [
             {"speaker": b.speaker, "start": b.start, "text": b.text} for b in blocks
         ],
+        "video": job.video.to_dict() if job.video else None,
     }
 
 
@@ -205,26 +209,6 @@ def _export_options(body: dict) -> ExportOptions:
     )
 
 
-def _davinci_mode(body: dict) -> str:
-    """« subtitles » : vrais sous-titres ; « titles » : titres Text+ animés."""
-    return "titles" if body.get("davinci_mode") == "titles" else "subtitles"
-
-
-def _davinci_style(body: dict) -> davinci.DavinciStyle:
-    style = body.get("style") or {}
-    default = davinci.DavinciStyle()
-    return davinci.DavinciStyle(
-        font=str(style.get("font") or default.font)[:100],
-        font_style=str(style.get("font_style") or default.font_style)[:100],
-        size=max(0.02, min(float(style.get("size", default.size)), 0.3)),
-        position=max(0.0, min(float(style.get("position", default.position)), 1.0)),
-        color=str(style.get("color", default.color)),
-        outline_color=str(style.get("outline_color", default.outline_color)),
-        outline=max(0.0, min(float(style.get("outline", default.outline)), 1.0)),
-        animation=bool(style.get("animation", default.animation)),
-    )
-
-
 async def export_job(request: Request) -> Response:
     job = _job_or_404(request)
     if job is None or job.transcript is None:
@@ -233,16 +217,6 @@ async def export_job(request: Request) -> Response:
         body = await request.json()
         options = _export_options(body)
         preview = bool(body.get("preview", False))
-        if options.format == "davinci" and _davinci_mode(body) == "subtitles":
-            options.format = "srt"  # aperçu du fichier .srt envoyé à DaVinci Resolve
-        if options.format == "davinci":  # aperçu seulement : l'envoi a sa propre adresse
-            cues = davinci.davinci_cues(job.transcript, options, _davinci_style(body))
-            text = srt_text(cues)
-            return JSONResponse({
-                "text": text[:PREVIEW_CHARS],
-                "truncated": len(text) > PREVIEW_CHARS,
-                "longest": max((c.text for c in cues), key=text_width, default=""),
-            })
         if preview and options.format == "word":
             options.format = "texte"  # aperçu en texte du document Word
         exported = export(job.transcript, options)
@@ -261,12 +235,15 @@ async def export_job(request: Request) -> Response:
                 "longest": longest,
             }
         )
+    return _attachment(exported.content, exported.filename, exported.media_type)
 
-    quoted = urllib.parse.quote(exported.filename)
-    ascii_name = exported.filename.encode("ascii", "replace").decode().replace('"', "")
+
+def _attachment(content: bytes, filename: str, media_type: str) -> Response:
+    quoted = urllib.parse.quote(filename)
+    ascii_name = filename.encode("ascii", "replace").decode().replace('"', "")
     return Response(
-        exported.content,
-        media_type=exported.media_type,
+        content,
+        media_type=media_type,
         headers={
             "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}",
             "X-Filename": quoted,
@@ -274,24 +251,145 @@ async def export_job(request: Request) -> Response:
     )
 
 
-async def send_to_davinci(request: Request) -> Response:
+# --------------------------------------------------------------------------
+# Sous-titres incrustés dans la vidéo
+# --------------------------------------------------------------------------
+
+
+async def list_fonts(request: Request) -> Response:
+    """Polices, mesures et réglages utilisés par l'aperçu de la page."""
+    return JSONResponse({
+        "fonts": [
+            {"id": f.id, "name": f.name, "file": f.file, "line_height": f.line_height,
+             "ascent": f.ascent, "widths": f.widths}
+            for f in all_fonts().values()
+        ],
+        "default_style": SubtitleStyle().to_dict(),
+        "presets": subtitles.PRESETS,
+        "constants": {
+            "highlight_scale": subtitles.HIGHLIGHT_SCALE,
+            "pop_scales": subtitles.POP_SCALES,
+            "pop_step_ms": subtitles.POP_STEP_MS,
+            "fade_ms": subtitles.FADE_MS,
+            "shadow_offset": subtitles.SHADOW_OFFSET,
+            "shadow_alpha": subtitles.SHADOW_ALPHA,
+            "box_padding": subtitles.BOX_PADDING,
+            "default_width": DEFAULT_WIDTH,
+        },
+    })
+
+
+def _video_job(request: Request) -> Job | None:
+    job = _job_or_404(request)
+    if job is None or job.transcript is None or job.video is None or not job.input_path.exists():
+        return None
+    return job
+
+
+NO_VIDEO = "La vidéo n'est plus disponible : relancez la transcription du fichier."
+
+
+def _cue_json(cue) -> dict:
+    return {
+        "start": round(cue.start, 3),
+        "end": round(cue.end, 3),
+        "text": cue.text,
+        "words": [{"start": round(w.start, 3), "end": round(w.end, 3), "text": w.text} for w in cue.words],
+    }
+
+
+async def make_cues(request: Request) -> Response:
+    """Découpe la transcription en sous-titres, selon les réglages et le style."""
     job = _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
         body = await request.json()
-        options = _export_options(body)
-        style = _davinci_style(body)
-        summary = davinci.send(job.transcript, options, style, mode=_davinci_mode(body))
+        options = _export_options({**body, "uppercase": False, "max_chars": 0})
+        style = SubtitleStyle.from_dict(body.get("style"))
     except (ValueError, TypeError, AttributeError) as exc:
-        return _error(f"Options invalides : {exc}")
-    except OSError as exc:
-        return _error(f"Impossible d'écrire les fichiers pour DaVinci Resolve : {exc}", 500)
-    return JSONResponse(summary)
+        return _error(f"Réglages invalides : {exc}")
+    cues = build_cues(job.transcript, options, measure_for(style), max_text_width(style))
+    return JSONResponse({"cues": [_cue_json(c) for c in cues]})
 
 
-async def davinci_status(request: Request) -> Response:
-    return JSONResponse(davinci.install_script())
+def _edited(body: dict, job: Job):
+    style = SubtitleStyle.from_dict(body.get("style"))
+    cues = cues_from_json(body.get("cues") or [], max(job.video.duration, job.transcript.duration))
+    return cues, style
+
+
+async def video_file(request: Request) -> Response:
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    return FileResponse(job.input_path, media_type=_video_type(job.input_path))
+
+
+def _video_type(path: Path) -> str:
+    return {".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska"}.get(
+        path.suffix.lower(), "video/mp4")
+
+
+async def video_frame(request: Request) -> Response:
+    """Aperçu exact : une image de la vidéo avec les sous-titres dessinés par FFmpeg."""
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    try:
+        body = await request.json()
+        cues, style = _edited(body, job)
+        time_s = float(body.get("time", 0))
+        image = await run_in_threadpool(
+            video.render_frame, job.input_path, job.work_dir, cues, style, job.video, time_s
+        )
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Réglages invalides : {exc}")
+    except video.VideoError as exc:
+        return _error(str(exc), 500)
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+async def start_render(request: Request) -> Response:
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    try:
+        body = await request.json()
+        cues, style = _edited(body, job)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Réglages invalides : {exc}")
+    if not cues:
+        return _error("Il n'y a aucun sous-titre à incruster.")
+    if job.render is not None:
+        job.render.cancel_event.set()
+        job.render.output_path.unlink(missing_ok=True)
+    job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video))
+    job.render.start(job.input_path, job.work_dir, cues, style, job.video)
+    return JSONResponse(job.render.to_dict())
+
+
+async def render_status(request: Request) -> Response:
+    job = _job_or_404(request)
+    if job is None or job.render is None:
+        return _error("Aucun export en cours.", 404)
+    return JSONResponse(job.render.to_dict())
+
+
+async def cancel_render(request: Request) -> Response:
+    job = _job_or_404(request)
+    if job is not None and job.render is not None:
+        job.render.cancel_event.set()
+    return JSONResponse({"ok": True})
+
+
+async def render_file(request: Request) -> Response:
+    job = _job_or_404(request)
+    render = job.render if job is not None else None
+    if render is None or render.status != "termine" or not render.output_path.exists():
+        return _error("La vidéo n'est pas disponible.", 404)
+    return FileResponse(render.output_path, filename=render.output_path.name,
+                        media_type=_video_type(render.output_path))
 
 
 # --------------------------------------------------------------------------
@@ -329,13 +427,28 @@ routes = [
     Route("/api/jobs/{job_id}", job_status),
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
     Route("/api/jobs/{job_id}/export", export_job, methods=["POST"]),
-    Route("/api/jobs/{job_id}/davinci", send_to_davinci, methods=["POST"]),
-    Route("/api/davinci", davinci_status, methods=["POST"]),
+    Route("/api/fonts", list_fonts),
+    Route("/api/jobs/{job_id}/cues", make_cues, methods=["POST"]),
+    Route("/api/jobs/{job_id}/video", video_file),
+    Route("/api/jobs/{job_id}/frame", video_frame, methods=["POST"]),
+    Route("/api/jobs/{job_id}/render", start_render, methods=["POST"]),
+    Route("/api/jobs/{job_id}/render", render_status, methods=["GET"]),
+    Route("/api/jobs/{job_id}/render/cancel", cancel_render, methods=["POST"]),
+    Route("/api/jobs/{job_id}/render/file", render_file),
     Mount("/static", StaticFiles(directory=STATIC_DIR), name="static"),
 ]
 
+
+@contextlib.asynccontextmanager
+async def lifespan(app):
+    video.cleanup_old_work_dirs()
+    yield
+    jobs.cleanup()  # vidéos et fichiers de travail supprimés à la fermeture
+
+
 app = Starlette(
     routes=routes,
+    lifespan=lifespan,
     middleware=[
         Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"]),
         Middleware(RequireAppHeader),
