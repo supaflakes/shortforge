@@ -272,18 +272,13 @@ def test_send_real_subtitles_writes_srt(tmp_path: Path):
     assert summary["mode"] == "subtitles"
     assert not (folder / "comps").exists()  # restes de l'envoi précédent retirés
     srts = list(folder.glob("*.srt"))
-    assert len(srts) == 1 and srts[0].name.startswith("Mon « interview »")
+    assert len(srts) == 1 and srts[0].name.startswith("Mon interview - ")
     content = srts[0].read_text(encoding="utf-8")
     assert content.startswith("1\n00:00:00,000 --> ") and "bonjour à" in content
     lua = lupa.LuaRuntime()
     data = lua.execute((folder / davinci.DATA_FILE).read_text(encoding="utf-8"))
     assert data.mode == "subtitles" and data.srt == srts[0].name
     assert len(list(data.cues.values())) == summary["count"] == content.count(" --> ")
-
-
-def _subtitle_track(lua):
-    tracks = lua.globals().tracksForTests.subtitle
-    return [list(t.values()) for t in tracks.values()]
 
 
 def test_script_places_real_subtitles_on_subtitle_track(tmp_path: Path):
@@ -327,3 +322,10 @@ def test_script_removes_misplaced_real_subtitles(tmp_path: Path):
     assert calls.deleted == "subtitle"
     assert "pas placé les sous-titres au bon moment" in printed
     assert "faites glisser le fichier" in printed
+
+
+def test_ascii_name():
+    assert davinci.ascii_name("Mon « interview ».mp4") == "Mon interview"
+    assert davinci.ascii_name("Élodie & Zoé, été 2026.mov") == "Elodie Zoe ete 2026"
+    assert davinci.ascii_name("NoBugNoSiropD'ananas_Devlog.mp4") == "NoBugNoSiropD'ananas_Devlog"
+    assert davinci.ascii_name("日本語.mp4") == "transcription"

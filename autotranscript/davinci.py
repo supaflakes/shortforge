@@ -18,9 +18,11 @@ lit ce dossier et place les sous-titres au bon moment dans la timeline.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import struct
 import sys
+import unicodedata
 import zlib
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -111,6 +113,15 @@ def install_script() -> dict:
 # --------------------------------------------------------------------------
 # Fichiers au format Fusion / Lua
 # --------------------------------------------------------------------------
+
+
+def ascii_name(filename: str) -> str:
+    """Nom de fichier sans accents ni symboles : sous Windows, les scripts de
+    DaVinci Resolve n'arrivent pas toujours à ouvrir les autres."""
+    stem = unicodedata.normalize("NFKD", Path(filename).stem)
+    stem = stem.encode("ascii", "ignore").decode()
+    stem = re.sub(r"[^A-Za-z0-9 ._'()-]+", " ", stem)
+    return re.sub(r"\s+", " ", stem).strip(" .") or "transcription"
 
 
 def lua_string(text: str) -> str:
@@ -271,8 +282,7 @@ def send(transcript: Transcript, options: ExportOptions, style: DavinciStyle,
         cues = build_cues(transcript, options)
         # Un nom différent à chaque envoi : DaVinci Resolve ne confond pas avec
         # un fichier déjà importé.
-        stem = Path(transcript.source_name).stem or "transcription"
-        srt_name = f"{stem} - {datetime.now().strftime('%Y-%m-%d %Hh%Mm%Ss')}.srt"
+        srt_name = f"{ascii_name(transcript.source_name)} - {datetime.now().strftime('%Y-%m-%d %Hh%Mm%Ss')}.srt"
         (folder / srt_name).write_text(srt_text(cues), encoding="utf-8")
         header.append(f"\tsrt = {lua_string(srt_name)},")
         for cue in cues:
