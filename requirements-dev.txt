@@ -1,0 +1,4 @@
+# Outils pour les tests (pas nécessaires pour utiliser l'application).
+-r requirements.txt
+pytest
+lupa  # LuaJIT, pour tester le script DaVinci Resolve

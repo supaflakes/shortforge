@@ -51,6 +51,14 @@ def check_transcription(audio_path: str, model_id: str) -> None:
     options = ExportOptions(format="srt", words_per_subtitle=3, split_on_sentences=False)
     print(export(transcript, options).content.decode())
 
+    from autotranscript import davinci
+
+    summary = davinci.send(transcript, ExportOptions(format="srt", uppercase=True), davinci.DavinciStyle())
+    data_file = davinci.data_dir() / davinci.DATA_FILE
+    assert data_file.exists() and summary["count"] > 0, summary
+    print(f"[ok] envoi vers DaVinci Resolve : {summary['count']} sous-titres dans {summary['folder']}"
+          f" (script : {summary['script']})")
+
 
 def check_server() -> None:
     process = subprocess.Popen(

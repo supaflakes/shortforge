@@ -17,9 +17,10 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, models
-from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export
+from . import __version__, davinci, models
+from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export, srt_time
 from .jobs import Job, JobManager, JobOptions
+from .fonts import text_width
 from .languages import LANGUAGES, language_name
 from .transcript import speaker_blocks
 
@@ -189,25 +190,58 @@ async def cancel_job(request: Request) -> Response:
     return JSONResponse({"ok": True})
 
 
+def _export_options(body: dict) -> ExportOptions:
+    return ExportOptions(
+        format=str(body.get("format", "texte")),
+        show_speakers=bool(body.get("show_speakers", True)),
+        show_timestamps=bool(body.get("show_timestamps", False)),
+        names={int(k): str(v) for k, v in (body.get("names") or {}).items()},
+        words_per_subtitle=max(1, min(int(body.get("words_per_subtitle", 3)), 20)),
+        max_chars=max(0, min(int(body.get("max_chars", 0)), 200)),
+        uppercase=bool(body.get("uppercase", False)),
+        remove_punctuation=bool(body.get("remove_punctuation", False)),
+        split_on_sentences=bool(body.get("split_on_sentences", True)),
+        pause_split=max(0.1, min(float(body.get("pause_split", SUBTITLE_PAUSE)), 10.0)),
+    )
+
+
+def _davinci_style(body: dict) -> davinci.DavinciStyle:
+    style = body.get("style") or {}
+    default = davinci.DavinciStyle()
+    return davinci.DavinciStyle(
+        font=str(style.get("font") or default.font)[:100],
+        font_style=str(style.get("font_style") or default.font_style)[:100],
+        size=max(0.02, min(float(style.get("size", default.size)), 0.3)),
+        position=max(0.0, min(float(style.get("position", default.position)), 1.0)),
+        color=str(style.get("color", default.color)),
+        outline_color=str(style.get("outline_color", default.outline_color)),
+        outline=max(0.0, min(float(style.get("outline", default.outline)), 1.0)),
+        animation=bool(style.get("animation", default.animation)),
+    )
+
+
+def _srt_text(cues) -> str:
+    return "\n".join(
+        f"{n}\n{srt_time(c.start)} --> {srt_time(c.end)}\n{c.text}\n" for n, c in enumerate(cues, 1)
+    )
+
+
 async def export_job(request: Request) -> Response:
     job = _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
         body = await request.json()
-        options = ExportOptions(
-            format=str(body.get("format", "texte")),
-            show_speakers=bool(body.get("show_speakers", True)),
-            show_timestamps=bool(body.get("show_timestamps", False)),
-            names={int(k): str(v) for k, v in (body.get("names") or {}).items()},
-            words_per_subtitle=max(1, min(int(body.get("words_per_subtitle", 3)), 20)),
-            max_chars=max(0, min(int(body.get("max_chars", 0)), 200)),
-            uppercase=bool(body.get("uppercase", False)),
-            remove_punctuation=bool(body.get("remove_punctuation", False)),
-            split_on_sentences=bool(body.get("split_on_sentences", True)),
-            pause_split=max(0.1, min(float(body.get("pause_split", SUBTITLE_PAUSE)), 10.0)),
-        )
+        options = _export_options(body)
         preview = bool(body.get("preview", False))
+        if options.format == "davinci":  # aperçu seulement : l'envoi a sa propre adresse
+            cues = davinci.davinci_cues(job.transcript, options, _davinci_style(body))
+            text = _srt_text(cues)
+            return JSONResponse({
+                "text": text[:PREVIEW_CHARS],
+                "truncated": len(text) > PREVIEW_CHARS,
+                "longest": max((c.text for c in cues), key=text_width, default=""),
+            })
         if preview and options.format == "word":
             options.format = "texte"  # aperçu en texte du document Word
         exported = export(job.transcript, options)
@@ -237,6 +271,26 @@ async def export_job(request: Request) -> Response:
             "X-Filename": quoted,
         },
     )
+
+
+async def send_to_davinci(request: Request) -> Response:
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    try:
+        body = await request.json()
+        options = _export_options(body)
+        style = _davinci_style(body)
+        summary = davinci.send(job.transcript, options, style)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Options invalides : {exc}")
+    except OSError as exc:
+        return _error(f"Impossible d'écrire les fichiers pour DaVinci Resolve : {exc}", 500)
+    return JSONResponse(summary)
+
+
+async def davinci_status(request: Request) -> Response:
+    return JSONResponse(davinci.install_script())
 
 
 # --------------------------------------------------------------------------
@@ -274,6 +328,8 @@ routes = [
     Route("/api/jobs/{job_id}", job_status),
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
     Route("/api/jobs/{job_id}/export", export_job, methods=["POST"]),
+    Route("/api/jobs/{job_id}/davinci", send_to_davinci, methods=["POST"]),
+    Route("/api/davinci", davinci_status, methods=["POST"]),
     Mount("/static", StaticFiles(directory=STATIC_DIR), name="static"),
 ]
 

@@ -49,3 +49,6 @@ Filename: "{app}\python\python.exe"; Parameters: "-B -m autotranscript"; Working
 [UninstallDelete]
 ; Les modèles téléchargés (plusieurs Go) sont supprimés avec l'application.
 Type: filesandordirs; Name: "{app}\modeles"
+; Script ajouté dans DaVinci Resolve et dossier d'échange des sous-titres.
+Type: files; Name: "{userappdata}\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility\Auto Transcript.lua"
+Type: filesandordirs; Name: "{userappdata}\Auto Transcript"

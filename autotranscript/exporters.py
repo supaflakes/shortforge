@@ -49,6 +49,9 @@ class ExportOptions:
     names: dict[int, str] = field(default_factory=dict)
     words_per_subtitle: int = 3
     max_chars: int = 0  # caractères par sous-titre, espaces compris (0 = pas de limite)
+    # Largeur maximale d'un sous-titre, en multiples de la taille de police
+    # (0 = pas de limite). Utilisée pour les sous-titres DaVinci Resolve.
+    max_width: float = 0.0
     uppercase: bool = False
     remove_punctuation: bool = False
     split_on_sentences: bool = True
@@ -256,28 +259,32 @@ def _phrases(transcript: Transcript, options: ExportOptions) -> list[list[Word]]
 
 
 def _balanced_chunks(
-    words: list[Word], max_words: int, max_chars: int, lengths: list[int]
+    words: list[Word], max_words: int, limit: float, lengths: list[float], space: float = 1
 ) -> list[list[Word]]:
-    """Coupe une phrase en sous-titres d'au plus `max_words` mots et
-    `max_chars` caractères (espaces compris ; 0 = pas de limite).
+    """Coupe une phrase en sous-titres d'au plus `max_words` mots et d'une
+    longueur d'au plus `limit` (0 = pas de limite).
+
+    La longueur d'un sous-titre est la somme des longueurs de ses mots plus
+    les espaces : en caractères (lengths = nombre de lettres, space = 1) ou en
+    largeur réelle à l'écran (largeurs mesurées dans la police).
 
     On cherche d'abord le moins de sous-titres possible, puis les longueurs
     les plus régulières. Exemple avec 3 mots maximum : 4 mots donnent 2 + 2
     plutôt que 3 + 1. Un mot plus long que la limite forme un sous-titre à lui seul.
     """
     n = len(words)
-    # best[i] = (nombre de sous-titres, irrégularité des caractères, irrégularité
+    # best[i] = (nombre de sous-titres, irrégularité des longueurs, irrégularité
     # des mots, début du dernier sous-titre) pour les i premiers mots.
-    best: list[tuple] = [(0, 0, 0, 0)] + [None] * n
+    best: list = [(0, 0.0, 0, 0)] + [None] * n
     for end in range(1, n + 1):
-        chars = -1
+        length = -space
         for start in range(end - 1, max(-1, end - max_words - 1), -1):
-            chars += lengths[start] + 1
+            length += lengths[start] + space
             count = end - start
-            if max_chars and chars > max_chars and count > 1:
+            if limit and length > limit + 1e-9 and count > 1:
                 break  # ajouter des mots ne fera que rallonger
             prev = best[start]
-            candidate = (prev[0] + 1, prev[1] + chars * chars, prev[2] + count * count, start)
+            candidate = (prev[0] + 1, prev[1] + length * length, prev[2] + count * count, start)
             if best[end] is None or candidate[:3] < best[end][:3]:
                 best[end] = candidate
     chunks: list[list[Word]] = []
@@ -302,15 +309,21 @@ def clean_subtitle_text(text: str, uppercase: bool, remove_punctuation: bool) ->
 
 def build_cues(transcript: Transcript, options: ExportOptions) -> list[Cue]:
     max_words = max(1, int(options.words_per_subtitle))
-    max_chars = max(0, int(options.max_chars))
 
-    def length(word: Word) -> int:  # longueur affichée (après majuscules, ponctuation)
-        return len(clean_subtitle_text(word.text, options.uppercase, options.remove_punctuation))
+    def shown(word: Word) -> str:  # texte affiché (après majuscules, ponctuation)
+        return clean_subtitle_text(word.text, options.uppercase, options.remove_punctuation)
+
+    if options.max_width > 0:  # largeur réelle à l'écran (sous-titres DaVinci)
+        from .fonts import text_width
+
+        measure, space, limit = text_width, text_width(" "), options.max_width
+    else:  # nombre de caractères
+        measure, space, limit = len, 1, max(0, int(options.max_chars))
 
     groups: list[list[Word]] = []
     for phrase in _phrases(transcript, options):
-        lengths = [length(w) for w in phrase]
-        groups.extend(_balanced_chunks(phrase, max_words, max_chars, lengths))
+        lengths = [measure(shown(w)) for w in phrase]
+        groups.extend(_balanced_chunks(phrase, max_words, limit, lengths, space))
 
     cues: list[Cue] = []
     for words in groups:

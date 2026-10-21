@@ -48,6 +48,7 @@ function savePrefs() {
     punct: $("opt-punct").checked,
     sentences: $("opt-sentences").checked,
     pause: $("opt-pause").value,
+    style: davinciStyle(),
   };
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -74,6 +75,17 @@ function applyPrefs() {
   if (p.punct !== undefined) $("opt-punct").checked = p.punct;
   if (p.sentences !== undefined) $("opt-sentences").checked = p.sentences;
   if (p.pause && document.querySelector(`#opt-pause option[value="${p.pause}"]`)) $("opt-pause").value = p.pause;
+  if (p.style) {
+    const st = p.style;
+    if (st.size) $("st-size").value = st.size * 100;
+    if (st.position !== undefined) $("st-pos").value = Math.round(st.position * 100);
+    if (st.font) $("st-font").value = st.font;
+    if (st.font_style) $("st-weight").value = st.font_style;
+    if (st.color) $("st-color").value = st.color;
+    if (st.outline_color) $("st-outline-color").value = st.outline_color;
+    if (st.outline !== undefined) $("st-outline").value = Math.round(st.outline * 100);
+    if (st.animation !== undefined) $("st-anim").checked = st.animation;
+  }
   $("wps-value").textContent = $("opt-wps").value;
   $("speakers-row").hidden = !$("diarize").checked;
   return p;
@@ -464,8 +476,17 @@ function showResult(job) {
 
 function updateExportOptions() {
   const format = currentFormat();
-  $("srt-options").hidden = format !== "srt";
-  $("text-options").hidden = format === "srt";
+  const subtitles = format === "srt" || format === "davinci";
+  $("srt-options").hidden = !subtitles;
+  $("text-options").hidden = subtitles;
+  $("chars-wrap").hidden = format === "davinci";
+  $("autofit-note").hidden = format !== "davinci";
+  $("srt-tip").hidden = format !== "srt";
+  $("davinci-options").hidden = format !== "davinci";
+  $("download-btn").hidden = format === "davinci";
+  if (format !== "davinci") $("davinci-result").hidden = true;
+  if (format === "davinci" && !state.davinciChecked) checkDavinciScript();
+  updatePhone();
   $("opt-speakers-wrap").hidden = !(state.result && state.result.has_speakers) || format === "dialogue";
   $("dialogue-notice").hidden = !(format === "dialogue" && state.result && !state.result.has_speakers);
   $("wps-value").textContent = $("opt-wps").value;
@@ -476,6 +497,7 @@ function updateExportOptions() {
     word: "Télécharger le document Word",
     dialogue: "Télécharger le dialogue",
     srt: "Télécharger les sous-titres (.srt)",
+    davinci: "",
   }[format];
   savePrefs();
   schedulePreview();
@@ -493,8 +515,91 @@ function exportOptions(extra = {}) {
     remove_punctuation: $("opt-punct").checked,
     split_on_sentences: $("opt-sentences").checked,
     pause_split: Number($("opt-pause").value),
+    style: davinciStyle(),
     ...extra,
   };
+}
+
+function davinciStyle() {
+  return {
+    font: $("st-font").value.trim() || "Open Sans",
+    font_style: $("st-weight").value.trim() || "Bold",
+    size: Number($("st-size").value) / 100,
+    position: Number($("st-pos").value) / 100,
+    color: $("st-color").value,
+    outline_color: $("st-outline-color").value,
+    outline: Number($("st-outline").value) / 100,
+    animation: $("st-anim").checked,
+  };
+}
+
+// Aperçu du sous-titre dans un écran de téléphone (format vertical 9:16).
+function updatePhone(replay = false) {
+  const st = davinciStyle();
+  $("size-value").textContent = String(st.size * 100).replace(".", ",");
+  $("pos-value").textContent = Math.round(st.position * 100);
+  $("outline-value").textContent = Math.round(st.outline * 100);
+  const text = $("phone-text");
+  const width = $("phone").clientWidth || 216;
+  const fontSize = st.size * width;
+  text.style.fontSize = `${fontSize}px`;
+  text.style.bottom = `${st.position * 100}%`;
+  text.style.color = st.color;
+  text.style.webkitTextStroke = `${(st.outline * fontSize * 1.6).toFixed(2)}px ${st.outline_color}`;
+  text.style.fontFamily = `"${st.font}", "AT Open Sans", sans-serif`;
+  // Comme dans DaVinci : un mot trop long pour l'écran est affiché un peu plus petit.
+  if (text.scrollWidth > text.clientWidth) {
+    const fitted = fontSize * (text.clientWidth / text.scrollWidth);
+    text.style.fontSize = `${fitted}px`;
+    text.style.webkitTextStroke = `${(st.outline * fitted * 1.6).toFixed(2)}px ${st.outline_color}`;
+  }
+  if (replay && st.animation) {
+    text.classList.remove("pop");
+    void text.offsetWidth; // relance l'animation
+    text.classList.add("pop");
+  }
+}
+
+async function checkDavinciScript() {
+  state.davinciChecked = true;
+  try {
+    const status = await (await api("/api/davinci", { method: "POST" })).json();
+    $("davinci-status").textContent = status.installed
+      ? "Script installé dans DaVinci Resolve : menu Workspace › Scripts › Auto Transcript."
+      : status.resolve_found
+        ? `Le script n'a pas pu être installé dans DaVinci Resolve (${status.error}).`
+        : "DaVinci Resolve n'a pas été trouvé sur cet ordinateur : installez-le puis relancez Auto Transcript.";
+  } catch (error) {
+    $("davinci-status").textContent = "";
+  }
+}
+
+async function sendToDavinci() {
+  const button = $("davinci-btn");
+  const result = $("davinci-result");
+  button.disabled = true;
+  try {
+    const response = await api(`/api/jobs/${state.jobId}/davinci`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(exportOptions()),
+    });
+    const data = await response.json();
+    result.classList.remove("error");
+    result.classList.add("success");
+    result.textContent = `✓ ${data.count} sous-titres prêts. Dans DaVinci Resolve : ouvrez la timeline de votre vidéo, `
+      + "puis menu Workspace › Scripts › Auto Transcript.";
+    if (!data.script.installed) {
+      result.textContent += " (Attention : le script n'est pas installé dans DaVinci Resolve, voir ci-dessous.)";
+    }
+  } catch (error) {
+    result.classList.remove("success");
+    result.classList.add("error");
+    result.textContent = error.message;
+  } finally {
+    result.hidden = false;
+    button.disabled = false;
+  }
 }
 
 function schedulePreview() {
@@ -512,6 +617,10 @@ async function updatePreview() {
     });
     const data = await response.json();
     $("preview").textContent = data.text + (data.truncated ? "\n…" : "");
+    if (data.longest) {
+      $("phone-text").textContent = data.longest;
+      updatePhone(true);
+    }
     const longest = $("preview-longest");
     longest.hidden = !data.longest;
     if (data.longest) {
@@ -598,6 +707,18 @@ async function init() {
   }
   $("opt-wps").addEventListener("input", updateExportOptions);
   $("opt-chars").addEventListener("input", updateExportOptions);
+  for (const id of ["st-size", "st-pos", "st-outline", "st-color", "st-outline-color", "st-font", "st-weight"]) {
+    $(id).addEventListener("input", () => {
+      updatePhone();
+      savePrefs();
+      if (id === "st-size") schedulePreview(); // la taille change le découpage
+    });
+  }
+  $("st-anim").addEventListener("change", () => {
+    updatePhone(true);
+    savePrefs();
+  });
+  $("davinci-btn").addEventListener("click", sendToDavinci);
   $("opt-chars-on").addEventListener("change", updateExportOptions);
 
   await refreshModels();

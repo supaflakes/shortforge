@@ -122,7 +122,11 @@
         </label>
         <label class="format">
           <input type="radio" name="format" value="srt">
-          <span class="format-ui"><strong>Sous-titres</strong><small>Fichier .srt pour DaVinci Resolve</small></span>
+          <span class="format-ui"><strong>Sous-titres</strong><small>Fichier .srt (texte seul)</small></span>
+        </label>
+        <label class="format">
+          <input type="radio" name="format" value="davinci">
+          <span class="format-ui"><strong>DaVinci Resolve</strong><small>Sous-titres animés, style automatique</small></span>
         </label>
       </div>
       <p class="notice" id="dialogue-notice" hidden>Pour un dialogue, cochez « Distinguer les personnes qui parlent » avant de lancer la transcription. Sans cela, le fichier contiendra le texte découpé en paragraphes.</p>
@@ -138,12 +142,15 @@
           <input type="range" id="opt-wps" min="1" max="10" value="3">
           <span class="range-scale"><span>1</span><span>Style TikTok : 2 à 4</span><span>10</span></span>
         </label>
-        <label class="check"><input type="checkbox" id="opt-chars-on" checked> Limiter aussi le nombre de caractères</label>
-        <label class="field range" id="chars-field">
-          <span>Nombre de caractères maximum par sous-titre (espaces compris) : <strong id="chars-value">20</strong></span>
-          <input type="range" id="opt-chars" min="8" max="40" value="20">
-          <span class="range-scale"><span>8</span><span>Les mots longs partent dans un sous-titre à part</span><span>40</span></span>
-        </label>
+        <div id="chars-wrap">
+          <label class="check"><input type="checkbox" id="opt-chars-on" checked> Limiter aussi le nombre de caractères</label>
+          <label class="field range" id="chars-field">
+            <span>Nombre de caractères maximum par sous-titre (espaces compris) : <strong id="chars-value">20</strong></span>
+            <input type="range" id="opt-chars" min="8" max="40" value="20">
+            <span class="range-scale"><span>8</span><span>Les mots longs partent dans un sous-titre à part</span><span>40</span></span>
+          </label>
+        </div>
+        <p class="hint small" id="autofit-note" hidden>Le nombre de mots s'adapte aussi à la taille du texte : un sous-titre ne déborde jamais de l'image.</p>
         <label class="check"><input type="checkbox" id="opt-upper"> Tout en MAJUSCULES</label>
         <label class="check"><input type="checkbox" id="opt-punct"> Retirer la ponctuation (virgules, points…)</label>
         <label class="check"><input type="checkbox" id="opt-sentences" checked> Ne pas mélanger deux phrases dans un même sous-titre</label>
@@ -157,7 +164,7 @@
           </select>
         </label>
         <p class="hint small">Après une pause, les mots suivants partent dans un nouveau sous-titre, même s'il en contient moins que le nombre choisi.</p>
-        <details class="tip">
+        <details class="tip" id="srt-tip">
           <summary>Comment importer les sous-titres dans DaVinci Resolve ?</summary>
           <ol>
             <li>Dans DaVinci Resolve, ouvrez votre projet, page <em>Edit</em> (montage).</li>
@@ -165,6 +172,52 @@
             <li>Le fichier apparaît dans le <em>Media Pool</em> : faites-le glisser sur la timeline, au tout début (00:00:00:00) si votre vidéo commence au début de la timeline.</li>
             <li>Pour changer la police, la taille ou la position : sélectionnez la piste de sous-titres puis ouvrez l'<em>Inspector</em>.</li>
           </ol>
+        </details>
+      </div>
+
+      <div class="options" id="davinci-options" hidden>
+        <h3>Style des sous-titres</h3>
+        <div class="davinci-grid">
+          <div class="davinci-controls">
+            <label class="field range">
+              <span>Taille du texte : <strong id="size-value">8</strong> % de la largeur de l'image</span>
+              <input type="range" id="st-size" min="4" max="14" step="0.5" value="8">
+            </label>
+            <label class="field range">
+              <span>Hauteur à l'écran : <strong id="pos-value">30</strong> % depuis le bas</span>
+              <input type="range" id="st-pos" min="5" max="95" value="30">
+            </label>
+            <div class="grid">
+              <label class="field"><span>Police</span><input type="text" id="st-font" value="Open Sans"></label>
+              <label class="field"><span>Style de la police</span><input type="text" id="st-weight" value="Bold"></label>
+            </div>
+            <div class="colors">
+              <label class="color-field"><input type="color" id="st-color" value="#ffd400"> Couleur du texte</label>
+              <label class="color-field"><input type="color" id="st-outline-color" value="#000000"> Couleur du contour</label>
+            </div>
+            <label class="field range">
+              <span>Épaisseur du contour : <strong id="outline-value">10</strong></span>
+              <input type="range" id="st-outline" min="0" max="30" value="10">
+            </label>
+            <label class="check"><input type="checkbox" id="st-anim" checked> Animation d'apparition : le texte grandit d'un coup</label>
+          </div>
+          <figure class="phone-wrap">
+            <div class="phone" id="phone"><div class="phone-text" id="phone-text">BONJOUR À TOUS</div></div>
+            <figcaption>Aperçu approximatif avec le sous-titre le plus long</figcaption>
+          </figure>
+        </div>
+        <button class="btn primary big" id="davinci-btn">Envoyer vers DaVinci Resolve</button>
+        <div class="notice success" id="davinci-result" hidden></div>
+        <p class="hint small" id="davinci-status"></p>
+        <details class="tip">
+          <summary>Comment ça marche ?</summary>
+          <ol>
+            <li>Cliquez sur <em>Envoyer vers DaVinci Resolve</em> : l'application prépare les sous-titres.</li>
+            <li>Dans DaVinci Resolve, ouvrez la timeline de votre vidéo (la vidéo doit commencer au début de la timeline).</li>
+            <li>Menu <em>Workspace › Scripts › Auto Transcript</em>, puis <em>Ajouter</em>.</li>
+            <li>Les sous-titres apparaissent sur une nouvelle piste vidéo « Sous-titres (Auto Transcript) », déjà stylés et animés. Pour annuler, supprimez simplement cette piste.</li>
+          </ol>
+          <p class="hint small">Le script est installé automatiquement dans DaVinci Resolve au démarrage d'Auto Transcript. Si DaVinci était ouvert à ce moment-là, redémarrez-le pour voir le menu.</p>
         </details>
       </div>
 

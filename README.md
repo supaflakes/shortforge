@@ -78,7 +78,27 @@ navigateur internet.
 > Astuce : si deux « personnes » sont en réalité la même, donnez-leur le même nom : leurs
 > répliques seront fusionnées.
 
-## 4. Importer les sous-titres dans DaVinci Resolve
+## 4. Sous-titres pour DaVinci Resolve
+
+### Automatique : sous-titres animés, déjà stylés
+
+1. Dans l'application, choisissez l'export **DaVinci Resolve**.
+2. Réglez le style une seule fois (il est mémorisé) : taille du texte, hauteur à l'écran,
+   police (Open Sans Bold par défaut), couleur du texte (jaune) et du contour (noir),
+   animation d'apparition « petit vers grand ». L'aperçu montre le sous-titre le plus long.
+3. Cliquez sur **Envoyer vers DaVinci Resolve**.
+4. Dans DaVinci Resolve, ouvrez la timeline de votre vidéo (la vidéo doit commencer au
+   début de la timeline), puis menu **Workspace › Scripts › Auto Transcript** et **Ajouter**.
+
+Les sous-titres apparaissent sur une nouvelle piste vidéo « Sous-titres (Auto Transcript) ».
+Chacun est un titre Text+ que l'on peut modifier comme n'importe quel titre. Le nombre de
+mots s'adapte à la taille du texte : la largeur réelle de chaque sous-titre est calculée, et
+un mot trop long pour l'écran est affiché un peu plus petit. Rien ne déborde.
+
+Le script est installé automatiquement dans DaVinci Resolve à chaque démarrage d'Auto
+Transcript (redémarrez DaVinci s'il était ouvert). Pour annuler, supprimez la piste.
+
+### Manuel : fichier .srt
 
 1. Dans l'application, choisissez **Sous-titres**, réglez le nombre de mots par sous-titre
    (3 par exemple), puis téléchargez le fichier `.srt`.
