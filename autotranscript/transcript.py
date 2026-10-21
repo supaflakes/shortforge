@@ -12,6 +12,9 @@ import numpy as np
 SENTENCE_END = ".?!…。？！"
 OPENING = "«“‘([{¿¡"
 NO_SPACE_BEFORE = ",.)]}…"
+# Whisper coupe les mots à l'apostrophe et au trait d'union (« s » + « 'est »,
+# « aujourd » + « 'hui », « peut » + « -être ») : ces morceaux sont recollés.
+JOINING = "'’-"
 PUNCTUATION_ONLY = re.compile(r"^[^\w]+$")
 
 # Un groupe de mots plus court que ça, attribué à une autre personne au
@@ -81,9 +84,11 @@ def ends_sentence(word: Word) -> bool:
 
 
 def clean_words(raw_words: Iterable[tuple[float, float, str, int]]) -> list[Word]:
-    """Rattache la ponctuation isolée (« ! », « ? », « « »…) au mot voisin.
+    """Rattache la ponctuation isolée (« ! », « ? », « « »…) au mot voisin, et
+    recolle les mots coupés à l'apostrophe ou au trait d'union (« s'est »).
 
-    Sans cela, un « ! » seul compterait comme un mot dans les sous-titres.
+    Sans cela, un « ! » seul compterait comme un mot dans les sous-titres, et
+    « s'est » pourrait être coupé entre deux sous-titres.
     """
     words: list[Word] = []
     prefix = ""
@@ -98,6 +103,13 @@ def clean_words(raw_words: Iterable[tuple[float, float, str, int]]) -> list[Word
                 words[-1].text += stripped
             else:  # « ! », « ? », « : »… on garde l'espace d'origine (français)
                 words[-1].text += token.rstrip()
+            continue
+        glued = not token[:1].isspace() and (
+            stripped[0] in JOINING or (words and words[-1].text.endswith(tuple(JOINING)))
+        )
+        if words and glued and not prefix:
+            words[-1].text += stripped
+            words[-1].end = max(words[-1].end, end)
             continue
         if prefix:
             stripped = prefix + (" " if prefix.endswith("«") else "") + stripped

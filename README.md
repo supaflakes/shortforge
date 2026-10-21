@@ -123,7 +123,10 @@ tous les autres rentrent aussi.
 
 Les sous-titres ne mélangent jamais deux personnes, et (si l'option est cochée) jamais
 deux phrases. Ils sont aussi coupés à chaque pause. Les mots sont répartis équitablement : avec 3 mots maximum, une phrase de
-4 mots donne 2 + 2 plutôt que 3 + 1.
+4 mots donne 2 + 2 plutôt que 3 + 1. Les coupures ont du sens : un sous-titre évite de
+finir par un petit mot qui annonce la suite (« de », « la », « et », « pour »…), et coupe
+de préférence après une virgule. Les mots avec une apostrophe ou un trait d'union
+(« s'est », « aujourd'hui », « peut-être ») ne sont jamais coupés.
 
 ## 6. Bon à savoir
 

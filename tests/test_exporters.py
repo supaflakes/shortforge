@@ -120,8 +120,9 @@ def test_pause_hidden_by_whisper_splits_subtitle():
     transcript = make_transcript(words)
     transcript.speech_regions = regions
     cues = build_cues(transcript, ExportOptions(format="srt", words_per_subtitle=3))
-    assert [c.text for c in cues] == ["c'est la", "vraie fin", "on continue"]
-    # Le sous-titre « vraie fin » disparaît pendant la pause.
+    # « c'est | la vraie fin » : un sous-titre ne finit pas par « la ».
+    assert [c.text for c in cues] == ["c'est", "la vraie fin", "on continue"]
+    # Le sous-titre « la vraie fin » disparaît pendant la pause.
     assert cues[1].end < 11 and cues[2].start >= 12.35
 
 
@@ -183,3 +184,26 @@ def test_character_limit_counts_displayed_text():
     with_punct = ExportOptions(format="srt", words_per_subtitle=3, max_chars=13)
     assert [c.text for c in build_cues(make_transcript(words), without)] == ["Bonjour Marie"]
     assert [c.text for c in build_cues(make_transcript(words), with_punct)] == ["Bonjour,", "Marie."]
+
+
+def test_words_cut_by_whisper_are_glued_back():
+    # Whisper coupe les mots à l'apostrophe et au trait d'union.
+    raw = [
+        (0.0, 0.2, " Il", 0), (0.2, 0.3, " s", 0), (0.3, 0.5, "'est", 0), (0.5, 1.0, " concentré", 0),
+        (1.0, 1.3, " aujourd", 0), (1.3, 1.5, "'hui", 0), (1.6, 1.8, " peut", 0), (1.8, 2.0, "-être", 0),
+        (2.0, 2.1, " l", 0), (2.1, 2.5, "'école", 0), (2.5, 2.6, " J", 0), (2.6, 2.8, "’ai", 0),
+    ]
+    words = clean_words(raw)
+    assert [w.text for w in words] == ["Il", "s'est", "concentré", "aujourd'hui", "peut-être", "l'école", "J’ai"]
+    assert (words[1].start, words[1].end) == (0.2, 0.5)
+
+
+def test_subtitle_avoids_ending_with_a_small_word():
+    words = make_words("il parle de la maison")
+    cues = build_cues(make_transcript(words), ExportOptions(format="srt", words_per_subtitle=3))
+    # Sans cette règle : « il parle de | la maison » (longueurs plus régulières).
+    assert [c.text for c in cues] == ["il parle", "de la maison"]
+    english = make_transcript(make_words("we love the big house"))
+    english.language = "en"
+    cues = build_cues(english, ExportOptions(format="srt", words_per_subtitle=3))
+    assert [c.text for c in cues] == ["we love", "the big house"]

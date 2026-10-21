@@ -34,6 +34,29 @@ FORMATS = {
     "srt": (".srt", "", "application/x-subrip; charset=utf-8"),
 }
 
+# Petits mots qui annoncent la suite : un sous-titre évite de finir par l'un
+# d'eux (« il parle | de la maison » plutôt que « il parle de | la maison »).
+WEAK_ENDINGS = {
+    "fr": set("""
+        le la les un une des du de au aux ce cet cette ces mon ma mes ton ta tes son sa ses
+        notre nos votre vos leur leurs quel quelle quels quelles toute toutes chaque quelques plusieurs
+        à en dans par pour sur sous avec sans chez vers entre contre
+        et ou mais donc car ni que qui quand si comme lorsque puisque
+        je tu il ils on ne se me te très
+        d'un d'une qu'un qu'une qu'il qu'ils qu'elle qu'elles qu'on s'il s'ils
+        jusqu'à jusqu'au lorsqu'il lorsqu'on puisqu'il puisqu'on
+    """.split()),
+    "en": set("""
+        the a an this that these those my your his its our their
+        to of in on at for with from by about as into
+        and or but so if than when because i you he she we they
+    """.split()),
+}
+
+# Coût d'une coupure maladroite, comparé à celui d'un sous-titre de plus.
+WEAK_ENDING_COST = 1.0  # sous-titre qui finit par « de », « la », « et »…
+INNER_PAUSE_COST = 0.5  # virgule au milieu d'un sous-titre plutôt qu'à la fin
+
 # Sous-titres : une pause plus longue que ça coupe le sous-titre (réglable).
 SUBTITLE_PAUSE = 0.5
 # Sous-titres : un trou plus court que ça est comblé pour éviter le clignotement.
@@ -263,8 +286,14 @@ def _phrases(transcript: Transcript, options: ExportOptions) -> list[list[Word]]
     return phrases
 
 
+def _weak_ending(word: Word, weak_words: set[str]) -> bool:
+    text = word.text.lower().lstrip("«“\"'(¿¡ ")
+    return text in weak_words  # « de, » (avec ponctuation) n'en fait pas partie
+
+
 def _balanced_chunks(
-    words: list[Word], max_words: int, limit: float, lengths: list[float], space: float = 1
+    words: list[Word], max_words: int, limit: float, lengths: list[float], space: float = 1,
+    weak: Optional[list[bool]] = None,
 ) -> list[list[Word]]:
     """Coupe une phrase en sous-titres d'au plus `max_words` mots et d'une
     longueur d'au plus `limit` (0 = pas de limite).
@@ -273,29 +302,41 @@ def _balanced_chunks(
     les espaces : en caractères (lengths = nombre de lettres, space = 1) ou en
     largeur réelle à l'écran (largeurs mesurées dans la police).
 
-    On cherche d'abord le moins de sous-titres possible, puis les longueurs
-    les plus régulières. Exemple avec 3 mots maximum : 4 mots donnent 2 + 2
-    plutôt que 3 + 1. Un mot plus long que la limite forme un sous-titre à lui seul.
+    On cherche d'abord le moins de sous-titres possible, en ajoutant un coût
+    pour chaque coupure maladroite : un sous-titre qui finit par un petit mot
+    annonçant la suite (`weak` : « de », « la », « et »… : autant qu'un
+    sous-titre de plus), ou qui a une virgule au milieu plutôt qu'à la fin
+    (moitié moins). Puis les longueurs les plus régulières.
+    Exemple avec 3 mots maximum : 4 mots donnent 2 + 2 plutôt que 3 + 1. Un mot
+    plus long que la limite forme un sous-titre à lui seul.
     """
     n = len(words)
-    # best[i] = (nombre de sous-titres, irrégularité des longueurs, irrégularité
-    # des mots, début du dernier sous-titre) pour les i premiers mots.
-    best: list = [(0, 0.0, 0, 0)] + [None] * n
+    weak = weak or [False] * n
+    # best[i] = (sous-titres + fins maladroites, fins maladroites, irrégularité
+    # des longueurs, irrégularité des mots, début du dernier sous-titre) pour
+    # les i premiers mots.
+    best: list = [(0, 0, 0.0, 0, 0)] + [None] * n
+    pauses = [w.text.rstrip("»”’\"')").endswith((",", ";", ":")) for w in words]
     for end in range(1, n + 1):
         length = -space
+        inner_pauses = 0  # virgules au milieu du sous-titre
         for start in range(end - 1, max(-1, end - max_words - 1), -1):
             length += lengths[start] + space
             count = end - start
+            if start < end - 1 and pauses[start]:
+                inner_pauses += 1
             if limit and length > limit + 1e-9 and count > 1:
                 break  # ajouter des mots ne fera que rallonger
             prev = best[start]
-            candidate = (prev[0] + 1, prev[1] + length * length, prev[2] + count * count, start)
-            if best[end] is None or candidate[:3] < best[end][:3]:
+            awkward = inner_pauses * INNER_PAUSE_COST + (WEAK_ENDING_COST if end < n and weak[end - 1] else 0)
+            candidate = (prev[0] + 1 + awkward, prev[1] + awkward, prev[2] + length * length,
+                         prev[3] + count * count, start)
+            if best[end] is None or candidate[:4] < best[end][:4]:
                 best[end] = candidate
     chunks: list[list[Word]] = []
     end = n
     while end > 0:
-        start = best[end][3]
+        start = best[end][4]
         chunks.append(words[start:end])
         end = start
     return chunks[::-1]
@@ -334,10 +375,12 @@ def build_cues(
     else:  # nombre de caractères
         measure, space, limit = len, 1, max(0, int(options.max_chars))
 
+    weak_words = WEAK_ENDINGS.get(transcript.language, set())
     groups: list[list[Word]] = []
     for phrase in _phrases(transcript, options):
         lengths = [measure(shown(w)) for w in phrase]
-        groups.extend(_balanced_chunks(phrase, max_words, limit, lengths, space))
+        weak = [_weak_ending(w, weak_words) for w in phrase]
+        groups.extend(_balanced_chunks(phrase, max_words, limit, lengths, space, weak))
 
     cues: list[Cue] = []
     for words in groups:
