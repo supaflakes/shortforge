@@ -156,3 +156,30 @@ def test_stretched_word_touching_next_speech_is_trimmed():
     transcript.speech_regions = regions
     cues = build_cues(transcript, ExportOptions(format="srt", words_per_subtitle=3))
     assert [c.text for c in cues] == ["débuté", "Oui"]
+
+
+def test_character_limit_keeps_long_words_apart():
+    words = make_words("pour les faits anticonstitutionnellement anticonstitutionnellement")
+    cues = build_cues(make_transcript(words), ExportOptions(format="srt", words_per_subtitle=3, max_chars=20))
+    assert [c.text for c in cues] == [
+        "pour les faits", "anticonstitutionnellement", "anticonstitutionnellement",
+    ]
+
+
+def test_character_limit_is_respected_and_balanced():
+    words = make_words("aujourd'hui nous allons parler de montage vidéo sur ordinateur")
+    options = ExportOptions(format="srt", words_per_subtitle=4, max_chars=16)
+    cues = build_cues(make_transcript(words), options)
+    assert all(len(c.text) <= 16 for c in cues)
+    assert all(len(c.text.split()) <= 4 for c in cues)
+    # 61 caractères : il faut au moins 4 sous-titres de 16 caractères maximum.
+    assert len(cues) == 4
+
+
+def test_character_limit_counts_displayed_text():
+    # « Bonjour, » compte 7 caractères une fois la ponctuation retirée.
+    words = make_words("Bonjour, Marie.")
+    without = ExportOptions(format="srt", words_per_subtitle=3, max_chars=13, remove_punctuation=True)
+    with_punct = ExportOptions(format="srt", words_per_subtitle=3, max_chars=13)
+    assert [c.text for c in build_cues(make_transcript(words), without)] == ["Bonjour Marie"]
+    assert [c.text for c in build_cues(make_transcript(words), with_punct)] == ["Bonjour,", "Marie."]

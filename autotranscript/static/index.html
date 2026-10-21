@@ -138,6 +138,12 @@
           <input type="range" id="opt-wps" min="1" max="10" value="3">
           <span class="range-scale"><span>1</span><span>Style TikTok : 2 à 4</span><span>10</span></span>
         </label>
+        <label class="check"><input type="checkbox" id="opt-chars-on" checked> Limiter aussi le nombre de caractères</label>
+        <label class="field range" id="chars-field">
+          <span>Nombre de caractères maximum par sous-titre (espaces compris) : <strong id="chars-value">20</strong></span>
+          <input type="range" id="opt-chars" min="8" max="40" value="20">
+          <span class="range-scale"><span>8</span><span>Les mots longs partent dans un sous-titre à part</span><span>40</span></span>
+        </label>
         <label class="check"><input type="checkbox" id="opt-upper"> Tout en MAJUSCULES</label>
         <label class="check"><input type="checkbox" id="opt-punct"> Retirer la ponctuation (virgules, points…)</label>
         <label class="check"><input type="checkbox" id="opt-sentences" checked> Ne pas mélanger deux phrases dans un même sous-titre</label>
@@ -165,6 +171,7 @@
       <button class="btn primary big" id="download-btn">Télécharger</button>
 
       <h3>Aperçu du fichier</h3>
+      <p class="hint small" id="preview-longest" hidden></p>
       <pre class="preview" id="preview"></pre>
     </section>
   </main>

@@ -88,8 +88,13 @@ navigateur internet.
 4. Pour modifier la police, la taille ou la position des sous-titres : sélectionnez la piste
    de sous-titres et ouvrez l'**Inspector**.
 
+Vous pouvez aussi limiter le **nombre de caractères** par sous-titre (espaces compris) : un
+groupe de mots trop long est alors coupé, et un mot très long part dans un sous-titre à lui
+seul. L'aperçu indique le sous-titre le plus long : s'il rentre à l'écran dans DaVinci,
+tous les autres rentrent aussi.
+
 Les sous-titres ne mélangent jamais deux personnes, et (si l'option est cochée) jamais
-deux phrases. Les mots sont répartis équitablement : avec 3 mots maximum, une phrase de
+deux phrases. Ils sont aussi coupés à chaque pause. Les mots sont répartis équitablement : avec 3 mots maximum, une phrase de
 4 mots donne 2 + 2 plutôt que 3 + 1.
 
 ## 5. Bon à savoir

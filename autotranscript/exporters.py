@@ -48,6 +48,7 @@ class ExportOptions:
     show_timestamps: bool = False
     names: dict[int, str] = field(default_factory=dict)
     words_per_subtitle: int = 3
+    max_chars: int = 0  # caractères par sous-titre, espaces compris (0 = pas de limite)
     uppercase: bool = False
     remove_punctuation: bool = False
     split_on_sentences: bool = True
@@ -254,19 +255,38 @@ def _phrases(transcript: Transcript, options: ExportOptions) -> list[list[Word]]
     return phrases
 
 
-def _balanced_chunks(words: list[Word], size: int) -> list[list[Word]]:
-    """Coupe en morceaux d'au plus `size` mots, de longueurs équilibrées.
+def _balanced_chunks(
+    words: list[Word], max_words: int, max_chars: int, lengths: list[int]
+) -> list[list[Word]]:
+    """Coupe une phrase en sous-titres d'au plus `max_words` mots et
+    `max_chars` caractères (espaces compris ; 0 = pas de limite).
 
-    Exemple avec 3 mots maximum : 4 mots donnent 2 + 2 plutôt que 3 + 1.
+    On cherche d'abord le moins de sous-titres possible, puis les longueurs
+    les plus régulières. Exemple avec 3 mots maximum : 4 mots donnent 2 + 2
+    plutôt que 3 + 1. Un mot plus long que la limite forme un sous-titre à lui seul.
     """
-    count = math.ceil(len(words) / size)
-    base, extra = divmod(len(words), count)
-    chunks, index = [], 0
-    for i in range(count):
-        length = base + (1 if i < extra else 0)
-        chunks.append(words[index:index + length])
-        index += length
-    return chunks
+    n = len(words)
+    # best[i] = (nombre de sous-titres, irrégularité des caractères, irrégularité
+    # des mots, début du dernier sous-titre) pour les i premiers mots.
+    best: list[tuple] = [(0, 0, 0, 0)] + [None] * n
+    for end in range(1, n + 1):
+        chars = -1
+        for start in range(end - 1, max(-1, end - max_words - 1), -1):
+            chars += lengths[start] + 1
+            count = end - start
+            if max_chars and chars > max_chars and count > 1:
+                break  # ajouter des mots ne fera que rallonger
+            prev = best[start]
+            candidate = (prev[0] + 1, prev[1] + chars * chars, prev[2] + count * count, start)
+            if best[end] is None or candidate[:3] < best[end][:3]:
+                best[end] = candidate
+    chunks: list[list[Word]] = []
+    end = n
+    while end > 0:
+        start = best[end][3]
+        chunks.append(words[start:end])
+        end = start
+    return chunks[::-1]
 
 
 def clean_subtitle_text(text: str, uppercase: bool, remove_punctuation: bool) -> str:
@@ -281,10 +301,16 @@ def clean_subtitle_text(text: str, uppercase: bool, remove_punctuation: bool) ->
 
 
 def build_cues(transcript: Transcript, options: ExportOptions) -> list[Cue]:
-    size = max(1, int(options.words_per_subtitle))
+    max_words = max(1, int(options.words_per_subtitle))
+    max_chars = max(0, int(options.max_chars))
+
+    def length(word: Word) -> int:  # longueur affichée (après majuscules, ponctuation)
+        return len(clean_subtitle_text(word.text, options.uppercase, options.remove_punctuation))
+
     groups: list[list[Word]] = []
     for phrase in _phrases(transcript, options):
-        groups.extend(_balanced_chunks(phrase, size))
+        lengths = [length(w) for w in phrase]
+        groups.extend(_balanced_chunks(phrase, max_words, max_chars, lengths))
 
     cues: list[Cue] = []
     for words in groups:

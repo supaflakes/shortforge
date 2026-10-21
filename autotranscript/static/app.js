@@ -42,6 +42,8 @@ function savePrefs() {
     show_speakers: $("opt-speakers").checked,
     show_timestamps: $("opt-timestamps").checked,
     wps: $("opt-wps").value,
+    chars_on: $("opt-chars-on").checked,
+    chars: $("opt-chars").value,
     upper: $("opt-upper").checked,
     punct: $("opt-punct").checked,
     sentences: $("opt-sentences").checked,
@@ -66,6 +68,8 @@ function applyPrefs() {
   if (p.show_speakers !== undefined) $("opt-speakers").checked = p.show_speakers;
   if (p.show_timestamps !== undefined) $("opt-timestamps").checked = p.show_timestamps;
   if (p.wps) $("opt-wps").value = p.wps;
+  if (p.chars_on !== undefined) $("opt-chars-on").checked = p.chars_on;
+  if (p.chars) $("opt-chars").value = p.chars;
   if (p.upper !== undefined) $("opt-upper").checked = p.upper;
   if (p.punct !== undefined) $("opt-punct").checked = p.punct;
   if (p.sentences !== undefined) $("opt-sentences").checked = p.sentences;
@@ -465,6 +469,8 @@ function updateExportOptions() {
   $("opt-speakers-wrap").hidden = !(state.result && state.result.has_speakers) || format === "dialogue";
   $("dialogue-notice").hidden = !(format === "dialogue" && state.result && !state.result.has_speakers);
   $("wps-value").textContent = $("opt-wps").value;
+  $("chars-value").textContent = $("opt-chars").value;
+  $("chars-field").hidden = !$("opt-chars-on").checked;
   $("download-btn").textContent = {
     texte: "Télécharger le fichier texte",
     word: "Télécharger le document Word",
@@ -482,6 +488,7 @@ function exportOptions(extra = {}) {
     show_timestamps: $("opt-timestamps").checked,
     names: state.names,
     words_per_subtitle: Number($("opt-wps").value),
+    max_chars: $("opt-chars-on").checked ? Number($("opt-chars").value) : 0,
     uppercase: $("opt-upper").checked,
     remove_punctuation: $("opt-punct").checked,
     split_on_sentences: $("opt-sentences").checked,
@@ -505,6 +512,12 @@ async function updatePreview() {
     });
     const data = await response.json();
     $("preview").textContent = data.text + (data.truncated ? "\n…" : "");
+    const longest = $("preview-longest");
+    longest.hidden = !data.longest;
+    if (data.longest) {
+      longest.textContent = `Sous-titre le plus long : ${data.longest.length} caractères (« ${data.longest} »). `
+        + "S'il rentre à l'écran, tous les autres rentrent aussi.";
+    }
   } catch (error) {
     $("preview").textContent = error.message;
   }
@@ -584,6 +597,8 @@ async function init() {
     $(id).addEventListener("change", updateExportOptions);
   }
   $("opt-wps").addEventListener("input", updateExportOptions);
+  $("opt-chars").addEventListener("input", updateExportOptions);
+  $("opt-chars-on").addEventListener("change", updateExportOptions);
 
   await refreshModels();
 }

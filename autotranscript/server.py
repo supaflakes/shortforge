@@ -18,7 +18,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import __version__, models
-from .exporters import SUBTITLE_PAUSE, ExportOptions, export
+from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export
 from .jobs import Job, JobManager, JobOptions
 from .languages import LANGUAGES, language_name
 from .transcript import speaker_blocks
@@ -201,6 +201,7 @@ async def export_job(request: Request) -> Response:
             show_timestamps=bool(body.get("show_timestamps", False)),
             names={int(k): str(v) for k, v in (body.get("names") or {}).items()},
             words_per_subtitle=max(1, min(int(body.get("words_per_subtitle", 3)), 20)),
+            max_chars=max(0, min(int(body.get("max_chars", 0)), 200)),
             uppercase=bool(body.get("uppercase", False)),
             remove_punctuation=bool(body.get("remove_punctuation", False)),
             split_on_sentences=bool(body.get("split_on_sentences", True)),
@@ -215,8 +216,15 @@ async def export_job(request: Request) -> Response:
 
     if preview:
         text = exported.content.decode("utf-8")
+        longest = ""
+        if options.format == "srt":
+            longest = max((c.text for c in build_cues(job.transcript, options)), key=len, default="")
         return JSONResponse(
-            {"text": text[:PREVIEW_CHARS], "truncated": len(text) > PREVIEW_CHARS}
+            {
+                "text": text[:PREVIEW_CHARS],
+                "truncated": len(text) > PREVIEW_CHARS,
+                "longest": longest,
+            }
         )
 
     quoted = urllib.parse.quote(exported.filename)
