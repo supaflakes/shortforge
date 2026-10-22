@@ -7,6 +7,7 @@ depuis Internet ou depuis le réseau local.
 from __future__ import annotations
 
 import contextlib
+import subprocess
 import traceback
 import urllib.parse
 from pathlib import Path
@@ -661,6 +662,8 @@ async def video_frame(request: Request) -> Response:
         return _error(f"Réglages invalides : {exc}")
     except video.VideoError as exc:
         return _error(str(exc), 500)
+    except (OSError, subprocess.SubprocessError) as exc:  # disque plein, FFmpeg trop lent…
+        return _error(f"L'aperçu n'a pas pu être créé : {exc}", 500)
     return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 

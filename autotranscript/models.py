@@ -249,23 +249,55 @@ def _list_mlx_files(repo: str) -> list[tuple[str, Optional[int]]]:
     )
 
 
+def _expected_size(response, offset: int) -> Optional[int]:
+    """Taille complète du fichier annoncée par le serveur (None si inconnue)."""
+    if offset:  # reprise : « Content-Range: bytes 100-999/1000 »
+        total = (response.headers.get("Content-Range") or "").rpartition("/")[2]
+        return int(total) if total.isdigit() else None
+    length = response.headers.get("Content-Length") or ""
+    return int(length) if length.isdigit() else None
+
+
 def _download_file(
     url: str,
     dest: Path,
     on_bytes: Callable[[int], None],
     cancel: threading.Event,
+    size: Optional[int] = None,
 ) -> None:
-    """Télécharge un fichier. Reprend là où il s'était arrêté si possible."""
+    """Télécharge un fichier. Reprend là où il s'était arrêté si possible.
+    `size` : taille attendue, si elle est connue d'avance.
+
+    Une connexion coupée en cours de route ne provoque pas toujours d'erreur
+    (le serveur semble simplement avoir fini) : la taille du fichier reçu est
+    donc comparée à la taille attendue. Un fichier incomplet est gardé de
+    côté (« .part ») et le prochain essai reprend là où il s'est arrêté."""
     if dest.exists():
-        on_bytes(dest.stat().st_size)  # déjà téléchargé lors d'un essai précédent
-        return
+        if not size or dest.stat().st_size == size:
+            on_bytes(dest.stat().st_size)  # déjà téléchargé lors d'un essai précédent
+            return
+        dest.unlink()  # fichier incomplet laissé par une ancienne version : on le refait
     part = dest.with_name(dest.name + ".part")
     offset = part.stat().st_size if part.exists() else 0
     headers = {"Range": f"bytes={offset}-"} if offset else None
 
-    with _open(url, headers) as response:
+    try:
+        response = _open(url, headers)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 416 or not offset:
+            raise
+        # Rien à reprendre : le fichier partiel est déjà complet, ou il est abîmé.
+        if size and offset == size:
+            on_bytes(offset)
+            os.replace(part, dest)
+            return
+        part.unlink()
+        return _download_file(url, dest, on_bytes, cancel, size)
+
+    with response:
         if offset and response.status != 206:
             offset = 0  # le serveur ne sait pas reprendre : on recommence
+        expected = _expected_size(response, offset) or size
         on_bytes(offset)
         with open(part, "ab" if offset else "wb") as out:
             while True:
@@ -276,6 +308,11 @@ def _download_file(
                     break
                 out.write(chunk)
                 on_bytes(len(chunk))
+    if expected and part.stat().st_size != expected:
+        raise DownloadError(
+            "Le téléchargement a été interrompu (connexion coupée) : "
+            "réessayez, il reprendra là où il s'est arrêté."
+        )
     os.replace(part, dest)
 
 
@@ -455,9 +492,9 @@ class DownloadManager:
                 files = _list_mlx_files(repo) if mlx and model.mlx_repo else _list_whisper_files(repo)
                 if all(size for _, size in files):
                     set_total(sum(size for _, size in files))
-                for path, _ in files:
+                for path, size in files:
                     url = f"{HF_URL}/{repo}/resolve/main/{urllib.parse.quote(path)}"
-                    _download_file(url, tmp / path, add_bytes, state.cancel)
+                    _download_file(url, tmp / path, add_bytes, state.cancel, size=size)
             elif model.kind == "cuda":
                 _download_nvidia(tmp, add_bytes, set_total, state.cancel)
             else:

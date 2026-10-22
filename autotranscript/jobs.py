@@ -75,6 +75,12 @@ class Job:
         self.started_at: Optional[float] = None
         self.finished_at: Optional[float] = None
 
+    @property
+    def busy(self) -> bool:
+        """Transcription ou création de la vidéo en cours : à ne pas interrompre."""
+        rendering = self.render is not None and self.render.status in ("en_attente", "en_cours")
+        return rendering or self.status in ("en_attente", "en_cours")
+
     def step(self, label: str, low: float, high: float, show_eta: bool = False,
              name: Optional[str] = None) -> Callable[[float], None]:
         """Démarre une étape et renvoie la fonction qui met à jour son avancement.
@@ -113,14 +119,24 @@ class JobManager:
         job = Job(source_name, options, source_path)
         with self._lock:
             self._jobs[job.id] = job
-            while len(self._jobs) > MAX_JOBS_KEPT:
-                _, old = self._jobs.popitem(last=False)
-                old.cancel_event.set()
-                self._forget_media(old)
+            self._forget_oldest()
             for old in list(self._jobs.values())[:-MAX_MEDIA_KEPT]:
-                if old.status in ("termine", "erreur", "annule"):  # pas pendant la transcription
+                if not old.busy:  # pas pendant la transcription ni la création de la vidéo
                     self._forget_media(old)
         return job
+
+    def _forget_oldest(self) -> None:
+        """Oublie les plus anciennes transcriptions au-delà de MAX_JOBS_KEPT (elles
+        restent dans l'historique), sauf celles qui sont en plein calcul : une
+        transcription ou une vidéo en cours n'est jamais arrêtée pour faire de la place.
+        À appeler avec self._lock."""
+        for old in list(self._jobs.values()):
+            if len(self._jobs) <= MAX_JOBS_KEPT:
+                break
+            if not old.busy:
+                del self._jobs[old.id]
+                old.cancel_event.set()
+                self._forget_media(old)
 
     @staticmethod
     def _forget_media(job: Job) -> None:
@@ -174,10 +190,7 @@ class JobManager:
                 shutil.rmtree(job.work_dir, ignore_errors=True)
                 return existing
             self._jobs[job.id] = job
-            while len(self._jobs) > MAX_JOBS_KEPT:
-                _, old = self._jobs.popitem(last=False)
-                old.cancel_event.set()
-                self._forget_media(old)
+            self._forget_oldest()
         return job
 
 

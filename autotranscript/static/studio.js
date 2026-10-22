@@ -620,13 +620,16 @@ async function showExact() {
   const button = $("exact-btn");
   button.disabled = true;
   videoEl().pause();
+  const view = state.view;
   try {
     const response = await api(`/api/jobs/${state.jobId}/frame`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ cues: studio.cues, style: studio.style, time: currentTime() }),
     });
-    const url = URL.createObjectURL(await response.blob());
+    const blob = await response.blob();
+    if (!stillShowing(view)) return;
+    const url = URL.createObjectURL(blob);
     const img = $("exact-img");
     img.onload = () => URL.revokeObjectURL(url);
     img.src = url;
@@ -634,7 +637,7 @@ async function showExact() {
     $("exact-label").hidden = false;
     $("player-note").hidden = true;
   } catch (error) {
-    showError(error.message);
+    if (stillShowing(view)) showError(error.message);
   } finally {
     button.disabled = false;
   }
@@ -954,7 +957,7 @@ async function makeCues() {
     updateShrinkNotice();
     if (studio.cuesDirty) scheduleCueSave();
   } catch (error) {
-    showError(error.message);
+    if (request === studio.cueRequest) showError(error.message);
   }
 }
 
@@ -997,7 +1000,7 @@ async function saveCues() {
       body: JSON.stringify(body),
     });
   } catch (error) {
-    console.error(error);
+    showError(`Les sous-titres corrigés n'ont pas pu être enregistrés : ${error.message}`);
     if (wasDirty && jobId === state.jobId) studio.cuesDirty = true; // on réessaiera au prochain changement
   }
 }
@@ -1031,6 +1034,7 @@ function applyCueText(index, text) {
 async function syncCueText(cue, ids, text, entry) {
   if (!ids.length || !state.jobId) return;
   const jobId = state.jobId;
+  const view = state.view;
   try {
     const response = await api(`/api/jobs/${jobId}/review`, {
       method: "POST",
@@ -1038,7 +1042,7 @@ async function syncCueText(cue, ids, text, entry) {
       body: JSON.stringify({ action: "edit", ids, text, remove_punctuation: $("vc-punct").checked }),
     });
     const data = await response.json();
-    if (jobId !== state.jobId) return;
+    if (!stillShowing(view)) return;
     for (const change of data.changes) {
       const sameIds = change.words.length === cue.words.length && change.words.every((w, i) => w.id === cue.words[i].id);
       if (sameIds) continue; // corrigé mot pour mot : les mots gardent leur numéro
@@ -1057,6 +1061,7 @@ async function syncCueText(cue, ids, text, entry) {
     attachTranscriptOps(entry, data.changes);
     setDoubts(data);
   } catch (error) {
+    if (!stillShowing(view)) return;
     showError(`La correction n'a pas pu être reportée dans le texte : ${error.message}`);
     loadDoubts();
   }
@@ -1074,14 +1079,17 @@ function attachTranscriptOps(entry, changes) {
 
 async function applyTranscriptOps(items) {
   if (!items || !items.length || !state.jobId) return;
+  const view = state.view;
   try {
     const response = await api(`/api/jobs/${state.jobId}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "restore", items }),
     });
-    setDoubts(await response.json());
+    const data = await response.json();
+    if (stillShowing(view)) setDoubts(data);
   } catch (error) {
+    if (!stillShowing(view)) return;
     showError(`Le texte n'a pas pu être remis comme avant : ${error.message}`);
     loadDoubts();
   }
@@ -1646,14 +1654,15 @@ function setRenderProgress(fraction, stage) {
 async function pollRender() {
   clearTimeout(studio.renderTimer);
   const jobId = state.jobId;
+  const view = state.view;
   let render;
   try {
     render = await (await api(`/api/jobs/${jobId}/render`)).json();
   } catch (error) {
-    studio.renderTimer = setTimeout(pollRender, 1500);
+    if (stillShowing(view)) studio.renderTimer = setTimeout(pollRender, 1500);
     return;
   }
-  if (jobId !== state.jobId) return;
+  if (!stillShowing(view)) return;
   if (render.status === "en_cours" || render.status === "en_attente") {
     const eta = render.eta_seconds ? ` · encore ${formatEta(render.eta_seconds)}` : "";
     setRenderProgress(render.progress, `Création de la vidéo${eta}`);
@@ -1663,6 +1672,37 @@ async function pollRender() {
   studio.rendering = false;
   $("render-progress").hidden = true;
   $("render-btn").disabled = false;
+  showRenderResult(render, jobId, true);
+}
+
+// Transcription rouverte : une vidéo encore en cours de création (l'utilisateur
+// est revenu à l'accueil entre-temps), ou créée mais pas encore enregistrée,
+// est retrouvée.
+async function resumeRender() {
+  const jobId = state.jobId;
+  const view = state.view;
+  let render;
+  try {
+    render = await (await api(`/api/jobs/${jobId}/render`)).json();
+  } catch {
+    return; // aucune vidéo créée pour cette transcription
+  }
+  if (!stillShowing(view)) return;
+  if (render.status === "en_cours" || render.status === "en_attente") {
+    studio.rendering = true;
+    $("render-btn").disabled = true;
+    $("render-progress").hidden = false;
+    $("render-cancel").disabled = false;
+    setRenderProgress(render.progress, "Création de la vidéo…");
+    pollRender();
+  } else if (render.status === "termine" && render.size > 0) {
+    showRenderResult(render, jobId, false);
+  }
+}
+
+// Vidéo terminée (ou en échec) : bouton pour l'enregistrer. `notify` : prévenir
+// l'utilisateur (son, notification), sauf pour une vidéo retrouvée en rouvrant.
+function showRenderResult(render, jobId, notify) {
   if (render.status === "termine") {
     const save = el("button", { class: "btn primary", type: "button" }, `Enregistrer la vidéo (${formatBytes(render.size)})`);
     save.addEventListener("click", async () => {
@@ -1679,10 +1719,10 @@ async function pollRender() {
     const parts = [icon("check"), el("span", {}, `Vidéo prête${how} : « ${render.filename} »`), save];
     if (render.note) parts.push(el("span", { class: "hint" }, render.note));
     showRenderNotice(parts, "success");
-    notifyDone("Vidéo prête", render.filename);
+    if (notify) notifyDone("Vidéo prête", render.filename);
   } else if (render.status === "erreur") {
     showRenderNotice(render.error || "La vidéo n'a pas pu être créée.", "error");
-    notifyDone("La vidéo n'a pas pu être créée", render.error || "");
+    if (notify) notifyDone("La vidéo n'a pas pu être créée", render.error || "");
   }
 }
 
@@ -1898,6 +1938,22 @@ async function initStudio() {
     if (event.target.closest(".cue-actions button, .cue-colors button")) event.preventDefault();
   });
 
+  // Après un clic de souris, un bouton, une case à cocher ou le curseur de
+  // position ne gardent pas le focus : Espace et les flèches restent à la
+  // lecture (sinon Espace recliquerait le bouton). Au clavier (Tab), rien ne change.
+  $("result-card").addEventListener("click", (event) => {
+    if (event.detail === 0) return; // bouton activé au clavier (Entrée, Espace)
+    setTimeout(() => { // après le clic (une étiquette donne le focus à sa case juste après)
+      const focused = document.activeElement;
+      if (focused && $("result-card").contains(focused)
+        && focused.matches('button, summary, input[type="checkbox"], input[type="radio"]')) focused.blur();
+    });
+  });
+  // Le curseur de position (sous la frise) peut être relâché en dehors de lui.
+  document.addEventListener("pointerup", () => {
+    if (document.activeElement === $("seek")) $("seek").blur();
+  });
+
   $("render-btn").addEventListener("click", startRender);
   $("render-cancel").addEventListener("click", cancelRender);
   $("srt-link").addEventListener("click", downloadSrt);
@@ -2025,6 +2081,7 @@ function setupStudio(job) {
     } else {
       makeCues();
     }
+    if (job.result.has_file) resumeRender(); // vidéo en cours de création ou à enregistrer
   }
   updateTimeUi();
   renderTimeline();
@@ -2043,6 +2100,7 @@ function resetStudio() {
   clearTimeout(studio.renderTimer);
   clearTimeout(studio.recutTimer);
   clearTimeout(studio.search.timer);
+  studio.cueRequest += 1; // un découpage encore en route pour l'ancienne transcription sera ignoré
   studio.video = null;
   studio.player = null;
   studio.cues = [];
@@ -2053,7 +2111,8 @@ function resetStudio() {
   studio.rendering = false;
   studio.undo = [];
   studio.redo = [];
-  studio.search = { query: "", matches: [], current: -1, timer: null, request: studio.search.request };
+  // Une recherche encore en route pour l'ancienne transcription sera ignorée.
+  studio.search = { query: "", matches: [], current: -1, timer: null, request: studio.search.request + 1 };
   studio.broken = false;
   studio.virtualTime = 0;
   studio.drawnKey = "";

@@ -215,6 +215,16 @@ def test_probe(clip, tmp_path):
     assert video.probe(audio) is None
 
 
+def test_exact_frame_recreates_an_emptied_work_folder(clip, tmp_path):
+    # Le dossier de travail d'une transcription plus ancienne a été vidé pour
+    # faire de la place : l'aperçu exact (et la création de la vidéo) le recréent.
+    info = video.probe(clip)
+    cue = Cue(0.2, 1.8, "ah oh", [CueWord(0.2, 0.9, "ah"), CueWord(1.0, 1.8, "oh")])
+    work = tmp_path / "travail-supprime"
+    image = decode_jpeg(video.render_frame(clip, work, [cue], SubtitleStyle(), info, 0.5))
+    assert image.shape[:2] == (640, 360)
+
+
 def test_exact_frame_shows_the_spoken_word_in_color(clip, tmp_path):
     info = video.probe(clip)
     style = SubtitleStyle(highlight="color", highlight_color="#FF0000", color="#FFFFFF",

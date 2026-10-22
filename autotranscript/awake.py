@@ -13,13 +13,16 @@ Utilisation :
 Sous Windows, le réglage vaut pour le fil d'exécution qui le demande (c'est
 ainsi que fonctionne Windows) : il est donc pris et rendu dans ce même fil.
 Sur Mac, un petit programme fourni par le système (« caffeinate ») tourne
-pendant le calcul. Sur Linux, « systemd-inhibit » s'il existe. En cas de
-problème, le calcul se fait quand même : rien ne doit l'empêcher.
+pendant le calcul. Sur Linux, « systemd-inhibit » s'il existe. Ce programme
+s'arrête aussi tout seul si l'application est fermée de force ou plante :
+l'ordinateur peut alors de nouveau se mettre en veille. En cas de problème,
+le calcul se fait quand même : rien ne doit l'empêcher.
 """
 
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import subprocess
 import sys
@@ -31,11 +34,14 @@ ES_SYSTEM_REQUIRED = 0x00000001
 
 def _start_helper(reason: str) -> Optional[subprocess.Popen]:
     """Programme du système qui garde l'ordinateur éveillé tant qu'il tourne (Mac, Linux)."""
+    # Le programme surveille l'application (son numéro de processus) et s'arrête
+    # avec elle, même si elle n'a pas pu l'arrêter (plantage, fermeture forcée).
+    pid = str(os.getpid())
     if sys.platform == "darwin":
-        command = ["caffeinate", "-i"]
+        command = ["caffeinate", "-i", "-w", pid]
     elif sys.platform.startswith("linux") and shutil.which("systemd-inhibit"):
         command = ["systemd-inhibit", "--what=sleep:idle", "--who=Auto Transcript", f"--why={reason}",
-                   "--mode=block", "sleep", "86400"]
+                   "--mode=block", "tail", f"--pid={pid}", "-f", "/dev/null"]
     else:
         return None
     try:

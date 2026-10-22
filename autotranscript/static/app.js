@@ -10,6 +10,10 @@ const state = {
   file: null, // fichier choisi : un File (envoyé à l'application) ou { path, name, size } (lu là où il est)
   pendingDrop: null, // fichier déposé dans la fenêtre de bureau : on attend son chemin (voir desktopFileDropped)
   jobId: null,
+  // Numéro de ce qui est affiché : il change à chaque ouverture d'une
+  // transcription et à chaque retour à l'accueil. Une réponse du serveur qui
+  // arrive après ce changement est ignorée (voir stillShowing).
+  view: 0,
   jobStartedAt: 0, // début de l'envoi du fichier (temps écoulé affiché pendant la transcription)
   fileSent: false, // le fichier a été envoyé à l'application (étape « Envoi »), plutôt que lu là où il est
   jobRunning: false, // une transcription est en cours (confirmation avant de fermer la page)
@@ -17,6 +21,7 @@ const state = {
   result: null,
   names: {}, // noms donnés aux personnes : numéro → nom
   namesTimer: null, // enregistrement des noms (un peu après la frappe)
+  namesFor: null, // transcription dont les noms attendent d'être enregistrés
   history: [], // transcriptions récentes (gardées sur l'ordinateur)
   exportFilename: "",
 
@@ -28,6 +33,13 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+// La transcription affichée quand une demande a été faite (`view` : state.view
+// à ce moment-là) l'est-elle toujours ? Sinon, la réponse ne doit rien changer
+// à l'écran : elle concerne une transcription que l'utilisateur a quittée.
+function stillShowing(view) {
+  return view === state.view;
+}
 
 // Choix côte à côte (boutons radio de même nom).
 function radioValue(name) {
@@ -606,7 +618,7 @@ function renderHistory() {
 function openHistoryEntry(entry) {
   state.jobId = entry.id;
   state.jobStartedAt = 0;
-  pollJob(); // la transcription est terminée : le résultat s'affiche directement
+  pollJob(entry.id); // la transcription est terminée : le résultat s'affiche directement
 }
 
 async function deleteHistoryEntry(entry) {
@@ -640,24 +652,33 @@ function setSpeakerName(speaker, value, source = null) {
   if (typeof speakerNamesChanged === "function") speakerNamesChanged();
   schedulePreview();
   clearTimeout(state.namesTimer);
+  state.namesFor = state.jobId;
   state.namesTimer = setTimeout(saveNames, 600);
 }
 
+// Enregistre les noms avec la transcription pour laquelle ils ont été tapés
+// (appelé aussi tout de suite en quittant la transcription : rien n'est perdu).
 async function saveNames() {
-  if (!state.jobId) return;
+  clearTimeout(state.namesTimer);
+  state.namesTimer = null;
+  const jobId = state.namesFor;
+  state.namesFor = null;
+  if (!jobId) return;
+  const view = state.view;
   const names = {};
   for (const [speaker, name] of Object.entries(state.names)) {
     if (name.trim()) names[speaker] = name.trim();
   }
   try {
-    await api(`/api/jobs/${state.jobId}/names`, {
+    await api(`/api/jobs/${jobId}/names`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ names }),
     });
-    loadTranscript(); // deux personnes du même nom : leurs répliques sont fusionnées (transcript.js)
+    // Deux personnes du même nom : leurs répliques sont fusionnées (transcript.js).
+    if (stillShowing(view)) loadTranscript();
   } catch (error) {
-    console.error(error);
+    showError(`Les noms des personnes n'ont pas pu être enregistrés : ${error.message}`);
   }
 }
 
@@ -910,7 +931,7 @@ function startTranscription() {
     }
     state.jobId = data.id;
     setProgress(0, "Préparation…");
-    pollJob();
+    pollJob(data.id);
   };
   xhr.onerror = () => {
     state.upload = null;
@@ -927,15 +948,19 @@ function startTranscription() {
   xhr.send(path ? null : state.file);
 }
 
-async function pollJob() {
+// Suit la transcription `jobId`. Une réponse qui arrive alors qu'une autre
+// transcription a été demandée entre-temps (deux clics rapides dans
+// l'historique) ou après un retour à l'accueil est ignorée.
+async function pollJob(jobId) {
   clearTimeout(state.jobTimer);
   let job;
   try {
-    job = await (await api(`/api/jobs/${state.jobId}`)).json();
+    job = await (await api(`/api/jobs/${jobId}`)).json();
   } catch (error) {
-    state.jobTimer = setTimeout(pollJob, 1500);
+    if (jobId === state.jobId) state.jobTimer = setTimeout(() => pollJob(jobId), 1500);
     return;
   }
+  if (jobId !== state.jobId) return;
 
   if (job.status === "termine") {
     const wasRunning = state.jobRunning;
@@ -967,7 +992,7 @@ async function pollJob() {
     const sent = state.fileSent ? ["Envoi"] : [];
     renderSteps([...sent, ...job.steps], sent.length + Math.max(job.step_index, 0));
   }
-  state.jobTimer = setTimeout(pollJob, 700);
+  state.jobTimer = setTimeout(() => pollJob(jobId), 700);
 }
 
 // Quelque chose est en cours (envoi, transcription, création d'une vidéo) ?
@@ -998,6 +1023,7 @@ function currentFormat() {
 }
 
 function showResult(job) {
+  state.view += 1; // nouvelle transcription affichée
   const result = job.result;
   state.result = result;
   state.names = {};
@@ -1108,6 +1134,7 @@ function schedulePreview() {
 
 async function updatePreview() {
   if (!state.jobId || !state.result) return;
+  const view = state.view;
   try {
     const response = await api(`/api/jobs/${state.jobId}/export`, {
       method: "POST",
@@ -1115,6 +1142,7 @@ async function updatePreview() {
       body: JSON.stringify(exportOptions({ preview: true })),
     });
     const data = await response.json();
+    if (!stillShowing(view)) return;
     $("preview").textContent = data.text + (data.truncated ? "\n…" : "");
     state.exportFilename = data.filename;
     const longest = $("preview-longest");
@@ -1124,7 +1152,7 @@ async function updatePreview() {
         + "S'il rentre à l'écran, tous les autres rentrent aussi.";
     }
   } catch (error) {
-    $("preview").textContent = error.message;
+    if (stillShowing(view)) $("preview").textContent = error.message;
   }
 }
 
@@ -1182,8 +1210,16 @@ async function copyPreview() {
   }
 }
 
-function newTranscription() {
+async function newTranscription() {
+  // Une vidéo en cours de création continue sans la page : on prévient où la retrouver.
+  if (studio.rendering && !(await askConfirm("Revenir à l'accueil pendant la création de la vidéo ?",
+    "La vidéo continue d'être créée. Pour l'enregistrer, rouvrez ensuite cette transcription "
+      + "depuis « Transcriptions récentes ».", "Revenir à l'accueil"))) return;
   if ($("export-dialog").open) $("export-dialog").close();
+  if (state.namesTimer) saveNames(); // noms tout juste tapés : enregistrés avant de partir
+  state.view += 1; // les réponses encore en route pour cette transcription seront ignorées
+  clearTimeout(state.jobTimer);
+  clearTimeout(state.previewTimer);
   resetStudio();
   resetTranscript();
   resetReview();

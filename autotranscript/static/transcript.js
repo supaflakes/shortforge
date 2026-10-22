@@ -17,11 +17,13 @@ const transcript = {
   byId: new Map(), // numéro d'un mot (Word.id) → position dans words
   current: -1, // mot prononcé (surligné)
   editing: null, // { from, to, input } pendant une correction
+  deferred: null, // texte rechargé pendant une correction : affiché quand le champ se ferme
   selection: null, // { from, to } : mots sélectionnés à la souris
   undo: [], // corrections du texte, pour annuler : [{ undo: [...], redo: [...] }] (review.py : restore)
   redo: [],
   request: 0,
-  busy: false,
+  busy: 0, // corrections envoyées au serveur et pas encore terminées
+  queue: Promise.resolve(), // les corrections partent l'une après l'autre, dans l'ordre
 };
 
 const TRANSCRIPT_UNDO_LIMIT = 100;
@@ -49,7 +51,11 @@ async function loadTranscript(keepScroll = true) {
 }
 
 function setTranscript(data, keepScroll) {
-  closeWordEditor(false);
+  if (transcript.editing) { // ne pas fermer le champ que l'utilisateur est en train de remplir
+    transcript.deferred = { data, keepScroll };
+    return;
+  }
+  transcript.deferred = null;
   const box = $("transcript");
   const scroll = keepScroll ? box.scrollTop : 0;
   transcript.words = data.words.map(([id, start, end, text, speaker, checked], index) =>
@@ -256,7 +262,16 @@ function fixSelection() {
 
 function openWordEditor(from, to) {
   if (!transcript.words.length || from < 0 || to > transcript.words.length || from >= to) return;
-  closeWordEditor(false);
+  if (transcript.editing) {
+    // Fermer l'autre champ peut afficher un texte rechargé entre-temps : les
+    // mots sont retrouvés par leur numéro, leur place a pu changer.
+    const first = transcript.words[from].id;
+    const last = transcript.words[to - 1].id;
+    closeWordEditor(false);
+    from = transcript.byId.get(first);
+    to = transcript.byId.get(last) + 1;
+    if (from === undefined || !(to > from)) return;
+  }
   clearTranscriptSelection();
   const selection = window.getSelection();
   if (selection) selection.removeAllRanges();
@@ -295,31 +310,60 @@ function closeWordEditor(save) {
   }
   const words = transcript.words.slice(editing.from, editing.to);
   const before = words.map((w) => w.text).join(" ");
-  if (!save || text.replace(/\s+/g, " ").trim() === before) return;
-  sendTranscriptEdit(words.map((w) => w.id), text);
+  const deferred = transcript.deferred;
+  transcript.deferred = null;
+  if (save && text.replace(/\s+/g, " ").trim() !== before) {
+    showPendingEdit(editing.from, editing.to, text);
+    sendTranscriptEdit(words.map((w) => w.id), text); // le texte est rechargé ensuite
+  } else if (deferred) {
+    setTranscript(deferred.data, deferred.keepScroll); // texte rechargé pendant la correction
+  }
 }
 
-async function sendTranscriptEdit(ids, text) {
-  if (transcript.busy || !state.jobId) return;
-  transcript.busy = true;
-  try {
-    const response = await api(`/api/jobs/${state.jobId}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "edit", ids, text }),
-    });
-    const data = await response.json();
-    pushTranscriptHistory(data.changes);
-    setDoubts(data); // la liste des mots à vérifier a pu changer (review.js)
-    await loadTranscript();
-    schedulePreview(); // l'aperçu de l'export suit
-  } catch (error) {
-    showError(`La correction n'a pas pu être enregistrée : ${error.message}`);
-    loadTranscript();
-    loadDoubts();
-  } finally {
-    transcript.busy = false;
-  }
+// La correction s'affiche tout de suite, en attendant la réponse du serveur.
+function showPendingEdit(from, to, text) {
+  const spans = transcript.spans.slice(from, to).filter(Boolean);
+  if (!spans.length) return;
+  spans[0].textContent = text.replace(/\s+/g, " ").trim();
+  spans.forEach((span, i) => {
+    span.classList.add("pending");
+    if (i || !span.textContent) span.hidden = true;
+  });
+}
+
+// Envoie une correction. Plusieurs corrections faites coup sur coup partent
+// l'une après l'autre (aucune n'est perdue) ; le texte est rechargé après la
+// dernière. Si l'utilisateur a quitté la transcription entre-temps, la
+// correction est quand même enregistrée, sans toucher à l'écran.
+function sendTranscriptEdit(ids, text) {
+  const jobId = state.jobId;
+  if (!jobId) return;
+  const view = state.view;
+  transcript.busy += 1;
+  updateTranscriptButtons();
+  transcript.queue = transcript.queue.then(async () => {
+    try {
+      const response = await api(`/api/jobs/${jobId}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "edit", ids, text }),
+      });
+      const data = await response.json();
+      if (!stillShowing(view)) return;
+      pushTranscriptHistory(data.changes);
+      setDoubts(data); // la liste des mots à vérifier a pu changer (review.js)
+      if (transcript.busy === 1) await loadTranscript(); // dernière correction en attente
+      schedulePreview(); // l'aperçu de l'export suit
+    } catch (error) {
+      if (!stillShowing(view)) return;
+      showError(`La correction n'a pas pu être enregistrée : ${error.message}`);
+      await loadTranscript();
+      loadDoubts();
+    } finally {
+      transcript.busy -= 1;
+      updateTranscriptButtons();
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -358,8 +402,9 @@ async function redoTranscript() {
 }
 
 function updateTranscriptButtons() {
-  $("tr-undo").disabled = !transcript.undo.length;
-  $("tr-redo").disabled = !transcript.redo.length;
+  // Pas d'annulation pendant qu'une correction est en route : elle n'est pas encore dans la liste.
+  $("tr-undo").disabled = !transcript.undo.length || transcript.busy > 0;
+  $("tr-redo").disabled = !transcript.redo.length || transcript.busy > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -372,6 +417,7 @@ function setupTranscript() {
 }
 
 function resetTranscript() {
+  transcript.deferred = null;
   closeWordEditor(false);
   transcript.words = [];
   transcript.paragraphs = [];

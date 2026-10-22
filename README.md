@@ -214,7 +214,10 @@ garde la même taille, le même nombre d'images par seconde et le son d'origine.
 réencodée en très haute qualité (H.264, ou ProRes si votre vidéo est en ProRes) : la
 différence avec l'original ne se voit pas. Comptez de quelques secondes à quelques minutes
 selon la durée de la vidéo et votre ordinateur (beaucoup moins avec la carte graphique). Un
-son vous prévient quand la vidéo est prête.
+son vous prévient quand la vidéo est prête. Vous pouvez revenir à l'accueil pendant ce temps
+(l'application le demande) : la vidéo continue d'être créée, et en rouvrant la transcription
+depuis « Transcriptions récentes », vous retrouvez son avancement ou le bouton pour
+l'enregistrer.
 
 ## 5. Mots à vérifier et lexique
 
@@ -424,8 +427,8 @@ Lancer les tests (après un premier démarrage) :
 Les tests couvrent le découpage des sous-titres, les mots à vérifier, les corrections
 reportées dans le texte (et leur annulation), le fichier `.ass` et le rendu réel avec FFmpeg
 (y compris les mots en couleur et le repli sur le processeur quand la carte graphique
-échoue), la lecture du son (y compris un fichier abîmé), l'historique (sous-titres, style,
-fichier retrouvé), la fenêtre de l'application et le serveur local (protections et
+échoue), la lecture du son (y compris un fichier abîmé), le téléchargement des modèles (connexion
+coupée, reprise), l'historique (sous-titres, style, fichier retrouvé), la fenêtre de l'application et le serveur local (protections et
 validation des demandes), les sous-titres sur plusieurs lignes (y compris le rendu réel),
 le texte cliquable (mots et paragraphes), et l'accélération (bibliothèques NVIDIA
 téléchargées depuis de faux paquets, moteur MLX avec un faux mlx-whisper). Ils sont aussi

@@ -1043,6 +1043,7 @@ kbd {
 }
 .w.doubt.current { background: var(--warn-soft); }
 .w.found { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
+.w.pending { opacity: 0.6; } /* correction en cours d'enregistrement */
 .transcript ::selection { background: rgba(198, 240, 61, 0.35); color: var(--text-strong); }
 .tr-editor, .tr-editor:focus {
   display: inline-block;

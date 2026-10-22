@@ -323,6 +323,9 @@ def audio_args(info: VideoInfo, extension: str) -> list[str]:
 def prepare(work_dir: Path, cues: list[Cue], style: SubtitleStyle, info: VideoInfo,
             ass_file: str = ASS_FILE) -> None:
     """Écrit le fichier de sous-titres et les polices dans le dossier de travail."""
+    # Le dossier d'une transcription plus ancienne a pu être vidé pour faire de
+    # la place (jobs.py) : il est recréé, le fichier d'origine étant toujours là.
+    work_dir.mkdir(parents=True, exist_ok=True)
     (work_dir / ass_file).write_text(build_ass(cues, style, info.width, info.height), encoding="utf-8")
     fonts = work_dir / FONTS_SUBDIR
     fonts.mkdir(exist_ok=True)

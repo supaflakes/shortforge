@@ -195,3 +195,26 @@ def test_keep_awake_is_harmless(monkeypatch):
     monkeypatch.setattr(awake.shutil, "which", lambda name: None)
     with awake.keep_awake("test"):
         pass
+
+
+def test_keep_awake_helper_stops_with_the_app(monkeypatch):
+    # Le programme qui empêche la veille surveille l'application : il s'arrête
+    # avec elle, même après un plantage (sinon l'ordinateur ne dormirait plus).
+    from autotranscript import awake
+
+    started = []
+
+    class FakePopen:
+        def __init__(self, command, **kwargs):
+            started.append(command)
+
+    monkeypatch.setattr(awake.subprocess, "Popen", FakePopen)
+    pid = str(awake.os.getpid())
+    monkeypatch.setattr(awake.sys, "platform", "darwin")
+    awake._start_helper("test")
+    assert started[-1] == ["caffeinate", "-i", "-w", pid]
+    monkeypatch.setattr(awake.sys, "platform", "linux")
+    monkeypatch.setattr(awake.shutil, "which", lambda name: "/usr/bin/" + name)
+    awake._start_helper("test")
+    assert started[-1][0] == "systemd-inhibit"
+    assert started[-1][-4:] == ["tail", f"--pid={pid}", "-f", "/dev/null"]

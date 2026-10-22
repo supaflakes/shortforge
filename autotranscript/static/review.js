@@ -55,9 +55,10 @@ function doubtOfWord(id) {
 async function loadDoubts() {
   const jobId = state.jobId;
   if (!jobId) return;
+  const view = state.view;
   try {
     const data = await (await api(`/api/jobs/${jobId}/review`)).json();
-    if (jobId === state.jobId) setDoubts(data);
+    if (stillShowing(view)) setDoubts(data);
   } catch (error) {
     console.error(error);
   }
@@ -218,6 +219,7 @@ async function sendReview(action) {
     remove_punctuation: $("vc-punct").checked, // les nouveaux mots, tels qu'affichés dans les sous-titres
   };
   setReviewBusy(true);
+  const view = state.view;
   try {
     const response = await api(`/api/jobs/${state.jobId}/review`, {
       method: "POST",
@@ -225,11 +227,13 @@ async function sendReview(action) {
       body: JSON.stringify(body),
     });
     const data = await response.json();
+    if (!stillShowing(view)) return; // l'utilisateur a quitté cette transcription
     if (data.changes.length) await applyChanges(data.changes);
     review.handled += 1;
     setDoubts(data);
     showDoubt(review.current); // la vidéo se place sur le mot suivant
   } catch (error) {
+    if (!stillShowing(view)) return;
     showError(error.message);
     loadDoubts();
   } finally {
@@ -294,6 +298,7 @@ function reviewCueEdited(ids) {
   if (!seen.length || !state.jobId) return;
   for (const id of seen) review.byWord.delete(id);
   refreshCueMarks();
+  const view = state.view;
   api(`/api/jobs/${state.jobId}/review`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -301,10 +306,13 @@ function reviewCueEdited(ids) {
   })
     .then((response) => response.json())
     .then((data) => {
+      if (!stillShowing(view)) return;
       review.handled += 1;
       setDoubts(data);
     })
-    .catch(() => loadDoubts());
+    .catch(() => {
+      if (stillShowing(view)) loadDoubts();
+    });
 }
 
 // Réécoute le passage, avec une seconde avant pour comprendre la phrase.
