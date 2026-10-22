@@ -131,6 +131,57 @@ function clock(seconds) {
   return `${h}:${m}:${s}`;
 }
 
+// ---------------------------------------------------------------------------
+// Enregistrement des fichiers : dans l'application de bureau, avec la fenêtre
+// « Enregistrer sous » de l'ordinateur ; dans un navigateur, en téléchargement.
+// ---------------------------------------------------------------------------
+
+function desktopApi() {
+  return window.pywebview && window.pywebview.api && window.pywebview.api.save_url ? window.pywebview.api : null;
+}
+
+// file : { name, url, body } (fichier fabriqué par l'application) ou { name, text }.
+async function saveFile({ name, url = "", body = null, text = null }) {
+  const desktop = desktopApi();
+  if (desktop) {
+    const path = text !== null
+      ? await desktop.save_text(name, text)
+      : await desktop.save_url(name, url, body ? JSON.stringify(body) : null);
+    if (path) showToast(`Enregistré : ${path}`, "Afficher dans le dossier", () => desktop.reveal(path));
+    return;
+  }
+  let href;
+  if (text !== null) {
+    href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  } else if (body) {
+    const response = await api(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    href = URL.createObjectURL(await response.blob());
+  } else {
+    href = url; // gros fichier (vidéo) : téléchargé directement par le navigateur
+  }
+  const link = el("a", { href, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  if (href.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(href), 10000);
+}
+
+function showToast(message, actionLabel = "", action = null) {
+  const toast = $("toast");
+  toast.replaceChildren(el("span", {}, message));
+  if (action) {
+    toast.append(el("button", { class: "btn small", type: "button", onclick: () => { action(); toast.hidden = true; } }, actionLabel));
+  }
+  toast.append(el("button", { class: "toast-close", type: "button", "aria-label": "Fermer", onclick: () => { toast.hidden = true; } }, "✕"));
+  toast.hidden = false;
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => { toast.hidden = true; }, 12000);
+}
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -457,6 +508,13 @@ function showResult(job) {
   }
   $("opt-speakers-wrap").hidden = !result.has_speakers;
 
+  // Vidéo : l'export du texte est secondaire, dans une fenêtre (bouton
+  // « Exporter le texte ») ; fichier audio : affiché directement.
+  const isVideo = Boolean(result.video);
+  (isVideo ? $("export-dialog-body") : $("result-card")).append($("text-export"));
+  $("text-export-btn").hidden = !isVideo;
+  $("export-title").hidden = isVideo;
+
   showOnly("result-card");
   updateExportOptions();
   setupStudio(job); // sous-titres incrustés (fichiers vidéo seulement) : studio.js
@@ -474,10 +532,10 @@ function updateExportOptions() {
   $("chars-value").textContent = $("opt-chars").value;
   $("chars-field").hidden = !$("opt-chars-on").checked;
   $("download-btn").textContent = {
-    texte: "Télécharger le fichier texte",
-    word: "Télécharger le document Word",
-    dialogue: "Télécharger le dialogue",
-    srt: "Télécharger les sous-titres (.srt)",
+    texte: "Enregistrer le fichier texte",
+    word: "Enregistrer le document Word",
+    dialogue: "Enregistrer le dialogue",
+    srt: "Enregistrer les sous-titres (.srt)",
   }[format];
   savePrefs();
   schedulePreview();
@@ -514,6 +572,7 @@ async function updatePreview() {
     });
     const data = await response.json();
     $("preview").textContent = data.text + (data.truncated ? "\n…" : "");
+    state.exportFilename = data.filename;
     const longest = $("preview-longest");
     longest.hidden = !data.longest;
     if (data.longest) {
@@ -529,19 +588,11 @@ async function download() {
   const button = $("download-btn");
   button.disabled = true;
   try {
-    const response = await api(`/api/jobs/${state.jobId}/export`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(exportOptions()),
+    await saveFile({
+      name: state.exportFilename || "transcription.txt",
+      url: `/api/jobs/${state.jobId}/export`,
+      body: exportOptions(),
     });
-    const blob = await response.blob();
-    const name = decodeURIComponent(response.headers.get("X-Filename") || "transcription.txt");
-    const url = URL.createObjectURL(blob);
-    const link = el("a", { href: url, download: name });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
   } catch (error) {
     alert(error.message);
   } finally {
@@ -550,6 +601,7 @@ async function download() {
 }
 
 function newTranscription() {
+  if ($("export-dialog").open) $("export-dialog").close();
   resetStudio();
   state.jobId = null;
   state.result = null;
@@ -593,6 +645,14 @@ async function init() {
   $("cancel-btn").addEventListener("click", cancelTranscription);
   $("new-btn").addEventListener("click", newTranscription);
   $("download-btn").addEventListener("click", download);
+  $("text-export-btn").addEventListener("click", () => {
+    $("export-dialog").showModal();
+    schedulePreview();
+  });
+  $("export-close").addEventListener("click", () => $("export-dialog").close());
+  $("export-dialog").addEventListener("click", (event) => {
+    if (event.target === $("export-dialog")) $("export-dialog").close(); // clic à côté de la fenêtre
+  });
   for (const radio of document.querySelectorAll('input[name="format"]')) {
     radio.addEventListener("change", updateExportOptions);
   }

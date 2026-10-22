@@ -94,17 +94,14 @@
     <section class="card" id="result-card" hidden>
       <div class="result-head">
         <h2>Transcription terminée</h2>
-        <button class="btn" id="new-btn">Nouvelle transcription</button>
+        <div class="head-actions">
+          <button class="btn" id="text-export-btn" hidden>Exporter le texte</button>
+          <button class="btn" id="new-btn">Nouvelle transcription</button>
+        </div>
       </div>
       <p class="file-name" id="result-file"></p>
       <ul class="facts" id="result-facts"></ul>
       <div id="result-warnings"></div>
-
-      <div id="names-section" hidden>
-        <h3>Nommer les personnes <small>(facultatif)</small></h3>
-        <p class="hint small">Écoutez le début du fichier et remplacez « Personne 1 », « Personne 2 »… par les vrais prénoms. Donnez le même nom à deux personnes pour les fusionner.</p>
-        <div class="names" id="names"></div>
-      </div>
 
       <!-- Sous-titres incrustés dans la vidéo (fichiers vidéo seulement) -->
       <div id="studio" hidden>
@@ -124,7 +121,7 @@
               </div>
               <img class="exact-img" id="exact-img" alt="Aperçu exact de l'image" hidden>
               <span class="exact-label" id="exact-label" hidden>Aperçu exact (image de la vidéo finale)</span>
-              <p class="player-note" id="player-note" hidden>Ce format de vidéo ne peut pas être lu dans le navigateur. Les sous-titres s'affichent quand même, et le bouton « Aperçu exact » montre l'image réelle.</p>
+              <p class="player-note" id="player-note" hidden>Ce format de vidéo ne peut pas être lu dans l'aperçu. Les sous-titres s'affichent quand même, et le bouton « Aperçu exact » montre l'image réelle.</p>
             </div>
             <div class="player-controls">
               <button class="btn small icon" id="play-btn" aria-label="Lecture">
@@ -224,81 +221,101 @@
           </div>
           <p class="notice" id="render-notice" hidden></p>
           <p class="hint small">Même taille et même fluidité que la vidéo d'origine, son d'origine conservé tel quel, qualité visuellement identique.
-            <a href="#" id="srt-link">Télécharger aussi ces sous-titres (.srt)</a></p>
+            <a href="#" id="srt-link">Enregistrer aussi ces sous-titres (.srt)</a></p>
         </div>
       </div>
 
-      <h3 id="export-title">Exporter</h3>
-      <div class="formats" id="formats">
-        <label class="format">
-          <input type="radio" name="format" value="texte" checked>
-          <span class="format-ui"><strong>Texte</strong><small>Fichier .txt avec tout le texte</small></span>
-        </label>
-        <label class="format">
-          <input type="radio" name="format" value="word">
-          <span class="format-ui"><strong>Word</strong><small>Document .docx mis en page</small></span>
-        </label>
-        <label class="format" id="format-dialogue">
-          <input type="radio" name="format" value="dialogue">
-          <span class="format-ui"><strong>Dialogue</strong><small>Une réplique par personne (.txt)</small></span>
-        </label>
-        <label class="format">
-          <input type="radio" name="format" value="srt">
-          <span class="format-ui"><strong>Sous-titres</strong><small>Fichier .srt (texte seul)</small></span>
-        </label>
-      </div>
-      <p class="notice" id="dialogue-notice" hidden>Pour un dialogue, cochez « Distinguer les personnes qui parlent » avant de lancer la transcription. Sans cela, le fichier contiendra le texte découpé en paragraphes.</p>
+      <!-- Export du texte : affiché ici pour un fichier audio, dans une fenêtre
+           (bouton « Exporter le texte ») pour une vidéo. -->
+      <div id="text-export">
+        <div id="names-section" hidden>
+          <h3>Nommer les personnes <small>(facultatif)</small></h3>
+          <p class="hint small">Écoutez le début du fichier et remplacez « Personne 1 », « Personne 2 »… par les vrais prénoms. Donnez le même nom à deux personnes pour les fusionner.</p>
+          <div class="names" id="names"></div>
+        </div>
 
-      <div class="options" id="text-options">
-        <label class="check" id="opt-speakers-wrap"><input type="checkbox" id="opt-speakers" checked> Afficher les noms des personnes</label>
-        <label class="check"><input type="checkbox" id="opt-timestamps"> Afficher le minutage (ex. [00:01:23])</label>
-      </div>
-
-      <div class="options" id="srt-options" hidden>
-        <label class="field range">
-          <span>Nombre de mots maximum par sous-titre : <strong id="wps-value">3</strong></span>
-          <input type="range" id="opt-wps" min="1" max="10" value="3">
-          <span class="range-scale"><span>1</span><span>Style TikTok : 2 à 4</span><span>10</span></span>
-        </label>
-        <div id="chars-wrap">
-          <label class="check"><input type="checkbox" id="opt-chars-on" checked> Limiter aussi le nombre de caractères</label>
-          <label class="field range" id="chars-field">
-            <span>Nombre de caractères maximum par sous-titre (espaces compris) : <strong id="chars-value">20</strong></span>
-            <input type="range" id="opt-chars" min="8" max="40" value="20">
-            <span class="range-scale"><span>8</span><span>Les mots longs partent dans un sous-titre à part</span><span>40</span></span>
+        <h3 id="export-title">Exporter</h3>
+        <div class="formats" id="formats">
+          <label class="format">
+            <input type="radio" name="format" value="texte" checked>
+            <span class="format-ui"><strong>Texte</strong><small>Fichier .txt avec tout le texte</small></span>
+          </label>
+          <label class="format">
+            <input type="radio" name="format" value="word">
+            <span class="format-ui"><strong>Word</strong><small>Document .docx mis en page</small></span>
+          </label>
+          <label class="format" id="format-dialogue">
+            <input type="radio" name="format" value="dialogue">
+            <span class="format-ui"><strong>Dialogue</strong><small>Une réplique par personne (.txt)</small></span>
+          </label>
+          <label class="format">
+            <input type="radio" name="format" value="srt">
+            <span class="format-ui"><strong>Sous-titres</strong><small>Fichier .srt (texte seul)</small></span>
           </label>
         </div>
-        <label class="check"><input type="checkbox" id="opt-upper"> Tout en MAJUSCULES</label>
-        <label class="check"><input type="checkbox" id="opt-punct"> Retirer la ponctuation (virgules, points…)</label>
-        <label class="check"><input type="checkbox" id="opt-sentences" checked> Ne pas mélanger deux phrases dans un même sous-titre</label>
-        <label class="field inline pause-field">
-          <span>Couper le sous-titre quand la personne fait une pause de plus de</span>
-          <select id="opt-pause">
-            <option value="0.3">0,3 seconde</option>
-            <option value="0.5" selected>0,5 seconde</option>
-            <option value="1">1 seconde</option>
-            <option value="2">2 secondes</option>
-          </select>
-        </label>
-        <p class="hint small">Après une pause, les mots suivants partent dans un nouveau sous-titre, même s'il en contient moins que le nombre choisi.</p>
-        <details class="tip" id="srt-tip">
-          <summary>Comment importer les sous-titres dans DaVinci Resolve ?</summary>
-          <ol>
-            <li>Dans DaVinci Resolve, ouvrez votre projet, page <em>Edit</em> (montage).</li>
-            <li>Menu <em>File › Import › Subtitle…</em> (Fichier › Importer › Sous-titres) et choisissez le fichier <em>.srt</em>.</li>
-            <li>Le fichier apparaît dans le <em>Media Pool</em> : faites-le glisser sur la timeline, au tout début (00:00:00:00) si votre vidéo commence au début de la timeline.</li>
-            <li>Pour changer la police, la taille ou la position : sélectionnez la piste de sous-titres puis ouvrez l'<em>Inspector</em>.</li>
-          </ol>
-        </details>
+        <p class="notice" id="dialogue-notice" hidden>Pour un dialogue, cochez « Distinguer les personnes qui parlent » avant de lancer la transcription. Sans cela, le fichier contiendra le texte découpé en paragraphes.</p>
+
+        <div class="options" id="text-options">
+          <label class="check" id="opt-speakers-wrap"><input type="checkbox" id="opt-speakers" checked> Afficher les noms des personnes</label>
+          <label class="check"><input type="checkbox" id="opt-timestamps"> Afficher le minutage (ex. [00:01:23])</label>
+        </div>
+
+        <div class="options" id="srt-options" hidden>
+          <label class="field range">
+            <span>Nombre de mots maximum par sous-titre : <strong id="wps-value">3</strong></span>
+            <input type="range" id="opt-wps" min="1" max="10" value="3">
+            <span class="range-scale"><span>1</span><span>Style TikTok : 2 à 4</span><span>10</span></span>
+          </label>
+          <div id="chars-wrap">
+            <label class="check"><input type="checkbox" id="opt-chars-on" checked> Limiter aussi le nombre de caractères</label>
+            <label class="field range" id="chars-field">
+              <span>Nombre de caractères maximum par sous-titre (espaces compris) : <strong id="chars-value">20</strong></span>
+              <input type="range" id="opt-chars" min="8" max="40" value="20">
+              <span class="range-scale"><span>8</span><span>Les mots longs partent dans un sous-titre à part</span><span>40</span></span>
+            </label>
+          </div>
+          <label class="check"><input type="checkbox" id="opt-upper"> Tout en MAJUSCULES</label>
+          <label class="check"><input type="checkbox" id="opt-punct"> Retirer la ponctuation (virgules, points…)</label>
+          <label class="check"><input type="checkbox" id="opt-sentences" checked> Ne pas mélanger deux phrases dans un même sous-titre</label>
+          <label class="field inline pause-field">
+            <span>Couper le sous-titre quand la personne fait une pause de plus de</span>
+            <select id="opt-pause">
+              <option value="0.3">0,3 seconde</option>
+              <option value="0.5" selected>0,5 seconde</option>
+              <option value="1">1 seconde</option>
+              <option value="2">2 secondes</option>
+            </select>
+          </label>
+          <p class="hint small">Après une pause, les mots suivants partent dans un nouveau sous-titre, même s'il en contient moins que le nombre choisi.</p>
+          <details class="tip" id="srt-tip">
+            <summary>Comment importer les sous-titres dans DaVinci Resolve ?</summary>
+            <ol>
+              <li>Dans DaVinci Resolve, ouvrez votre projet, page <em>Edit</em> (montage).</li>
+              <li>Menu <em>File › Import › Subtitle…</em> (Fichier › Importer › Sous-titres) et choisissez le fichier <em>.srt</em>.</li>
+              <li>Le fichier apparaît dans le <em>Media Pool</em> : faites-le glisser sur la timeline, au tout début (00:00:00:00) si votre vidéo commence au début de la timeline.</li>
+              <li>Pour changer la police, la taille ou la position : sélectionnez la piste de sous-titres puis ouvrez l'<em>Inspector</em>.</li>
+            </ol>
+          </details>
+        </div>
+
+        <button class="btn primary big" id="download-btn">Enregistrer</button>
+
+        <h3>Aperçu du fichier</h3>
+        <p class="hint small" id="preview-longest" hidden></p>
+        <pre class="preview" id="preview"></pre>
       </div>
-
-      <button class="btn primary big" id="download-btn">Télécharger</button>
-
-      <h3>Aperçu du fichier</h3>
-      <p class="hint small" id="preview-longest" hidden></p>
-      <pre class="preview" id="preview"></pre>
     </section>
+
+    <dialog class="dialog" id="export-dialog" aria-labelledby="export-dialog-title">
+      <div class="dialog-head">
+        <h2 id="export-dialog-title">Exporter le texte</h2>
+        <button class="btn small" id="export-close">Fermer</button>
+      </div>
+      <div class="dialog-body" id="export-dialog-body"></div>
+    </dialog>
   </main>
+
+  <div class="toast" id="toast" role="status" hidden></div>
 
   <footer class="foot" id="foot"></footer>
 

@@ -6,9 +6,8 @@
      **Informations complémentaires**, puis **Exécuter quand même**. Ce message apparaît
      parce que l'application n'est pas signée par un éditeur payant ; il est normal.
 3. Suivez les étapes (aucun droit administrateur n'est nécessaire).
-4. Lancez **Auto Transcript** depuis le menu Démarrer ou le raccourci du Bureau.
-   Une fenêtre noire s'ouvre, puis l'application s'affiche dans votre navigateur.
-   **Laissez la fenêtre noire ouverte** pendant l'utilisation ; fermez-la pour quitter.
+4. Lancez **Auto Transcript** depuis le menu Démarrer ou le raccourci du Bureau :
+   l'application s'ouvre dans sa propre fenêtre. Fermez-la pour quitter.
 5. Au premier lancement, téléchargez un modèle (*Whisper Large V3 Turbo* recommandé, 1,6 Go).
 
 Tout est inclus : il n'est pas nécessaire d'installer Python.

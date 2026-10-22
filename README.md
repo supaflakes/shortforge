@@ -32,7 +32,8 @@ Ce que l'application sait faire :
 2. Double-cliquez dessus. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur
    **Informations complémentaires** puis **Exécuter quand même** (l'application n'est pas signée
    par un éditeur payant, ce message est normal).
-3. Lancez **Auto Transcript** depuis le menu Démarrer ou le Bureau.
+3. Lancez **Auto Transcript** depuis le menu Démarrer ou le Bureau : l'application s'ouvre
+   dans sa propre fenêtre. Pour la quitter, fermez simplement cette fenêtre.
 
 Tout est inclus, il n'y a rien d'autre à installer. Passez directement à la partie 3.
 
@@ -57,12 +58,12 @@ Double-cliquez sur le fichier qui correspond à votre ordinateur :
 | Mac | `Lancer-Mac.command` |
 | Linux | `Lancer-Linux.sh` |
 
-Une fenêtre noire (le « terminal ») s'ouvre, puis l'application s'affiche dans votre
-navigateur internet.
+Une fenêtre noire (le « terminal ») s'ouvre, puis l'application s'ouvre dans sa propre
+fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 
 - **La première fois**, l'installation des bibliothèques prend quelques minutes.
 - **Laissez la fenêtre noire ouverte** pendant que vous utilisez l'application.
-  Pour arrêter l'application, fermez simplement cette fenêtre.
+  Pour arrêter l'application, fermez la fenêtre de l'application ou la fenêtre noire.
 - **Sur Mac**, si un message dit que le fichier « ne peut pas être ouvert », faites un
   **clic droit › Ouvrir** sur `Lancer-Mac.command`, puis confirmez.
 
@@ -75,9 +76,14 @@ navigateur internet.
 4. Pour savoir qui parle, activez **« Distinguer les personnes qui parlent »**.
    Si vous connaissez le nombre de personnes, indiquez-le : le résultat sera bien plus fiable.
 5. Cliquez sur **Lancer la transcription** et patientez. Une barre indique l'avancement.
-6. Une fois terminé : donnez un nom à chaque personne si vous le souhaitez, choisissez le
-   format d'export, regardez l'aperçu, puis cliquez sur **Télécharger**.
-   Vous pouvez télécharger plusieurs formats à partir de la même transcription.
+6. Une fois terminé :
+   - pour une **vidéo**, l'éditeur de sous-titres s'affiche (voir la partie 4). Le texte
+     s'exporte avec le bouton **« Exporter le texte »**, en haut ;
+   - pour un **fichier audio**, l'export du texte s'affiche directement.
+
+   Pour exporter le texte : donnez un nom à chaque personne si vous le souhaitez, choisissez
+   le format, regardez l'aperçu, puis cliquez sur **Enregistrer** et choisissez où ranger
+   le fichier. Vous pouvez enregistrer plusieurs formats à partir de la même transcription.
 
 > Astuce : si deux « personnes » sont en réalité la même, donnez-leur le même nom : leurs
 > répliques seront fusionnées.
@@ -100,7 +106,7 @@ dans la vidéo »** apparaît sous le résultat :
 - **Onglet Découpage** : le nombre de mots par sous-titre (2 à 4 pour un style TikTok),
   la ponctuation, les pauses. Un sous-titre ne déborde jamais de l'image.
 
-Cliquez ensuite sur **« Créer la vidéo sous-titrée »**, puis sur **Télécharger**. La vidéo
+Cliquez ensuite sur **« Créer la vidéo sous-titrée »**, puis sur **« Enregistrer la vidéo »**. La vidéo
 garde la même taille, le même nombre d'images par seconde et le son d'origine. Elle est
 réencodée en très haute qualité (H.264, ou ProRes si votre vidéo est en ProRes) : la
 différence avec l'original ne se voit pas. Comptez de quelques secondes à quelques minutes
@@ -108,8 +114,10 @@ selon la durée de la vidéo et votre ordinateur.
 
 ## 5. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
 
-1. Dans l'application, choisissez **Sous-titres**, réglez le nombre de mots par sous-titre
-   (3 par exemple), puis téléchargez le fichier `.srt`.
+1. Dans l'application, choisissez **Sous-titres** dans l'export du texte, réglez le nombre
+   de mots par sous-titre (3 par exemple), puis enregistrez le fichier `.srt`. Après des
+   corrections dans l'éditeur de sous-titres, utilisez plutôt le lien « Enregistrer aussi
+   ces sous-titres (.srt) », sous le bouton « Créer la vidéo sous-titrée ».
 2. Dans DaVinci Resolve, page **Edit**, menu **File › Import › Subtitle…**, choisissez le
    fichier `.srt`.
 3. Faites glisser le fichier qui apparaît dans le *Media Pool* sur la timeline, au début.
@@ -147,12 +155,19 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
 - **L'installation échoue** : vérifiez votre connexion Internet. Si vous utilisez une version
   très récente de Python, installez plutôt Python 3.12, supprimez le dossier `.venv` (dossier
   caché dans le dossier de l'application) puis relancez.
-- **La page ne s'ouvre pas** : copiez dans votre navigateur l'adresse affichée dans la fenêtre
-  noire (par exemple `http://127.0.0.1:8765`).
+- **La fenêtre de l'application ne s'ouvre pas** (Windows) : elle utilise *Microsoft Edge
+  WebView2*, présent sur Windows 10 et 11. S'il manque, l'application s'ouvre dans votre
+  navigateur ; vous pouvez l'installer depuis
+  <https://developer.microsoft.com/microsoft-edge/webview2/>. En cas d'erreur, le détail est
+  noté dans `%LOCALAPPDATA%\Auto Transcript\journal.txt`.
+- **Sur Linux, l'application s'ouvre dans le navigateur** : c'est normal si les bibliothèques
+  de fenêtres (GTK ou Qt pour Python) ne sont pas installées. Si la page ne s'ouvre pas,
+  copiez dans votre navigateur l'adresse affichée dans la fenêtre noire (par exemple
+  `http://127.0.0.1:8765`).
 - **Le modèle n'a pas pu être chargé** : il est peut-être incomplet. Supprimez-le dans
   l'application puis téléchargez-le de nouveau.
-- **La vidéo ne se lit pas dans l'aperçu** : certains formats (ProRes par exemple) ne sont
-  pas lisibles par les navigateurs. Les sous-titres s'affichent quand même, le bouton
+- **La vidéo ne se lit pas dans l'aperçu** : certains formats (ProRes par exemple) ne
+  peuvent pas être lus dans l'aperçu. Les sous-titres s'affichent quand même, le bouton
   « Aperçu exact » montre l'image réelle, et la vidéo finale est créée normalement.
 
 ---
@@ -169,7 +184,8 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   (dossier `autotranscript/static/fonts`, licences incluses) : Montserrat, Poppins, Anton,
   Bangers, Luckiest Guy.
 - **Interface** : une page web servie uniquement sur votre ordinateur (`127.0.0.1`), elle n'est
-  pas accessible depuis le réseau.
+  pas accessible depuis le réseau. Elle s'affiche dans une fenêtre de l'ordinateur grâce à
+  [pywebview](https://pywebview.flowrl.com) (Edge WebView2 sous Windows, WebKit sur Mac).
 
 Organisation du code (dossier `autotranscript/`) :
 
@@ -186,12 +202,13 @@ Organisation du code (dossier `autotranscript/`) :
 | `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan |
 | `server.py`, `static/` | Serveur local et interface (`studio.js` : éditeur de sous-titres) |
+| `desktop.py` | Fenêtre de l'application, fenêtre « Enregistrer sous » |
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions
 (`.github/workflows/installateur-windows.yml`, dossier `installer/`) : il embarque une
 version privée de Python et toutes les bibliothèques. Pour publier une nouvelle version :
 onglet **Actions › Installateur Windows › Run workflow**, en indiquant le numéro de version
-(par exemple `2.0.0`). L'installateur est testé sur Windows avec de vrais modèles avant
+(par exemple `2.1.0`). L'installateur est testé sur Windows avec de vrais modèles avant
 d'être publié.
 
 Lancer les tests (après un premier démarrage) :

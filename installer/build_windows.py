@@ -71,7 +71,8 @@ def main() -> None:
     subprocess.check_call(
         [
             str(PYTHON_DIR / "python.exe"), "-c",
-            "import autotranscript.server, faster_whisper, sherpa_onnx, av, docx; print('Imports OK')",
+            "import autotranscript.server, autotranscript.desktop, faster_whisper, sherpa_onnx, av, docx, webview;"
+            " print('Imports OK')",
         ]
     )
     print(f"Application prête dans : {BUILD}")

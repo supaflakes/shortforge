@@ -4,7 +4,8 @@
 - transcrit un vrai fichier audio, avec séparation des voix ;
 - crée les quatre exports ;
 - transcrit une vidéo faite avec ce son et y incruste les sous-titres ;
-- démarre le serveur et interroge l'interface.
+- démarre le serveur et interroge l'interface ;
+- ouvre la fenêtre de l'application et vérifie que l'interface s'y affiche.
 
 Usage : python installer/smoke_test.py fichier_audio [modèle ...]
 Définir AUTOTRANSCRIPT_MODELS_DIR pour ne pas mélanger les modèles de test
@@ -111,6 +112,18 @@ def check_server() -> None:
         process.wait(timeout=10)
 
 
+def check_window() -> None:
+    """La fenêtre de l'application (Edge WebView2 sous Windows) s'ouvre et
+    affiche l'interface, puis se referme toute seule."""
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "autotranscript", "--test-window", "--port", "8766"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+    )
+    print(result.stdout.strip())
+    assert result.returncode == 0, f"la fenêtre ne s'est pas ouverte :\n{result.stdout}\n{result.stderr}"
+    print("[ok] fenêtre de l'application ouverte, interface affichée")
+
+
 def main() -> None:
     audio_path = sys.argv[1]
     model_ids = sys.argv[2:] or ["base"]
@@ -118,6 +131,7 @@ def main() -> None:
         check_transcription(audio_path, model_id)
     check_video(audio_path, model_ids[0])
     check_server()
+    check_window()
     print("Tous les tests sont passés.")
 
 

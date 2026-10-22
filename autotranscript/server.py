@@ -20,7 +20,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import __version__, models, subtitles, video
-from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export
+from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export, export_filename
 from .fonts import DEFAULT_WIDTH, all_fonts
 from .jobs import Job, JobManager, JobOptions
 from .languages import LANGUAGES, language_name
@@ -217,6 +217,7 @@ async def export_job(request: Request) -> Response:
         body = await request.json()
         options = _export_options(body)
         preview = bool(body.get("preview", False))
+        filename = export_filename(job.transcript, options.format)
         if preview and options.format == "word":
             options.format = "texte"  # aperçu en texte du document Word
         exported = export(job.transcript, options)
@@ -233,6 +234,7 @@ async def export_job(request: Request) -> Response:
                 "text": text[:PREVIEW_CHARS],
                 "truncated": len(text) > PREVIEW_CHARS,
                 "longest": longest,
+                "filename": filename,
             }
         )
     return _attachment(exported.content, exported.filename, exported.media_type)

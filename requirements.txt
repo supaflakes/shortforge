@@ -5,6 +5,7 @@ sherpa-onnx>=1.12.0,<2     # séparation des voix (qui parle ?)
 numpy>=1.24
 python-docx>=1.1           # export Word
 imageio-ffmpeg>=0.6        # FFmpeg complet : sous-titres incrustés dans la vidéo
+pywebview>=6.0             # fenêtre de l'application (Edge WebView2 sous Windows)
 starlette>=0.39            # petit serveur web local pour l'interface
 uvicorn>=0.29
 certifi                    # certificats pour télécharger les modèles en HTTPS

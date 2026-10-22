@@ -39,12 +39,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\build\Auto Transcript\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Auto Transcript"; Filename: "{app}\python\python.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Transcrire un fichier audio ou vidéo"
+; pythonw.exe : l'application s'ouvre dans sa fenêtre, sans fenêtre noire.
+Name: "{group}\Auto Transcript"; Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Transcrire et sous-titrer vos vidéos"; AppUserModelID: "AutoTranscript.Application"
 Name: "{group}\Désinstaller Auto Transcript"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Auto Transcript"; Filename: "{app}\python\python.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Transcrire un fichier audio ou vidéo"; Tasks: desktopicon
+Name: "{autodesktop}\Auto Transcript"; Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Transcrire et sous-titrer vos vidéos"; AppUserModelID: "AutoTranscript.Application"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\python\python.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; Description: "Lancer Auto Transcript"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; Description: "Lancer Auto Transcript"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 ; Les modèles téléchargés (plusieurs Go) sont supprimés avec l'application.

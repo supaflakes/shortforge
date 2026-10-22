@@ -602,7 +602,7 @@ function onCueListFocus(event) {
 }
 
 // Fichier .srt des sous-titres corrigés (fabriqué dans la page).
-function downloadSrt(event) {
+async function downloadSrt(event) {
   event.preventDefault();
   const stamp = (s) => {
     const ms = Math.round(s * 1000);
@@ -610,13 +610,12 @@ function downloadSrt(event) {
     return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
   };
   const text = studio.cues.map((c, i) => `${i + 1}\n${stamp(c.start)} --> ${stamp(c.end)}\n${shownText(c.text, studio.style)}\n`).join("\n");
-  const url = URL.createObjectURL(new Blob([text], { type: "application/x-subrip;charset=utf-8" }));
   const name = ($("result-file").textContent.replace(/\.[^.]+$/, "") || "sous-titres") + ".srt";
-  const link = el("a", { href: url, download: name });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  try {
+    await saveFile({ name, text });
+  } catch (error) {
+    alert(error.message);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -678,9 +677,18 @@ async function pollRender() {
   $("render-progress").hidden = true;
   $("render-btn").disabled = false;
   if (render.status === "termine") {
-    const link = el("a", { class: "btn primary", href: `/api/jobs/${jobId}/render/file`, download: render.filename },
-      `Télécharger la vidéo (${formatBytes(render.size)})`);
-    showRenderNotice([el("span", {}, `✓ Vidéo prête : « ${render.filename} ». `), link], "success");
+    const save = el("button", { class: "btn primary", type: "button" }, `Enregistrer la vidéo (${formatBytes(render.size)})`);
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      try {
+        await saveFile({ name: render.filename, url: `/api/jobs/${jobId}/render/file` });
+      } catch (error) {
+        alert(error.message);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    showRenderNotice([el("span", {}, `✓ Vidéo prête : « ${render.filename} ». `), save], "success");
   } else if (render.status === "erreur") {
     showRenderNotice(render.error || "La vidéo n'a pas pu être créée.", "error");
   }
@@ -821,7 +829,6 @@ async function initStudio() {
 function setupStudio(job) {
   resetStudio();
   const info = job.result.video;
-  $("export-title").textContent = info ? "Exporter le texte" : "Exporter";
   if (!info || !studio.constants) return;
   studio.video = info;
   $("studio").hidden = false;

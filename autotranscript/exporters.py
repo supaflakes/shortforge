@@ -98,8 +98,13 @@ def export(transcript: Transcript, options: ExportOptions) -> ExportedFile:
     content = builders[options.format](transcript, options)
     if isinstance(content, str):
         content = content.encode("utf-8")
+    return ExportedFile(content, export_filename(transcript, options.format), media_type)
+
+
+def export_filename(transcript: Transcript, format: str) -> str:
+    extension, suffix, _ = FORMATS[format]
     stem = Path(transcript.source_name).stem or "transcription"
-    return ExportedFile(content, f"{stem}{suffix}{extension}", media_type)
+    return f"{stem}{suffix}{extension}"
 
 
 # --------------------------------------------------------------------------

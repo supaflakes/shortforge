@@ -1,0 +1,103 @@
+"""Tests de l'application de bureau : enregistrement des fichiers et journal."""
+
+import http.server
+import json
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+from autotranscript import desktop
+
+
+class FakeWindow:
+    """Imitation de la fenêtre pywebview : la boîte « Enregistrer sous »
+    renvoie le chemin choisi d'avance."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.asked = []
+
+    def create_file_dialog(self, dialog_type, directory="", save_filename="", file_types=()):
+        self.asked.append((save_filename, file_types))
+        return self.answer
+
+
+@pytest.fixture
+def local_server():
+    received = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def _reply(self, body: bytes):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            received.append(("GET", self.path, self.headers.get("X-Auto-Transcript"), b""))
+            self._reply(b"video" * 1000)
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            received.append(("POST", self.path, self.headers.get("X-Auto-Transcript"), body))
+            self._reply("texte exporté".encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", received
+    server.shutdown()
+
+
+def test_save_url_writes_the_server_response(local_server, tmp_path):
+    url, received = local_server
+    api = desktop.Api(url)
+    api._window = FakeWindow(str(tmp_path / "Ma vidéo - sous-titres.mp4"))
+    saved = api.save_url("Ma vidéo - sous-titres.mp4", "/api/jobs/1/render/file")
+    assert saved == str(tmp_path / "Ma vidéo - sous-titres.mp4")
+    assert Path(saved).read_bytes() == b"video" * 1000
+    assert received[0][:3] == ("GET", "/api/jobs/1/render/file", "1")
+    assert api._window.asked[0] == ("Ma vidéo - sous-titres.mp4", ("Fichier .mp4 (*.mp4)",))
+
+    api._window = FakeWindow((str(tmp_path / "texte"),))  # sans extension : ajoutée
+    saved = api.save_url("Interview.txt", "/api/jobs/1/export", json.dumps({"format": "texte"}))
+    assert saved == str(tmp_path / "texte.txt")
+    assert Path(saved).read_text(encoding="utf-8") == "texte exporté"
+    assert received[1][0] == "POST" and json.loads(received[1][3]) == {"format": "texte"}
+
+
+def test_cancelled_dialog_saves_nothing(local_server, tmp_path):
+    url, received = local_server
+    api = desktop.Api(url)
+    api._window = FakeWindow(None)
+    assert api.save_url("a.txt", "/x") is None
+    assert api.save_text("a.srt", "1\n") is None
+    assert received == []
+
+
+def test_save_text(tmp_path):
+    api = desktop.Api("http://127.0.0.1:1")
+    api._window = FakeWindow(str(tmp_path / "sous-titres.srt"))
+    saved = api.save_text("sous-titres.srt", "1\n00:00:00,000 --> 00:00:01,000\nÉté\n")
+    assert Path(saved).read_text(encoding="utf-8").endswith("Été\n")
+
+
+def test_log_file_without_console(tmp_path, monkeypatch):
+    monkeypatch.setattr(desktop, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    path = desktop.log_to_file_if_no_console()
+    try:
+        print("bonjour")
+        assert path == tmp_path / "journal.txt"
+        assert "bonjour" in path.read_text(encoding="utf-8")
+    finally:
+        sys.stdout.close()
+
+
+def test_log_file_not_used_with_a_console():
+    assert desktop.log_to_file_if_no_console() is None
