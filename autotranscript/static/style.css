@@ -401,7 +401,18 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .section-head h2 { font-size: 15px; font-weight: 600; }
-.models .hint { margin-bottom: 6px; }
+
+/* Lien « Gérer les modèles… », sous le choix du modèle */
+.link-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; color: var(--accent-text); font-size: 13px; font-weight: 500; }
+.link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.link-btn svg.i { width: 14px; height: 14px; }
+/* Aucun modèle installé : le modèle recommandé, à télécharger depuis l'accueil */
+.model-list.first-model { padding: 2px 12px; border-radius: 10px; background: var(--well); }
+
+/* Fenêtre « Modèles et application » */
+.models-content { gap: 28px; }
+.models-content .section-label { margin-bottom: 4px; }
+.models-content .hint { margin-bottom: 6px; }
 
 .model-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .model { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 10px 0; }
@@ -414,7 +425,7 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .model-error { grid-column: 1 / -1; color: var(--danger); font-size: 12px; }
 .badge { padding: 1px 7px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-text); font-size: 11px; font-weight: 500; }
 
-.foot { margin-top: auto; color: var(--faint); font-size: 11px; overflow-wrap: anywhere; }
+.foot { color: var(--faint); font-size: 11px; overflow-wrap: anywhere; }
 
 /* Nouvelle version disponible, en haut de l'accueil */
 .update-banner {

@@ -4,7 +4,7 @@
   sait utiliser la carte, à condition de trouver les bibliothèques NVIDIA
   cuBLAS et cuDNN, qui ne sont pas fournies avec l'application (plus de 1 Go).
   Elles se téléchargent depuis l'application (« Accélération NVIDIA », dans la
-  liste des modèles, voir models.py) et sont rangées dans le dossier des
+  fenêtre « Gérer les modèles… », voir models.py) et sont rangées dans le dossier des
   modèles. Avant le premier chargement de CTranslate2, ce dossier est ajouté
   aux emplacements où Windows cherche les DLL (`prepare_nvidia_libraries`).
 - **Mac avec une puce Apple** : la transcription passe par MLX, la bibliothèque

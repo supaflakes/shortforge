@@ -101,10 +101,16 @@
       <header class="topbar drag edge-right"><h2 class="side-title">Réglages</h2></header>
       <div class="side-body">
         <div class="settings">
-          <label class="field">
-            <span class="field-label">Modèle</span>
-            <span class="select"><select id="model-select"></select></span>
-          </label>
+          <div class="field">
+            <label class="field-label" for="model-select">Modèle</label>
+            <span class="select" id="model-select-wrap"><select id="model-select"></select></span>
+            <!-- Aucun modèle installé : le modèle recommandé, à télécharger d'ici -->
+            <ul class="model-list first-model" id="first-model" hidden></ul>
+            <button type="button" class="link-btn" id="models-btn">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+              Gérer les modèles…
+            </button>
+          </div>
           <label class="field">
             <span class="field-label">Langue parlée</span>
             <span class="select"><select id="language-select"><option value="">Détection automatique</option></select></span>
@@ -159,27 +165,6 @@
             <small class="hint" id="start-hint">Choisissez d'abord un fichier.</small>
           </div>
         </div>
-
-        <section class="models" aria-labelledby="models-title">
-          <div class="section-head">
-            <h2 id="models-title">Modèles de transcription</h2>
-            <span class="mono faint" id="models-summary"></span>
-          </div>
-          <p class="hint">Un modèle se télécharge une seule fois. Ensuite, tout fonctionne sans Internet.</p>
-          <ul class="model-list" id="model-list"></ul>
-        </section>
-
-        <section class="app-settings" aria-label="Application">
-          <label class="switch-row">
-            <span>
-              Chercher les nouvelles versions
-              <small>Au démarrage, sur la page GitHub de l'application. Rien d'autre n'est envoyé.</small>
-            </span>
-            <input type="checkbox" class="switch" id="check-updates" checked>
-          </label>
-        </section>
-
-        <footer class="foot mono" id="foot"></footer>
       </div>
     </aside>
   </section>
@@ -672,6 +657,45 @@
         <button type="button" class="btn quiet" id="lexicon-cancel">Annuler</button>
         <button type="button" class="btn primary" id="lexicon-save">Enregistrer</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Modèles et réglages de l'application (lien « Gérer les modèles… » de l'accueil) :
+       ce qui ne se fait qu'une fois, rangé hors des réglages de chaque transcription. -->
+  <dialog class="dialog small" id="models-dialog" aria-labelledby="models-dialog-title">
+    <div class="dialog-head">
+      <h2 id="models-dialog-title">Modèles et application</h2>
+      <button type="button" class="icon-btn" id="models-close" aria-label="Fermer" title="Fermer">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="dialog-content models-content">
+      <section aria-labelledby="models-title">
+        <div class="section-head">
+          <h3 class="section-label" id="models-title">Modèles de transcription</h3>
+          <span class="mono faint" id="models-summary"></span>
+        </div>
+        <p class="hint">Un modèle se télécharge une seule fois. Ensuite, tout fonctionne sans Internet.</p>
+        <ul class="model-list" id="model-list"></ul>
+      </section>
+
+      <!-- Accélération NVIDIA : seulement sur un ordinateur qui a cette carte -->
+      <section id="speed-section" aria-labelledby="speed-title" hidden>
+        <h3 class="section-label" id="speed-title">Vitesse</h3>
+        <ul class="model-list" id="speed-list"></ul>
+      </section>
+
+      <section class="app-settings" aria-labelledby="app-title">
+        <h3 class="section-label" id="app-title">Application</h3>
+        <label class="switch-row">
+          <span>
+            Chercher les nouvelles versions
+            <small>Au démarrage, sur la page GitHub de l'application. Rien d'autre n'est envoyé.</small>
+          </span>
+          <input type="checkbox" class="switch" id="check-updates" checked>
+        </label>
+        <footer class="foot mono" id="foot"></footer>
+      </section>
     </div>
   </dialog>
 

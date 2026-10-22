@@ -126,11 +126,9 @@ CATALOG: tuple[CatalogModel, ...] = (
     CatalogModel(
         id=NVIDIA_ID,
         name="Accélération NVIDIA",
-        description=(
-            "Fait transcrire par votre carte graphique NVIDIA : plusieurs fois plus rapide. "
-            "Bibliothèques NVIDIA cuBLAS et cuDNN (environ 2 Go sur le disque, "
-            "téléchargées depuis PyPI)."
-        ),
+        # Bibliothèques NVIDIA cuBLAS et cuDNN, téléchargées depuis PyPI
+        # (environ 2 Go sur le disque une fois installées).
+        description="Plusieurs fois plus rapide avec votre carte graphique NVIDIA.",
         size_mb=1180,
         kind="cuda",
     ),

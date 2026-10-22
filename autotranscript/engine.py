@@ -77,7 +77,7 @@ class WhisperEngine:
         libraries = models.nvidia_libraries_dir()
         if acceleration.nvidia_supported() and not acceleration.nvidia_libraries_ready(libraries):
             self.device_note = ("Carte graphique NVIDIA détectée : installez « Accélération NVIDIA » "
-                                "(accueil, liste des modèles) pour qu'elle fasse la transcription.")
+                                "(accueil, « Gérer les modèles… ») pour qu'elle fasse la transcription.")
         else:
             self.device_note = ""
 

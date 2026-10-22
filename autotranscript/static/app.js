@@ -7,7 +7,7 @@ const SPEAKER_COLORS = ["#1F5FAD", "#B5470F", "#2E7D32", "#8E24AA", "#C62828", "
 
 const state = {
   models: [],
-  modelSelectKey: "", // modèles proposés dans la liste déroulante (pour ne pas la reconstruire pour rien)
+  modelSelectKey: null, // modèles proposés dans la liste déroulante (pour ne pas la reconstruire pour rien)
   // Fichiers choisis : des File (envoyés à l'application) ou des { path, name, size } (lus là où ils sont).
   files: [],
   pendingDrop: null, // fichiers déposés dans la fenêtre de bureau : on attend leurs chemins (voir desktopFileDropped)
@@ -481,7 +481,6 @@ async function refreshModels() {
 function modelItem(model) {
   const name = el("div", { class: "model-name" }, tr(model.name));
   if (model.recommended) name.append(el("span", { class: "badge" }, tr("Recommandé")));
-  if (model.kind === "cuda") name.append(el("span", { class: "badge" }, tr("Carte graphique")));
 
   const actions = el("div", { class: "model-actions" });
   const item = el("li", { class: "model", "data-model": model.id, "data-state": model.status }, name);
@@ -518,11 +517,9 @@ function modelItem(model) {
 
 // La liste est mise à jour sur place pendant un téléchargement (seule la
 // progression change), sans être reconstruite à chaque fois.
-function renderModels() {
-  const list = $("model-list");
+function fillModelList(list, models) {
   const existing = new Map([...list.children].map((item) => [item.dataset.model, item]));
-  // Un élément sans intérêt sur cet ordinateur (accélération NVIDIA sans carte NVIDIA) n'est pas montré.
-  const items = state.models.filter((model) => model.available !== false).map((model) => {
+  const items = models.map((model) => {
     const item = existing.get(model.id);
     if (item && item.dataset.state === model.status && model.status === "en_cours") {
       item.querySelector(".model-percent").textContent = `${Math.floor(model.progress * 100)} %`;
@@ -532,11 +529,29 @@ function renderModels() {
     return modelItem(model);
   });
   list.replaceChildren(...items);
+}
 
-  const installed = state.models.filter((m) => m.installed && m.kind === "whisper").length;
+// Fenêtre « Modèles et application » : les modèles Whisper, et l'accélération
+// NVIDIA si elle sert sur cet ordinateur. La séparation des voix n'y est pas :
+// elle se télécharge d'elle-même quand on veut distinguer les personnes.
+function renderModels() {
+  const whisper = state.models.filter((m) => m.kind === "whisper");
+  const speed = state.models.filter((m) => m.kind === "cuda" && m.available !== false);
+  fillModelList($("model-list"), whisper);
+  fillModelList($("speed-list"), speed);
+  $("speed-section").hidden = !speed.length;
+
+  const installed = whisper.filter((m) => m.installed).length;
   $("models-summary").textContent = installed
     ? trn(installed, "{n} modèle installé", "{n} modèles installés")
     : tr("Aucun modèle installé");
+
+  // Aucun modèle installé (premier lancement) : l'accueil propose le modèle
+  // recommandé, ou montre celui qui est en cours de téléchargement.
+  const pending = whisper.filter((m) => m.status === "en_cours" || m.status === "erreur");
+  const first = installed ? [] : pending.length ? pending : whisper.filter((m) => m.recommended);
+  fillModelList($("first-model"), first);
+  $("first-model").hidden = !first.length;
 }
 
 function renderModelSelect() {
@@ -547,14 +562,15 @@ function renderModelSelect() {
     state.modelSelectKey = key;
     const previous = select.value || loadPrefs().model;
     select.replaceChildren();
-    if (!installed.length) {
-      select.append(el("option", { value: "" }, tr("Aucun modèle : téléchargez-en un ci-dessous")));
+    if (!installed.length) { // à la place : le modèle recommandé, à télécharger (renderModels)
+      select.append(el("option", { value: "" }, tr("Aucun modèle installé")));
       select.disabled = true;
     } else {
       select.disabled = false;
       for (const model of installed) select.append(el("option", { value: model.id }, tr(model.name)));
       if (installed.some((m) => m.id === previous)) select.value = previous;
     }
+    $("model-select-wrap").hidden = !installed.length;
   }
   updateStartButton();
 }
@@ -818,7 +834,7 @@ function updateStartButton() {
     ? tr("Lancer les {n} transcriptions", { n: count })
     : toQueue ? tr("Ajouter à la file d'attente") : tr("Lancer la transcription");
   let hint = "";
-  if (!model) hint = tr("Téléchargez d'abord un modèle (ci-dessous).");
+  if (!model) hint = tr("Téléchargez d'abord un modèle (ci-dessus).");
   else if (cannotTranslate) {
     hint = tr("Le modèle {name} ne sait pas traduire : choisissez un autre modèle (Whisper Large V3 ou Medium de préférence).",
       { name: tr(info.name) });
@@ -1612,6 +1628,11 @@ async function init() {
   $("check-updates").addEventListener("change", () => {
     savePrefs();
     checkForUpdate();
+  });
+  $("models-btn").addEventListener("click", () => $("models-dialog").showModal());
+  $("models-close").addEventListener("click", () => $("models-dialog").close());
+  $("models-dialog").addEventListener("click", (event) => {
+    if (event.target === $("models-dialog")) $("models-dialog").close(); // clic à côté de la fenêtre
   });
   $("lang-btn").addEventListener("click", switchLanguage);
   $("queue-clear").addEventListener("click", clearQueue);

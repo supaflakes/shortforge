@@ -88,8 +88,10 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 
 ## 3. Utilisation
 
-1. **Téléchargez un modèle** dans la partie « Modèles de transcription ».
-   *Whisper Large V3 Turbo* (1,6 Go) est recommandé. Le téléchargement ne se fait qu'une fois.
+1. **Téléchargez un modèle** : au premier lancement, les réglages proposent directement
+   *Whisper Large V3 Turbo* (1,6 Go), le modèle recommandé. Les autres modèles se téléchargent
+   (ou se suppriment) dans **« Gérer les modèles… »**, sous le choix du modèle. Le
+   téléchargement ne se fait qu'une fois.
 2. **Glissez votre fichier** audio ou vidéo dans la zone prévue (ou cliquez dessus pour le
    choisir). Vous pouvez en glisser **plusieurs d'un coup** : voir « Plusieurs fichiers à la
    suite », plus bas. Dans la fenêtre de l'application (Windows, Mac), le fichier est lu directement
@@ -156,8 +158,8 @@ ou « Speaker 1 »).
 **Nouvelles versions.** Quand une nouvelle version d'Auto Transcript est publiée, un bandeau
 le signale en haut de l'accueil, avec un lien vers la page de téléchargement. Pour cela,
 l'application consulte au démarrage la page publique des versions sur GitHub (rien d'autre
-n'est envoyé). Décochez **« Chercher les nouvelles versions »** (en bas des réglages) pour
-ne plus le faire.
+n'est envoyé). Décochez **« Chercher les nouvelles versions »** (dans « Gérer les modèles… »,
+partie « Application ») pour ne plus le faire.
 
 **Transcriptions récentes.** Le texte de chaque transcription est gardé sur votre ordinateur
 (les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Ouvrir une
@@ -332,7 +334,7 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
 - **Carte graphique NVIDIA** (Windows) : la transcription peut être faite par la carte,
   plusieurs fois plus vite. Il lui faut les bibliothèques NVIDIA cuBLAS et cuDNN, trop
   volumineuses pour être fournies avec l'application : si une carte NVIDIA est détectée,
-  l'accueil propose **« Accélération NVIDIA »** dans la liste des modèles (environ 1,2 Go à
+  l'accueil propose **« Accélération NVIDIA »** dans « Gérer les modèles… » (environ 1,2 Go à
   télécharger, 2 Go sur le disque, une seule fois ; paquets officiels de NVIDIA sur PyPI).
   Dès le calcul suivant, la carte est utilisée, et l'écran de progression le confirme
   (« Calcul par la carte graphique NVIDIA »). Si la carte ne répond pas, le processeur
@@ -343,8 +345,8 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   installe ce qu'il faut (mlx-whisper) ; les modèles sont alors téléchargés au format MLX
   (dossiers `modeles/<modèle>-mlx`). Les Mac Intel utilisent le processeur.
 - **Où sont les modèles ?** Dans le dossier `modeles` de l'application. Vous pouvez les
-  supprimer depuis l'application pour libérer de la place (sauf pendant une transcription
-  qui l'utilise).
+  supprimer depuis l'application (« Gérer les modèles… ») pour libérer de la place (sauf
+  pendant une transcription qui l'utilise).
 - **Où est l'historique ?** Dans le dossier `historique` des données de l'application
   (`%LOCALAPPDATA%\Auto Transcript` sous Windows), un fichier par transcription. Il contient
   le texte, les sous-titres corrigés, le style et l'emplacement du fichier d'origine, mais
@@ -377,9 +379,9 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   copiez dans votre navigateur l'adresse affichée dans la fenêtre noire (par exemple
   `http://127.0.0.1:8765`).
 - **Le modèle n'a pas pu être chargé** : il est peut-être incomplet. Supprimez-le dans
-  l'application puis téléchargez-le de nouveau.
+  l'application (« Gérer les modèles… ») puis téléchargez-le de nouveau.
 - **La carte graphique NVIDIA n'est pas utilisée** : vérifiez que « Accélération NVIDIA »
-  est installée (accueil, liste des modèles ; elle n'est proposée que si une carte NVIDIA
+  est installée (accueil, « Gérer les modèles… » ; elle n'est proposée que si une carte NVIDIA
   et son pilote sont détectés) et que le pilote NVIDIA est à jour (CUDA 12 demande un
   pilote récent). L'écran de progression indique la raison quand la carte ne peut pas
   servir ; le détail est dans le journal (`%LOCALAPPDATA%\Auto Transcript\journal.txt`).

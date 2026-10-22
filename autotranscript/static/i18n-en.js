@@ -21,6 +21,7 @@ Object.assign(I18N.en, {
   "Transcriptions récentes": "Recent transcriptions",
   "Réglages": "Settings",
   "Modèle": "Model",
+  "Gérer les modèles…": "Manage models…",
   "Langue parlée": "Spoken language",
   "Détection automatique": "Automatic detection",
   "Traduire en anglais": "Translate into English",
@@ -40,9 +41,11 @@ Object.assign(I18N.en, {
     "A sound, and a notification if the window isn't in front.",
   "Lancer la transcription": "Start transcription",
   "Choisissez d'abord un fichier.": "Choose a file first.",
+  "Modèles et application": "Models and application",
   "Modèles de transcription": "Transcription models",
   "Un modèle se télécharge une seule fois. Ensuite, tout fonctionne sans Internet.":
     "A model is downloaded only once. After that, everything works without the Internet.",
+  "Vitesse": "Speed",
   "Application": "Application",
   "Chercher les nouvelles versions": "Check for new versions",
   "Au démarrage, sur la page GitHub de l'application. Rien d'autre n'est envoyé.":
@@ -256,7 +259,6 @@ Object.assign(I18N.en, {
 
   // app.js : modèles
   "Recommandé": "Recommended",
-  "Carte graphique": "Graphics card",
   "Supprimée au prochain démarrage": "Deleted at next startup",
   "Installé": "Installed",
   "Supprimer ce modèle": "Delete this model",
@@ -267,7 +269,6 @@ Object.assign(I18N.en, {
   "{n} modèle installé": "{n} model installed",
   "{n} modèles installés": "{n} models installed",
   "Aucun modèle installé": "No model installed",
-  "Aucun modèle : téléchargez-en un ci-dessous": "No model: download one below",
   "Supprimer le modèle « {name} » ?": "Delete the “{name}” model?",
   "Il faudra le télécharger à nouveau pour l'utiliser.": "You'll have to download it again to use it.",
 
@@ -306,7 +307,7 @@ Object.assign(I18N.en, {
   "et {n} autres": "and {n} more",
   "Lancer les {n} transcriptions": "Start the {n} transcriptions",
   "Ajouter à la file d'attente": "Add to queue",
-  "Téléchargez d'abord un modèle (ci-dessous).": "Download a model first (below).",
+  "Téléchargez d'abord un modèle (ci-dessus).": "Download a model first (above).",
   "Le modèle {name} ne sait pas traduire : choisissez un autre modèle (Whisper Large V3 ou Medium de préférence).":
     "The {name} model can't translate: choose another model (preferably Whisper Large V3 or Medium).",
   "Les fichiers sont transcrits l'un après l'autre, avec ces réglages. Suivez-les dans la file d'attente.":

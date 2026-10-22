@@ -11,10 +11,9 @@ Object.assign(I18N.en, {
   "Très rapide et léger, pour faire des essais.": "Very fast and light, good for trying things out.",
   "Permet de distinguer les personnes qui parlent (Personne 1, Personne 2…). Téléchargé automatiquement si besoin.":
     "Tells apart the people speaking (Speaker 1, Speaker 2…). Downloaded automatically when needed.",
-  "Fait transcrire par votre carte graphique NVIDIA : plusieurs fois plus rapide. Bibliothèques NVIDIA cuBLAS et cuDNN (environ 2 Go sur le disque, téléchargées depuis PyPI).":
-    "Lets your NVIDIA graphics card do the transcription: several times faster. NVIDIA cuBLAS and cuDNN libraries (about 2 GB on disk, downloaded from PyPI).",
+  "Plusieurs fois plus rapide avec votre carte graphique NVIDIA.": "Several times faster with your NVIDIA graphics card.",
 
-  // models.py : erreurs de téléchargement (liste des modèles) et suppression
+  // models.py : erreurs de téléchargement (fenêtre « Gérer les modèles… ») et suppression
   "Le dépôt {repo} ne contient pas de modèle utilisable.": "The {repo} repository doesn't contain a usable model.",
   "Le téléchargement a été interrompu (connexion coupée) : réessayez, il reprendra là où il s'est arrêté.":
     "The download was interrupted (connection lost): try again, it will pick up where it left off.",
@@ -112,8 +111,8 @@ Object.assign(I18N.en, {
   "processeur": "processor",
   "carte graphique NVIDIA": "NVIDIA graphics card",
   "puce Apple (MLX)": "Apple chip (MLX)",
-  "Carte graphique NVIDIA détectée : installez « Accélération NVIDIA » (accueil, liste des modèles) pour qu'elle fasse la transcription.":
-    "NVIDIA graphics card detected: install “NVIDIA acceleration” (home screen, model list) so it can do the transcription.",
+  "Carte graphique NVIDIA détectée : installez « Accélération NVIDIA » (accueil, « Gérer les modèles… ») pour qu'elle fasse la transcription.":
+    "NVIDIA graphics card detected: install “NVIDIA acceleration” (home screen, “Manage models…”) so it can do the transcription.",
   "La carte graphique NVIDIA n'a pas pu être utilisée ({detail}) : transcription par le processeur.":
     "The NVIDIA graphics card couldn't be used ({detail}): transcribing with the processor instead.",
 
