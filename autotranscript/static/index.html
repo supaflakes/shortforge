@@ -159,6 +159,7 @@
       <ol class="steps" id="progress-steps" aria-label="Étapes"></ol>
       <div class="progress-stage" id="progress-stage">Préparation…</div>
       <p class="hint progress-details"><span id="progress-elapsed"></span><span id="progress-eta"></span></p>
+      <p class="hint progress-device" id="progress-device" hidden></p>
       <button class="btn raised" id="cancel-btn">Annuler</button>
     </div>
   </section>
@@ -214,10 +215,31 @@
           </div>
           <input type="text" class="sub-editor" id="sub-editor" aria-label="Texte du sous-titre" spellcheck="false" autocomplete="off" hidden>
           <img class="exact-img" id="exact-img" alt="Aperçu exact de l'image" hidden>
+          <!-- Repères : zones souvent cachées par l'application (TikTok, Reels, Shorts), jamais dans la vidéo -->
+          <svg class="safe-svg" id="safe-svg" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
           <span class="exact-label" id="exact-label" hidden>Aperçu exact (image de la vidéo finale)</span>
           <p class="player-note" id="player-note" hidden>Ce format de vidéo ne peut pas être lu dans l'aperçu. Les sous-titres s'affichent quand même, et le bouton « Aperçu exact » montre l'image réelle.</p>
         </div>
-        <div class="audio-only slot" id="audio-preview-slot"></div>
+        <!-- Fichier audio : le texte complet, cliquable et corrigeable (transcript.js) -->
+        <div class="transcript-view audio-only slot" id="transcript-view">
+          <div class="tr-head">
+            <h2 class="tr-title">Texte</h2>
+            <span class="mono faint" id="tr-count"></span>
+            <span class="hint tr-hint" title="Cliquez sur un mot pour aller à ce moment. Double-cliquez sur un mot pour le corriger ; sélectionnez plusieurs mots à la souris pour corriger tout le passage (Entrée ou le bouton « Corriger la sélection »). Les corrections sont reportées dans le texte exporté.">Cliquez sur un mot pour y aller, double-cliquez pour le corriger ; sélectionnez plusieurs mots pour corriger un passage.</span>
+            <span class="spacer"></span>
+            <span class="undo-group">
+              <button type="button" class="icon-btn" id="tr-undo" aria-label="Annuler la dernière correction" title="Annuler (Ctrl+Z)" disabled>
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="tr-redo" aria-label="Rétablir la correction annulée" title="Rétablir (Ctrl+Maj+Z)" disabled>
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+              </button>
+            </span>
+          </div>
+          <div class="transcript" id="transcript" aria-label="Texte de la transcription"></div>
+          <p class="hint" id="tr-empty" hidden>Aucune parole n'a été détectée dans ce fichier.</p>
+          <button type="button" class="btn primary small tr-fix" id="tr-fix" hidden>Corriger la sélection</button>
+        </div>
       </div>
 
       <div class="transport">
@@ -238,6 +260,15 @@
           <span class="time" id="time">0:00 / 0:00</span>
           <span class="keys" aria-hidden="true" title="Raccourcis clavier : Espace pour lire ou mettre en pause, flèches pour avancer ou reculer d'une seconde (5 secondes avec Maj)"><kbd>Espace</kbd> lecture <kbd>←</kbd><kbd>→</kbd> 1 s</span>
           <span class="spacer"></span>
+          <span class="select small video-only" id="safe-zone-wrap" title="Affiche sur l'aperçu les zones de l'image souvent cachées par l'application (boutons, nom, légende, barres) : placez le sous-titre en dehors. Repères approximatifs, prévus pour les vidéos verticales ; ils n'apparaissent jamais dans la vidéo.">
+            <select id="safe-zone" aria-label="Repères des zones cachées par les applications">
+              <option value="">Repères : aucun</option>
+              <option value="tiktok">TikTok</option>
+              <option value="instagram">Instagram Reels</option>
+              <option value="facebook">Facebook Reels</option>
+              <option value="youtube">YouTube Shorts</option>
+            </select>
+          </span>
           <button type="button" class="btn raised small video-only" id="exact-btn" title="Montre l'image exacte de la vidéo finale à cet instant">
 
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg>
@@ -399,6 +430,15 @@
               <input type="range" class="rng" id="vs-pos" min="5" max="95" value="30">
             </label>
             <div class="field">
+              <span class="field-label" id="vs-lines-label">Lignes par sous-titre, au plus</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="vs-lines-label">
+                <label><input type="radio" name="vs-lines" value="1"><span>1</span></label>
+                <label><input type="radio" name="vs-lines" value="2" checked><span>2</span></label>
+                <label><input type="radio" name="vs-lines" value="3"><span>3</span></label>
+              </div>
+              <small class="hint">Un sous-titre trop large pour l'image passe à la ligne ; au-delà, il est réduit pour tenir.</small>
+            </div>
+            <div class="field">
               <span class="field-label" id="vs-animation-label">Apparition de chaque sous-titre</span>
               <div class="segmented" role="radiogroup" aria-labelledby="vs-animation-label">
                 <label><input type="radio" name="vs-animation" value="pop" checked><span>« Pop »</span></label>
@@ -462,7 +502,12 @@
         </div>
       </div>
 
-      <div class="audio-only slot scroll" id="audio-options-slot"></div>
+      <div class="audio-only slot scroll" id="audio-options-slot">
+        <!-- Fichier audio : l'aperçu du fichier exporté, replié sous les réglages -->
+        <details class="tip preview-fold" id="preview-fold">
+          <summary>Aperçu du fichier exporté</summary>
+        </details>
+      </div>
     </main>
   </section>
 
@@ -606,6 +651,7 @@
   <script src="/static/app.js"></script>
   <script src="/static/studio.js"></script>
   <script src="/static/review.js"></script>
+  <script src="/static/transcript.js"></script>
   <script src="/static/frame.js"></script>
 </body>
 </html>

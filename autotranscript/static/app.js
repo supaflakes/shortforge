@@ -430,11 +430,14 @@ async function refreshModels() {
 function modelItem(model) {
   const name = el("div", { class: "model-name" }, model.name);
   if (model.recommended) name.append(el("span", { class: "badge" }, "Recommandé"));
+  if (model.kind === "cuda") name.append(el("span", { class: "badge" }, "Carte graphique"));
 
   const actions = el("div", { class: "model-actions" });
   const item = el("li", { class: "model", "data-model": model.id, "data-state": model.status }, name);
 
-  if (model.installed) {
+  if (model.status === "a_supprimer") { // fichiers en cours d'utilisation : supprimés au prochain démarrage
+    actions.append(el("span", { class: "model-state" }, "Supprimée au prochain démarrage"));
+  } else if (model.installed) {
     actions.append(
       el("span", { class: "model-state" }, icon("check"), "Installé"),
       el("button", { class: "icon-btn danger", type: "button", title: "Supprimer ce modèle",
@@ -467,7 +470,8 @@ function modelItem(model) {
 function renderModels() {
   const list = $("model-list");
   const existing = new Map([...list.children].map((item) => [item.dataset.model, item]));
-  const items = state.models.map((model) => {
+  // Un élément sans intérêt sur cet ordinateur (accélération NVIDIA sans carte NVIDIA) n'est pas montré.
+  const items = state.models.filter((model) => model.available !== false).map((model) => {
     const item = existing.get(model.id);
     if (item && item.dataset.state === model.status && model.status === "en_cours") {
       item.querySelector(".model-percent").textContent = `${Math.floor(model.progress * 100)} %`;
@@ -523,7 +527,8 @@ async function deleteModel(model) {
     "Il faudra le télécharger à nouveau pour l'utiliser.", "Supprimer");
   if (!ok) return;
   try {
-    await api(`/api/models/${model.id}`, { method: "DELETE" });
+    const data = await (await api(`/api/models/${model.id}`, { method: "DELETE" })).json();
+    if (data.note) showToast(data.note);
   } catch (error) {
     showError(error.message);
   }
@@ -650,6 +655,7 @@ async function saveNames() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ names }),
     });
+    loadTranscript(); // deux personnes du même nom : leurs répliques sont fusionnées (transcript.js)
   } catch (error) {
     console.error(error);
   }
@@ -820,6 +826,20 @@ function setProgress(fraction, stage, eta = "") {
   $("progress-elapsed").textContent = elapsed >= 5 ? `Écoulé : ${formatDuration(elapsed)}` : "";
 }
 
+// Ce qui fait le calcul (processeur, carte graphique NVIDIA, puce Apple), et
+// pourquoi la carte graphique n'est pas utilisée, le cas échéant.
+const DEVICE_LABELS = { cpu: "le processeur", cuda: "la carte graphique NVIDIA", mlx: "la puce Apple (MLX)" };
+
+function deviceLabel(device) {
+  return DEVICE_LABELS[device] || DEVICE_LABELS.cpu;
+}
+
+function renderDevice(device, note) {
+  const line = $("progress-device");
+  line.textContent = `Calcul par ${deviceLabel(device)}.${note ? ` ${note}` : ""}`;
+  line.hidden = false;
+}
+
 // Grandes étapes de la transcription : faites, en cours, à venir.
 function renderSteps(steps, current) {
   $("progress-steps").replaceChildren(...steps.map((label, i) => {
@@ -863,6 +883,7 @@ function startTranscription() {
   renderSteps(expectedSteps(), 0);
   setProgress(0, path ? "Préparation…" : "Envoi du fichier à l'application…");
   $("cancel-btn").disabled = false;
+  $("progress-device").hidden = true;
   showOnly("progress-card");
 
   const xhr = new XMLHttpRequest();
@@ -941,6 +962,7 @@ async function pollJob() {
 
   const eta = job.eta_seconds ? `Temps restant estimé pour cette étape : ${formatEta(job.eta_seconds)}` : "";
   setProgress(job.progress, job.stage, eta);
+  if (job.device) renderDevice(job.device, job.device_note);
   if (job.steps && job.steps.length) {
     const sent = state.fileSent ? ["Envoi"] : [];
     renderSteps([...sent, ...job.steps], sent.length + Math.max(job.step_index, 0));
@@ -995,7 +1017,7 @@ function showResult(job) {
   }
   $("result-meta").textContent = facts.join(" · ");
   const details = [`Modèle : ${result.model_name}`];
-  if (job.elapsed) details.push(`Calculé en ${formatDuration(job.elapsed)}${job.device === "cuda" ? " (carte graphique)" : ""}`);
+  if (job.elapsed) details.push(`Calculé en ${formatDuration(job.elapsed)} par ${deviceLabel(job.device)}`);
   $("result-meta").title = details.join("\n");
   const warnings = result.warnings.map((w) => el("p", { class: "notice" }, w));
   if (!result.has_file) {
@@ -1028,13 +1050,14 @@ function showResult(job) {
     $("export-dialog-body").append($("export-options"), $("export-preview"));
     $("tab-texts").insertBefore($("review-card"), $("cue-list"));
   } else {
-    $("audio-options-slot").append($("review-card"), $("export-options"));
-    $("audio-preview-slot").append($("export-preview"));
+    $("audio-options-slot").append($("review-card"), $("export-options"), $("preview-fold"));
+    $("preview-fold").append($("export-preview"));
   }
 
   showOnly("result-card");
   updateExportOptions();
   setupStudio(job); // lecteur, sous-titres incrustés (fichiers vidéo) : studio.js
+  setupTranscript(); // texte cliquable (fichiers audio) : transcript.js
   setupReview(); // mots à vérifier : review.js
   refreshModels(); // le modèle de séparation des voix a pu être téléchargé entre-temps
   refreshHistory(); // la transcription vient d'y être ajoutée
@@ -1162,6 +1185,7 @@ async function copyPreview() {
 function newTranscription() {
   if ($("export-dialog").open) $("export-dialog").close();
   resetStudio();
+  resetTranscript();
   resetReview();
   state.jobId = null;
   state.result = null;

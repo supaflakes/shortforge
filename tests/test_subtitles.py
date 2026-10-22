@@ -415,3 +415,128 @@ def test_render_falls_back_to_the_processor_when_the_graphics_card_fails(clip, t
     assert render.hardware_used is False and "processeur" in render.note
     assert render.to_dict()["note"] == render.note and render.to_dict()["hardware_used"] is False
     assert video.probe(render.output_path).codec == "h264"
+
+
+# --------------------------------------------------------------------------
+# Sous-titres sur plusieurs lignes
+# --------------------------------------------------------------------------
+
+from autotranscript.subtitles import cue_lines, line_width, wrap_words  # noqa: E402
+
+
+def wide_cue(text="bonjour tout le monde comment allez vous"):
+    words = text.split()
+    return Cue(0.0, 3.0, text, [CueWord(i * 0.4, i * 0.4 + 0.3, w) for i, w in enumerate(words)])
+
+
+def test_max_lines_is_kept_in_bounds():
+    assert SubtitleStyle().max_lines == 2
+    assert SubtitleStyle.from_dict({"max_lines": 9}).max_lines == 3
+    assert SubtitleStyle.from_dict({"max_lines": 0}).max_lines == 1
+    assert SubtitleStyle.from_dict({"max_lines": "2"}).max_lines == 2
+    assert SubtitleStyle.from_dict({}).max_lines == 2  # réglage absent (ancien historique)
+
+
+def test_long_text_goes_on_two_lines_before_being_made_smaller():
+    cue = wide_cue()
+    one = SubtitleStyle(size=0.05, max_lines=1, highlight="none")
+    two = SubtitleStyle(size=0.05, max_lines=2, highlight="none")
+    assert len(cue_lines(cue, one)) == 1 and cue_size(cue, one) < 0.05  # une ligne, réduite
+    lines = cue_lines(cue, two)
+    assert len(lines) == 2 and cue_size(cue, two) == 0.05  # deux lignes, taille normale
+    assert [w for line in lines for w in line] == [w.upper() for w in cue.text.split()]
+    assert all(line_width(line, two) <= two.usable_width / two.size for line in lines)
+    short = Cue(0, 1, "oui", [CueWord(0, 1, "oui")])
+    assert cue_lines(short, two) == [["OUI"]]  # un texte court reste sur une ligne
+
+
+def test_lines_are_the_most_balanced_possible():
+    style = SubtitleStyle(size=0.1, max_lines=2, highlight="scale")
+    words = "UN DEUX TROIS QUATRE CINQ SIX SEPT".split()
+    lines = wrap_words(words, style)
+    assert len(lines) == 2
+    widest = max(line_width(line, style) for line in lines)
+    for k in range(1, len(words)):  # aucune autre coupure ne donne une ligne la plus large plus étroite
+        assert max(line_width(words[:k], style), line_width(words[k:], style)) >= widest - 1e-9
+
+
+def test_three_lines_then_smaller():
+    three = SubtitleStyle(size=0.045, max_lines=3, highlight="none")
+    two = SubtitleStyle(size=0.045, max_lines=2, highlight="none")
+    cue = wide_cue("il était une fois dans un pays très lointain une petite maison")
+    assert len(cue_lines(cue, three)) == 3 and cue_size(cue, three) == 0.045  # trois lignes suffisent
+    assert len(cue_lines(cue, two)) == 2 and cue_size(cue, two) < 0.045  # deux lignes : texte réduit
+
+
+def test_ass_file_breaks_the_lines():
+    style = SubtitleStyle(size=0.1, max_lines=2, highlight="color", animation="none")
+    cue = wide_cue()
+    first, second = cue_lines(cue, style)
+    line = dialogues(build_ass([cue], style, 1080, 1920))[0]
+    text = line.split(",,", 1)[1]
+    assert text.count("\\N") == 1
+    before, after = text.split("\\N")
+    assert before.endswith(first[-1]) and after.split("{")[1].split("}")[1].startswith(second[0])
+    assert not before.endswith(" ")  # pas d'espace avant le retour à la ligne : la ligne reste centrée
+    # Le surligneur suit la ligne du mot : plus bas pour un mot de la deuxième ligne.
+    em = cue_size(cue, style) * 1080
+    top_first = word_box([first, second], 0, style, em, 540, 960)[1]
+    top_second = word_box([first, second], len(first), style, em, 540, 960)[1]
+    assert top_second - top_first == pytest.approx(em * all_fonts()[style.font].line_height, abs=0.01)
+    # Sur une seule ligne, le surligneur est au même endroit qu'avant.
+    one = SubtitleStyle(size=0.1, max_lines=1, highlight="box")
+    assert word_box(["AH", "OH"], 1, one, 100, 500, 500) == word_box([["AH", "OH"]], 1, one, 100, 500, 500)
+
+
+def test_cutting_keeps_more_words_together_when_two_lines_are_allowed():
+    words = [Word(i * 0.3, i * 0.3 + 0.25, w) for i in range(12) for w in ["magnifique"]][:12]
+    for i, word in enumerate(words):
+        word.start, word.end = i * 0.3, i * 0.3 + 0.25
+    transcript = Transcript("v.mp4", "fr", 4, "Test", words)
+    style = SubtitleStyle(size=0.1, max_lines=2)
+    options = ExportOptions(words_per_subtitle=6)
+    one_line = build_cues(transcript, options, measure_for(style), max_text_width(style), 1)
+    two_lines = build_cues(transcript, options, measure_for(style), max_text_width(style), 2)
+    assert max(len(c.words) for c in two_lines) > max(len(c.words) for c in one_line)
+    for cue in two_lines:  # chaque sous-titre tient sur deux lignes sans être réduit
+        assert len(cue_lines(cue, style)) <= 2 and cue_size(cue, style) == style.size
+
+
+def test_two_lines_are_drawn_one_under_the_other(clip, tmp_path):
+    info = video.probe(clip)
+    style = SubtitleStyle(highlight="none", color="#FFFFFF", outline=0.0, animation="none",
+                          position=0.5, size=0.11, max_lines=2)
+    cue = wide_cue("ah oh ah oh ah oh ah oh")
+    assert len(cue_lines(cue, style)) == 2
+    work = tmp_path / "travail"
+    work.mkdir()
+    image = decode_jpeg(video.render_frame(clip, work, [cue], style, info, 1.0))
+    white_rows = np.where((image > 200).all(axis=-1).any(axis=1))[0]
+    gaps = np.where(np.diff(white_rows) > 3)[0]
+    assert len(gaps) == 1, "deux bandes de texte attendues"
+    first, second = white_rows[:gaps[0] + 1], white_rows[gaps[0] + 1:]
+    centre = image.shape[0] / 2
+    assert first.mean() < centre < second.mean()  # une ligne au-dessus du centre, une en dessous
+    assert abs((centre - first.mean()) - (second.mean() - centre)) < 6  # à la même distance
+    em = cue_size(cue, style) * 360
+    assert second.mean() - first.mean() == pytest.approx(em * all_fonts()[style.font].line_height, abs=4)
+
+
+def test_cutting_accounts_for_the_enlarged_spoken_word():
+    from autotranscript.subtitles import highlight_extra
+
+    words = [Word(i * 0.3, i * 0.3 + 0.25, w) for i, w in enumerate("la transcription automatique des vidéos".split())]
+    transcript = Transcript("v.mp4", "fr", 2, "Test", words)
+    style = SubtitleStyle(size=0.07, max_lines=2, highlight="scale")
+    assert highlight_extra(style) == pytest.approx(0.15) and highlight_extra(SubtitleStyle(highlight="color")) == 0
+    limit = style.usable_width / style.size
+    assert all(line_width([w.text.upper()], style) <= limit for w in words)  # chaque mot tient seul sur une ligne
+    cues = build_cues(transcript, ExportOptions(words_per_subtitle=5), measure_for(style), max_text_width(style),
+                      style.max_lines, highlight_extra(style))
+    assert len(cues) == 2 and all(len(c.words) > 1 for c in cues)
+    for cue in cues:  # un sous-titre découpé par l'application n'a jamais besoin d'être réduit
+        assert cue_size(cue, style) == pytest.approx(style.size)
+    # Sans tenir compte du mot agrandi, le découpage serait plus gourmand, et le texte réduit.
+    greedy = build_cues(transcript, ExportOptions(words_per_subtitle=5), measure_for(style), max_text_width(style),
+                        style.max_lines, 0.0)
+    assert any(cue_size(c, style) < style.size for c in greedy) or len(greedy) == len(cues)

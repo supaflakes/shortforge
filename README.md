@@ -7,6 +7,10 @@ Rien n'est envoyé sur Internet : la transcription est faite par un modèle **Wh
 Ce que l'application sait faire :
 
 - transcrire un fichier audio (MP3, WAV, M4A…) ou vidéo (MP4, MOV, MKV…) ;
+- **relire et corriger le texte** d'un fichier audio en cliquant sur les mots : le texte
+  suit la lecture, un double-clic corrige un mot, une sélection corrige un passage ;
+- aller **plusieurs fois plus vite** avec la carte graphique NVIDIA (Windows) ou la puce
+  Apple (Mac) ;
 - **incruster des sous-titres animés dans une vidéo**, façon TikTok : le mot prononcé
   s'allume en couleur ou sur un fond de couleur, les mots peuvent apparaître un par un,
   chaque sous-titre apparaît en « pop », avec des styles prêts à l'emploi. Vous corrigez
@@ -89,8 +93,9 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 4. Pour savoir qui parle, activez **« Distinguer les personnes qui parlent »**.
    Si vous connaissez le nombre de personnes, indiquez-le : le résultat sera bien plus fiable.
 5. Cliquez sur **Lancer la transcription** et patientez. L'écran montre l'avancement, les
-   grandes étapes (lecture, modèle, transcription, pauses, personnes), le temps écoulé
-   et une estimation du temps restant. Vous pouvez faire autre chose pendant ce temps : un
+   grandes étapes (lecture, modèle, transcription, pauses, personnes), le temps écoulé,
+   une estimation du temps restant, et ce qui fait le calcul (processeur, carte graphique
+   NVIDIA ou puce Apple : voir la partie 7). Vous pouvez faire autre chose pendant ce temps : un
    son vous prévient quand c'est terminé, et une notification si la fenêtre n'est pas au
    premier plan (réglage **« Prévenir quand c'est terminé »**). L'ordinateur ne se met pas
    en veille pendant le calcul, et l'application demande confirmation si vous la fermez
@@ -99,7 +104,14 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
    - pour une **vidéo**, l'éditeur de sous-titres s'affiche (voir la partie 4). Le texte
      s'exporte avec le bouton **« Exporter le texte »**, en haut ;
    - pour un **fichier audio**, le lecteur (la forme d'onde du son, avec un trait de couleur
-     par personne) s'affiche au-dessus du texte, et l'export du texte à droite.
+     par personne) s'affiche au-dessus du **texte cliquable** : le mot prononcé se surligne
+     pendant la lecture ; un clic sur un mot (ou sur l'horaire d'un paragraphe) va à ce
+     moment. **Double-cliquez** sur un mot pour le corriger (Entrée pour valider, Échap pour
+     annuler ; un texte vide supprime le mot), ou **sélectionnez plusieurs mots** à la souris
+     puis cliquez sur « Corriger la sélection » (ou Entrée) pour corriger tout le passage.
+     Les flèches au-dessus du texte (ou **Ctrl+Z** / **Ctrl+Maj+Z**) annulent et
+     rétablissent chaque correction. L'export du texte est à droite, avec un aperçu du
+     fichier replié dessous (« Aperçu du fichier exporté »).
 
    Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 5),
    et la loupe en haut à gauche (ou **Ctrl+F**) cherche un mot ou une phrase dans le texte :
@@ -143,6 +155,12 @@ deux : la vidéo à gauche, les réglages à droite.
   **« Aperçu exact »** montre l'image réellement calculée. Au clavier : **Espace** lance ou
   arrête la lecture, les **flèches ← →** reculent ou avancent d'une seconde (5 secondes
   avec Maj).
+- **Repères** : la liste « Repères », sous la vidéo, affiche sur l'aperçu les zones de
+  l'image souvent cachées par **TikTok**, **Instagram Reels**, **Facebook Reels** ou
+  **YouTube Shorts** (boutons, nom et légende, barres) : placez le sous-titre en dehors
+  (curseur « Hauteur à l'écran », ou glissez le sous-titre). Ces repères sont approximatifs
+  (l'interface varie selon le téléphone), prévus pour les vidéos verticales, et
+  n'apparaissent jamais dans la vidéo créée.
 - **Directement sur la vidéo** : **double-cliquez sur le sous-titre** pour corriger son
   texte sur place (Entrée pour valider, Échap pour annuler), ou **faites-le glisser** vers
   le haut ou le bas pour changer sa hauteur à l'écran. Un clic ailleurs sur la vidéo lance
@@ -159,7 +177,9 @@ deux : la vidéo à gauche, les réglages à droite.
   l'horaire pour aller à ce moment. Une correction du texte est aussi reportée dans le texte
   exporté (Texte, Word, Dialogue). Les icônes à droite mettent un mot en couleur, coupent le
   sous-titre en deux, le fusionnent avec le suivant ou le suppriment (supprimer un sous-titre
-  ne retire pas ses mots du texte exporté). Un sous-titre ne déborde jamais de l'image.
+  ne retire pas ses mots du texte exporté). Un sous-titre ne déborde jamais de l'image :
+  trop large, il passe à la ligne (deux lignes au plus par défaut, réglable dans l'onglet
+  Style), et s'il faut encore plus de place, il est réduit.
   Les flèches en bas (ou **Ctrl+Z** / **Ctrl+Maj+Z**) annulent et rétablissent chaque
   modification des sous-titres, y compris un nouveau découpage ou une correction du texte
   (le texte exporté suit). Vos corrections, les mots en couleur et le style sont
@@ -171,8 +191,10 @@ deux : la vidéo à gauche, les réglages à droite.
 
 - **Onglet Style** : des styles prêts à l'emploi (*Hormozi*, *MrBeast*, *Surligneur*,
   *Mot à mot*, *Néon*, *Marqueur*, *Fond noir*, *Impact*), puis la police (8 au choix), la
-  taille, la hauteur à l'écran, les couleurs, le contour, l'ombre ou un fond derrière le
-  texte. Le **mot prononcé** peut s'afficher en couleur, en couleur et un peu plus gros,
+  taille, la hauteur à l'écran, le nombre de **lignes par sous-titre** (une, deux ou
+  trois au plus : un sous-titre trop large pour l'image passe à la ligne, aux largeurs les
+  plus égales possible, au lieu d'être réduit), les couleurs, le contour, l'ombre ou un
+  fond derrière le texte. Le **mot prononcé** peut s'afficher en couleur, en couleur et un peu plus gros,
   ou sur un fond de couleur arrondi (**« Surligneur »**). Avec **« Mots un par un »**,
   chaque mot apparaît au moment où il est prononcé. Chaque sous-titre peut apparaître en
   **« pop »** ou en fondu. Avec **« Une couleur de texte par personne »** (quand les
@@ -270,9 +292,21 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   agrandir et fermer sont en haut à droite. Tirez un bord ou un coin pour changer la taille
   de la fenêtre. Sur Mac et Linux, la fenêtre garde sa barre de titre habituelle.
 - **Durée du calcul** : elle dépend beaucoup de votre ordinateur. Une estimation du temps
-  restant s'affiche pendant la transcription. Les modèles *Small* et *Base* sont bien plus
-  rapides mais moins précis. Si vous avez une carte graphique NVIDIA correctement configurée,
-  elle est utilisée automatiquement (beaucoup plus rapide).
+  restant s'affiche pendant la transcription, ainsi que ce qui fait le calcul. Les modèles
+  *Small* et *Base* sont bien plus rapides mais moins précis.
+- **Carte graphique NVIDIA** (Windows) : la transcription peut être faite par la carte,
+  plusieurs fois plus vite. Il lui faut les bibliothèques NVIDIA cuBLAS et cuDNN, trop
+  volumineuses pour être fournies avec l'application : si une carte NVIDIA est détectée,
+  l'accueil propose **« Accélération NVIDIA »** dans la liste des modèles (environ 1,2 Go à
+  télécharger, 2 Go sur le disque, une seule fois ; paquets officiels de NVIDIA sur PyPI).
+  Dès le calcul suivant, la carte est utilisée, et l'écran de progression le confirme
+  (« Calcul par la carte graphique NVIDIA »). Si la carte ne répond pas, le processeur
+  prend le relais et la raison est indiquée. Sous Linux, installez les bibliothèques
+  cuBLAS et cuDNN (CUDA 12) avec votre système.
+- **Puce Apple** (Mac M1, M2, M3…) : la transcription passe automatiquement par la puce,
+  avec la bibliothèque MLX d'Apple, bien plus vite que par le processeur. Le lanceur
+  installe ce qu'il faut (mlx-whisper) ; les modèles sont alors téléchargés au format MLX
+  (dossiers `modeles/<modèle>-mlx`). Les Mac Intel utilisent le processeur.
 - **Où sont les modèles ?** Dans le dossier `modeles` de l'application. Vous pouvez les
   supprimer depuis l'application pour libérer de la place (sauf pendant une transcription
   qui l'utilise).
@@ -309,6 +343,17 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   `http://127.0.0.1:8765`).
 - **Le modèle n'a pas pu être chargé** : il est peut-être incomplet. Supprimez-le dans
   l'application puis téléchargez-le de nouveau.
+- **La carte graphique NVIDIA n'est pas utilisée** : vérifiez que « Accélération NVIDIA »
+  est installée (accueil, liste des modèles ; elle n'est proposée que si une carte NVIDIA
+  et son pilote sont détectés) et que le pilote NVIDIA est à jour (CUDA 12 demande un
+  pilote récent). L'écran de progression indique la raison quand la carte ne peut pas
+  servir ; le détail est dans le journal (`%LOCALAPPDATA%\Auto Transcript\journal.txt`).
+  Supprimer l'accélération pendant que l'application l'utilise est remis au prochain
+  démarrage.
+- **Sur Mac, la transcription est lente** : sur un Mac à puce Apple, la puce est utilisée
+  si mlx-whisper est installé (le lanceur l'installe au premier démarrage ; en cas d'échec,
+  un message le dit dans la fenêtre noire : vérifiez la connexion Internet et relancez).
+  L'écran de progression indique « Calcul par la puce Apple (MLX) » quand c'est le cas.
 - **La vidéo ne se lit pas dans l'aperçu** : certains formats (ProRes par exemple) ne
   peuvent pas être lus dans l'aperçu. Les sous-titres s'affichent quand même, le bouton
   « Aperçu exact » montre l'image réelle, et la vidéo finale est créée normalement.
@@ -319,6 +364,13 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
 
 - **Transcription** : [faster-whisper](https://github.com/SYSTRAN/faster-whisper), une version
   optimisée de Whisper (OpenAI). Les modèles viennent de [Hugging Face](https://huggingface.co).
+  Sous Windows avec une carte NVIDIA, faster-whisper utilise les bibliothèques cuBLAS et
+  cuDNN téléchargées depuis PyPI (paquets officiels de NVIDIA, empreinte vérifiée) et
+  rangées dans `modeles/acceleration-nvidia`. Sur les Mac à puce Apple, la transcription
+  passe par [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper)
+  (modèles de la communauté MLX, sur Hugging Face), avec le même détecteur de silences que
+  faster-whisper. La variable d'environnement `AUTOTRANSCRIPT_ENGINE` (`ctranslate2` ou
+  `mlx`) force un moteur, pour le dépannage.
 - **Séparation des voix** : [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) avec les modèles
   *pyannote segmentation 3.0* et *NeMo TitaNet*. Ce calcul tourne dans un processus séparé.
 - **Sous-titres incrustés** : [FFmpeg](https://ffmpeg.org) (fourni par
@@ -338,7 +390,8 @@ Organisation du code (dossier `autotranscript/`) :
 |---|---|
 | `models.py` | Catalogue et téléchargement des modèles |
 | `audio.py` | Lecture du son des fichiers audio et vidéo |
-| `engine.py` | Transcription avec Whisper |
+| `acceleration.py` | Choix du moteur (processeur, carte NVIDIA, puce Apple) et bibliothèques NVIDIA |
+| `engine.py` | Transcription avec Whisper (faster-whisper, ou mlx-whisper sur les Mac à puce Apple) |
 | `diarize.py` | Séparation des voix |
 | `transcript.py` | Mots, personnes, répliques et paragraphes |
 | `review.py` | Mots à vérifier, corrections, lexique et recherche dans le texte |
@@ -350,7 +403,7 @@ Organisation du code (dossier `autotranscript/`) :
 | `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée (processeur ou carte graphique) |
 | `awake.py` | Empêche la mise en veille pendant un calcul |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan |
-| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, recherche ; `review.js` : mots à vérifier et lexique ; `frame.js` : boutons et bords de la fenêtre) |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `frame.js` : boutons et bords de la fenêtre) |
 
 | `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtres « Ouvrir » et « Enregistrer sous », notifications, confirmation avant de fermer |
 
@@ -373,4 +426,8 @@ reportées dans le texte (et leur annulation), le fichier `.ass` et le rendu ré
 (y compris les mots en couleur et le repli sur le processeur quand la carte graphique
 échoue), la lecture du son (y compris un fichier abîmé), l'historique (sous-titres, style,
 fichier retrouvé), la fenêtre de l'application et le serveur local (protections et
-validation des demandes).
+validation des demandes), les sous-titres sur plusieurs lignes (y compris le rendu réel),
+le texte cliquable (mots et paragraphes), et l'accélération (bibliothèques NVIDIA
+téléchargées depuis de faux paquets, moteur MLX avec un faux mlx-whisper). Ils sont aussi
+lancés automatiquement sur GitHub à chaque modification du code (onglet **Actions ›
+Tests**, sous Linux, avec Python 3.10 et 3.13).

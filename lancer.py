@@ -7,6 +7,7 @@ Les fois suivantes, il démarre directement l'application.
 
 import hashlib
 import os
+import platform
 import subprocess
 import sys
 import venv
@@ -66,6 +67,13 @@ def main() -> None:
                 "pas toujours prises en charge), supprimez le dossier « .venv » "
                 "puis relancez."
             )
+        if sys.platform == "darwin" and platform.machine() == "arm64":
+            # Mac à puce Apple : la transcription passe par la puce (MLX), bien
+            # plus rapide. mlx-whisper est installé seul (sans PyTorch, inutile
+            # ici) ; ses autres bibliothèques sont dans requirements.txt.
+            print("Mac à puce Apple : installation de mlx-whisper (transcription par la puce)…")
+            if subprocess.call([str(python), "-m", "pip", "install", "--no-deps", "mlx-whisper>=0.4.3,<0.5"]) != 0:
+                print("  mlx-whisper n'a pas pu être installé : la transcription se fera par le processeur.")
         STAMP.write_text(wanted)
 
     print("Démarrage d'Auto Transcript…")

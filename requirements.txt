@@ -9,3 +9,11 @@ pywebview>=6.0             # fenêtre de l'application (Edge WebView2 sous Windo
 starlette>=0.39            # petit serveur web local pour l'interface
 uvicorn>=0.29
 certifi                    # certificats pour télécharger les modèles en HTTPS
+# Mac à puce Apple seulement : transcription par la puce (MLX), bien plus rapide.
+# mlx-whisper lui-même est installé par le lanceur (sans PyTorch, inutile ici).
+mlx>=0.11; sys_platform == "darwin" and platform_machine == "arm64"
+numba; sys_platform == "darwin" and platform_machine == "arm64"
+scipy; sys_platform == "darwin" and platform_machine == "arm64"
+tiktoken; sys_platform == "darwin" and platform_machine == "arm64"
+more-itertools; sys_platform == "darwin" and platform_machine == "arm64"
+tqdm; sys_platform == "darwin" and platform_machine == "arm64"

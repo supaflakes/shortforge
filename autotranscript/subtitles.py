@@ -12,6 +12,10 @@ Effets proposés, les plus courants sur TikTok :
   - chaque sous-titre apparaît en « pop » (petit, puis un peu trop grand,
     puis à sa taille) ou en fondu ;
   - texte en majuscules, contour épais, ombre portée, ou fond derrière le texte.
+
+Un sous-titre trop large pour l'image passe sur deux lignes (ou trois, selon le
+réglage « Lignes par sous-titre »), aux largeurs les plus égales possible ; si
+même cela ne suffit pas, le texte est réduit pour tenir dans l'image.
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ WORD_BOX_RADIUS = 0.2  # arrondi des coins du surligneur, idem
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 # Une couleur de texte par personne (claires : lisibles sur une vidéo).
 SPEAKER_COLORS = ("#FFFFFF", "#FFE14D", "#4DE1FF", "#9BFF4D", "#FF8AD8", "#FFB347", "#B39DFF", "#7DFFC8")
+MAX_LINES = 3  # lignes au plus par sous-titre
 
 
 
@@ -49,6 +54,7 @@ class SubtitleStyle:
     font: str = "montserrat"
     size: float = 0.075  # taille de police, en part de la largeur de la vidéo
     position: float = 0.30  # centre du texte : 0 = tout en bas, 1 = tout en haut
+    max_lines: int = 2  # lignes au plus par sous-titre (au-delà, le texte est réduit)
     uppercase: bool = True
     color: str = "#FFFFFF"
     outline_color: str = "#000000"
@@ -78,6 +84,7 @@ class SubtitleStyle:
         style.font = style.font if style.font in all_fonts() else default.font
         style.size = clamp(float(style.size), 0.02, 0.3)
         style.position = clamp(float(style.position), 0.0, 1.0)
+        style.max_lines = int(clamp(float(style.max_lines), 1, MAX_LINES))
         style.outline = clamp(float(style.outline), 0.0, 0.4)
         style.box_opacity = clamp(float(style.box_opacity), 0.0, 1.0)
         style.usable_width = clamp(float(style.usable_width), 0.3, 1.0)
@@ -203,23 +210,110 @@ def _side_margin(style: SubtitleStyle) -> float:
     return max(margin, WORD_BOX_PADDING) if style.highlight == "box" else margin
 
 
-def needed_width(cue: Cue, style: SubtitleStyle) -> float:
-    """Largeur du sous-titre, en multiples de la taille de police, avec le
-    contour (ou le fond) et l'agrandissement du mot prononcé."""
-    words = [shown_text(w.text, style) for w in cue.words] or [shown_text(cue.text, style)]
+def shown_words(cue: Cue, style: SubtitleStyle) -> list[str]:
+    """Les mots d'un sous-titre tels qu'affichés (majuscules éventuelles)."""
+    return [shown_text(w.text, style) for w in cue.words] or [shown_text(cue.text, style)]
+
+
+def line_width(words: list[str], style: SubtitleStyle) -> float:
+    """Largeur d'une ligne de mots affichés, en multiples de la taille de
+    police, avec le contour (ou le fond) et l'agrandissement du mot prononcé."""
+    if not words:
+        return 0.0
     width = text_width(" ".join(words), style.font)
     if style.highlight == "scale":
         width += (HIGHLIGHT_SCALE - 1) * max(text_width(w, style.font) for w in words)
     return width + 2 * _side_margin(style)
 
 
-def cue_size(cue: Cue, style: SubtitleStyle) -> float:
-    """Taille de police du sous-titre : celle du style, réduite si le texte
-    est trop large pour l'image (en part de la largeur de la vidéo)."""
-    width = needed_width(cue, style)
+def _balanced_lines(words: list[str], count: int, style: SubtitleStyle) -> list[list[str]]:
+    """Répartit les mots sur `count` lignes (au plus : jamais plus que de
+    mots), en gardant les lignes les plus courtes possible : d'abord la ligne
+    la plus large la plus étroite possible, puis les largeurs les plus égales."""
+    n = len(words)
+    count = max(1, min(count, n))
+    if count == 1:
+        return [list(words)]
+    widths = [text_width(w, style.font) for w in words]
+    space = text_width(" ", style.font)
+    extra = (HIGHLIGHT_SCALE - 1) if style.highlight == "scale" else 0.0
+    margin = 2 * _side_margin(style)
+    prefix = [0.0]
+    for w in widths:
+        prefix.append(prefix[-1] + w)
+    infinity = float("inf")
+    # best[k][j] : (largeur de la ligne la plus large, somme des carrés des
+    # largeurs, début de la dernière ligne) pour les j premiers mots sur k lignes.
+    best = [[(infinity, infinity, -1)] * (n + 1) for _ in range(count + 1)]
+    best[0][0] = (0.0, 0.0, -1)
+    for k in range(1, count + 1):
+        for j in range(k, n + 1):
+            widest = 0.0
+            for i in range(j - 1, k - 2, -1):  # la dernière ligne est words[i:j]
+                widest = max(widest, widths[i])
+                previous = best[k - 1][i]
+                if previous[0] == infinity:
+                    continue
+                width = prefix[j] - prefix[i] + (j - i - 1) * space + extra * widest + margin
+                candidate = (max(previous[0], width), previous[1] + width * width, i)
+                if candidate[:2] < best[k][j][:2]:
+                    best[k][j] = candidate
+    lines: list[list[str]] = []
+    j = n
+    for k in range(count, 0, -1):
+        i = best[k][j][2]
+        lines.append(list(words[i:j]))
+        j = i
+    return lines[::-1]
+
+
+def wrap_words(words: list[str], style: SubtitleStyle) -> list[list[str]]:
+    """Les lignes d'un sous-titre : une seule si elle tient dans l'image à la
+    taille demandée, sinon le moins de lignes possible (au plus
+    style.max_lines) aux largeurs les plus égales. Si même ce nombre de
+    lignes ne suffit pas, le texte sera réduit (cue_size)."""
+    if len(words) <= 1:
+        return [list(words)]
+    limit = style.usable_width / style.size  # largeur de l'image, en multiples de la taille de police
+    lines = [list(words)]
+    for count in range(1, min(style.max_lines, len(words)) + 1):
+        lines = _balanced_lines(words, count, style)
+        if max(line_width(line, style) for line in lines) <= limit + 1e-9:
+            break
+    return lines
+
+
+def cue_lines(cue: Cue, style: SubtitleStyle) -> list[list[str]]:
+    """Les mots affichés d'un sous-titre, ligne par ligne."""
+    return wrap_words(shown_words(cue, style), style)
+
+
+def needed_width(cue: Cue, style: SubtitleStyle) -> float:
+    """Largeur de la ligne la plus large du sous-titre, en multiples de la
+    taille de police, avec le contour (ou le fond) et l'agrandissement du mot
+    prononcé."""
+    return max(line_width(line, style) for line in cue_lines(cue, style))
+
+
+def size_for_lines(lines: list[list[str]], style: SubtitleStyle) -> float:
+    """Taille de police pour ces lignes : celle du style, réduite si la ligne
+    la plus large déborderait de l'image (en part de la largeur de la vidéo)."""
+    width = max(line_width(line, style) for line in lines)
     if width <= 0:
         return style.size
     return min(style.size, style.usable_width / width)
+
+
+def cue_size(cue: Cue, style: SubtitleStyle) -> float:
+    """Taille de police du sous-titre : celle du style, réduite si le texte
+    est trop large pour l'image (en part de la largeur de la vidéo)."""
+    return size_for_lines(cue_lines(cue, style), style)
+
+
+def highlight_extra(style: SubtitleStyle) -> float:
+    """Part de la largeur du mot le plus large d'une ligne que le mot prononcé
+    agrandi peut ajouter à la ligne (pour le découpage du texte)."""
+    return HIGHLIGHT_SCALE - 1 if style.highlight == "scale" else 0.0
 
 
 def max_text_width(style: SubtitleStyle) -> float:
@@ -233,17 +327,46 @@ def measure_for(style: SubtitleStyle):
     return lambda text: text_width(shown_text(text, style), style.font)
 
 
-def word_box(words: list[str], index: int, style: SubtitleStyle, em: float,
+def _as_lines(words) -> list[list[str]]:
+    """Une liste de mots (une seule ligne) ou une liste de lignes → des lignes."""
+    return list(words) if words and isinstance(words[0], list) else [list(words)]
+
+
+def flatten(lines: list[list[str]]) -> tuple[list[str], set[int]]:
+    """Tous les mots dans l'ordre, et les numéros des mots qui finissent une
+    ligne (sauf la dernière)."""
+    words: list[str] = []
+    breaks: set[int] = set()
+    for line in lines:
+        words.extend(line)
+        breaks.add(len(words) - 1)
+    breaks.discard(len(words) - 1)
+    return words, breaks
+
+
+def word_box(words, index: int, style: SubtitleStyle, em: float,
              x: float, y: float) -> tuple[float, float, float, float]:
     """Rectangle du surligneur derrière le mot n° `index` (gauche, haut,
-    droite, bas, en pixels de la vidéo), pour une ligne centrée sur (x, y)
-    avec une police de `em` pixels : de la hauteur des majuscules, avec une marge."""
+    droite, bas, en pixels de la vidéo), pour un sous-titre centré sur (x, y)
+    avec une police de `em` pixels : de la hauteur des majuscules, avec une
+    marge. `words` : les mots affichés, en une liste (une seule ligne) ou une
+    liste de lignes ; `index` compte tous les mots, ligne après ligne."""
+    lines = _as_lines(words)
     font = get_font(style.font)
-    left = x - text_width(" ".join(words), style.font) * em / 2
-    if index:
-        left += text_width(" ".join(words[:index]) + " ", style.font) * em
-    right = left + text_width(words[index], style.font) * em
-    baseline = y - em * font.line_height / 2 + em * font.ascent
+    height = em * font.line_height  # hauteur d'une ligne pour libass
+    top = y - len(lines) * height / 2
+    row, first = 0, 0
+    for row, line in enumerate(lines):
+        if index < first + len(line):
+            break
+        first += len(line)
+    line = lines[row]
+    position = index - first
+    left = x - text_width(" ".join(line), style.font) * em / 2
+    if position:
+        left += text_width(" ".join(line[:position]) + " ", style.font) * em
+    right = left + text_width(line[position], style.font) * em
+    baseline = top + row * height + em * font.ascent
     pad = WORD_BOX_PADDING * em
     side = min(WORD_BOX_PADDING, WORD_BOX_SPACE_SHARE * text_width(" ", style.font)) * em
     return left - side, baseline - em * font.cap_height - pad, right + side, baseline + pad
@@ -325,16 +448,19 @@ def word_color(style: SubtitleStyle, own: str, base: str, active: bool) -> str:
     return style.highlight_color if active else base
 
 
-def _event_text(words: list[str], spoken: int, style: SubtitleStyle, elapsed_ms: int,
+def _event_text(lines, spoken: int, style: SubtitleStyle, elapsed_ms: int,
                 color: str | None = None, colors: list[str] | None = None) -> str:
     """Texte d'un moment du sous-titre, pendant que le mot n° `spoken` est
     prononcé (-1 = aucun) : ce mot est mis en couleur (et agrandi) ; avec
     « mots un par un », les mots suivants sont cachés, mais gardent leur place.
-    `elapsed_ms` : temps écoulé depuis l'apparition du sous-titre ; `color` :
-    couleur du texte (celle du style par défaut) ; `colors` : couleur choisie
-    à la main pour chaque mot (vide : aucune)."""
+    `lines` : les mots affichés, en une liste (une seule ligne) ou une liste
+    de lignes (séparées par un retour à la ligne « \\N ») ; `elapsed_ms` :
+    temps écoulé depuis l'apparition du sous-titre ; `color` : couleur du
+    texte (celle du style par défaut) ; `colors` : couleur choisie à la main
+    pour chaque mot (vide : aucune)."""
     pop_ms = elapsed_ms if style.animation == "pop" else None
     base = color or style.color
+    words, breaks = flatten(_as_lines(lines))
 
     parts = []
     for i, word in enumerate(words):
@@ -343,7 +469,12 @@ def _event_text(words: list[str], spoken: int, style: SubtitleStyle, elapsed_ms:
         own = colors[i] if colors and i < len(colors) else ""
         color = ass_color(word_color(style, own, base, is_active))
         hidden = "\\alpha&HFF&" if style.reveal and 0 <= spoken < i else ""
-        space = " " if i + 1 < len(words) else ""
+        if i + 1 >= len(words):
+            space = ""
+        elif i in breaks:
+            space = "\\N"  # retour à la ligne (sans espace avant : la ligne reste centrée)
+        else:
+            space = " "
         parts.append(f"{{\\1c{color}{_scale_tags(factor, pop_ms)}{hidden}}}{ass_text(word)}{space}")
     return "".join(parts)
 
@@ -366,12 +497,13 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
     font = get_font(style.font)
     x, y = width / 2, height * (1 - style.position)
     # Fond : « BorderStyle 4 » de libass, un seul rectangle (couleur BackColour)
-    # autour de toute la ligne, avec une marge égale à l'épaisseur du contour.
+    # autour de tout le sous-titre (même sur plusieurs lignes), avec une marge
+    # égale à l'épaisseur du contour.
     if style.box:
         border_style, back_color = 4, ass_color(style.box_color, _box_alpha(style))
     else:
         border_style, back_color = 1, ass_color("#000000", SHADOW_ALPHA)  # ombre
-    lines = [
+    events = [
         "[Script Info]",
         "; Créé par Auto Transcript",
         "ScriptType: v4.00+",
@@ -392,12 +524,12 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     for cue in cues:
-        em = cue_size(cue, style) * width  # taille de police en pixels
+        lines = cue_lines(cue, style)  # les mots affichés, ligne par ligne
+        em = size_for_lines(lines, style) * width  # taille de police en pixels
         border = (BOX_PADDING if style.box else style.outline) * em
         shadow = SHADOW_OFFSET * em if style.shadow and not style.box else 0
         head = (f"\\an5\\pos({x:.1f},{y:.1f})\\fs{em * font.line_height:.2f}"
                 f"\\bord{border:.2f}\\shad{shadow:.2f}")
-        words = [shown_text(w.text, style) for w in cue.words] or [shown_text(cue.text, style)]
         color = cue_color(cue, style)
         colors = [w.color for w in cue.words]  # couleurs choisies à la main
 
@@ -418,33 +550,33 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
                 continue  # mot trop court pour être affiché seul
             elapsed = (start - appear) * 10
             tags = head + (_fade_tags(style, elapsed) if style.animation == "fade" else "")
-            text = _event_text(words, spoken, style, elapsed, color, colors)
-            lines.append(f"Dialogue: 0,{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,,"
-                         f"{{{tags}}}{text}")
+            text = _event_text(lines, spoken, style, elapsed, color, colors)
+            events.append(f"Dialogue: 0,{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,,"
+                          f"{{{tags}}}{text}")
             if style.highlight == "box" and spoken >= 0:
-                lines.extend(_word_box_events(words, spoken, style, em, x, y, head,
-                                              max(start, appear + intro_ms(style) // 10), end, appear, color,
-                                              colors))
-    return "\n".join(lines) + "\n"
+                events.extend(_word_box_events(lines, spoken, style, em, x, y, head,
+                                               max(start, appear + intro_ms(style) // 10), end, appear, color,
+                                               colors))
+    return "\n".join(events) + "\n"
 
 
-def _word_box_events(words: list[str], spoken: int, style: SubtitleStyle, em: float, x: float, y: float,
+def _word_box_events(lines: list[list[str]], spoken: int, style: SubtitleStyle, em: float, x: float, y: float,
                      head: str, start: int, end: int, appear: int, color: str | None = None,
                      colors: list[str] | None = None) -> list[str]:
 
     """Surligneur derrière le mot prononcé, de `start` à `end` (centièmes de
-    seconde) : le fond arrondi (calque 1), puis le texte de la ligne redessiné
-    par-dessus, mais seulement dans le fond, sans contour ni ombre : c'est le
-    fond qui rend le mot lisible (calque 2). Le texte du calque 0 reste
-    dessous : la ligne ne bouge pas d'un pixel."""
+    seconde) : le fond arrondi (calque 1), puis le texte du sous-titre
+    redessiné par-dessus, mais seulement dans le fond, sans contour ni ombre :
+    c'est le fond qui rend le mot lisible (calque 2). Le texte du calque 0
+    reste dessous : le sous-titre ne bouge pas d'un pixel."""
     if end <= start:
         return []
-    x0, y0, x1, y1 = word_box(words, spoken, style, em, x, y)
+    x0, y0, x1, y1 = word_box(lines, spoken, style, em, x, y)
     when = f"{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,"
     shape = _rounded_rect(x0, y0, x1, y1, WORD_BOX_RADIUS * em)
     clip = f"\\clip({math.floor(x0)},{math.floor(y0)},{math.ceil(x1)},{math.ceil(y1)})"
     no_line_box = "\\4a&HFF&" if style.box else ""  # le fond de toute la ligne est déjà dessous
-    text = _event_text(words, spoken, style, (start - appear) * 10, color, colors)
+    text = _event_text(lines, spoken, style, (start - appear) * 10, color, colors)
 
     return [
         f"Dialogue: 1,{when},{{\\an7\\pos(0,0)\\bord0\\shad0\\1c{ass_color(style.highlight_color)}\\p1}}{shape}",

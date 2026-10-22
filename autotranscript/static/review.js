@@ -77,6 +77,7 @@ function setDoubts(data) {
   review.current = review.doubts.length ? next : -1;
   renderReview();
   refreshCueMarks();
+  refreshTranscriptMarks(); // texte cliquable (fichiers audio : transcript.js)
   renderDoubtMarks();
 }
 
@@ -141,6 +142,7 @@ function showDoubt(index, seek = true) {
   review.current = ((index % n) + n) % n;
   renderReview();
   refreshCueMarks();
+  refreshTranscriptMarks();
   if (seek && studio.player) {
     const doubt = review.doubts[review.current];
     const found = findDoubtInCues(doubt);
@@ -149,6 +151,7 @@ function showDoubt(index, seek = true) {
     videoEl().pause();
     seekTo((found ? found.word.start : doubt.start) + 0.01);
     if (found) scrollCueIntoView(found.index);
+    else if (!studio.video) scrollTranscriptToWordId(doubt.ids[0]); // texte cliquable (transcript.js)
   }
 }
 
@@ -243,7 +246,9 @@ function setReviewBusy(busy) {
 // Le texte a changé : sous-titres recréés (ou corrigés sur place s'ils ont
 // été modifiés à la main), aperçu de l'export mis à jour.
 async function applyChanges(changes) {
-  if (!studio.video) {
+  if (!studio.video) { // fichier audio : le texte cliquable est rechargé (transcript.js)
+    pushTranscriptHistory(changes); // Ctrl+Z annule aussi une correction faite depuis la carte
+    loadTranscript();
     schedulePreview();
     return;
   }

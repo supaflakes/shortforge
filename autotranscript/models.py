@@ -2,10 +2,19 @@
 
 Les modèles sont téléchargés une seule fois puis rangés dans le dossier
 « modeles » de l'application. Ensuite, tout fonctionne sans Internet.
+
+Le même catalogue sert aux deux moteurs de transcription (acceleration.py) :
+les modèles Whisper au format CTranslate2 (faster-whisper, dossier
+« modeles/<modèle> ») ou au format MLX pour les Mac à puce Apple (dossier
+« modeles/<modèle>-mlx »). Le catalogue contient aussi la séparation des voix
+et, sous Windows avec une carte NVIDIA, l'« Accélération NVIDIA » : les
+bibliothèques cuBLAS et cuDNN, téléchargées depuis PyPI et extraites dans
+« modeles/acceleration-nvidia ».
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -15,10 +24,12 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from . import acceleration
 from .awake import keep_awake
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -26,12 +37,17 @@ MODELS_DIR = Path(os.environ.get("AUTOTRANSCRIPT_MODELS_DIR", ROOT_DIR / "modele
 
 HF_URL = "https://huggingface.co"
 SHERPA_RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+PYPI_URL = "https://pypi.org/pypi"
 
 # Fichiers nécessaires à faster-whisper dans un dépôt Hugging Face.
 WHISPER_FILES = ("config.json", "preprocessor_config.json", "model.bin", "tokenizer.json")
 WHISPER_PREFIXES = ("vocabulary.",)
+# Fichiers nécessaires à mlx-whisper (config.json et weights.safetensors ou weights.npz).
+MLX_FILES = ("config.json",)
+MLX_PREFIXES = ("weights.",)
 
 DIARIZATION_ID = "separation-voix"
+NVIDIA_ID = "acceleration-nvidia"
 
 
 @dataclass(frozen=True)
@@ -40,8 +56,9 @@ class CatalogModel:
     name: str
     description: str
     size_mb: int
-    kind: str  # "whisper" ou "diarization"
-    repo: str = ""  # dépôt Hugging Face (modèles Whisper)
+    kind: str  # "whisper", "diarization" ou "cuda" (accélération NVIDIA)
+    repo: str = ""  # dépôt Hugging Face (modèles Whisper, format CTranslate2)
+    mlx_repo: str = ""  # dépôt Hugging Face du même modèle au format MLX (Mac à puce Apple)
     recommended: bool = False
 
 
@@ -53,6 +70,7 @@ CATALOG: tuple[CatalogModel, ...] = (
         size_mb=1620,
         kind="whisper",
         repo="mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+        mlx_repo="mlx-community/whisper-large-v3-turbo",
         recommended=True,
     ),
     CatalogModel(
@@ -62,6 +80,7 @@ CATALOG: tuple[CatalogModel, ...] = (
         size_mb=3090,
         kind="whisper",
         repo="Systran/faster-whisper-large-v3",
+        mlx_repo="mlx-community/whisper-large-v3-mlx",
     ),
     CatalogModel(
         id="medium",
@@ -70,6 +89,7 @@ CATALOG: tuple[CatalogModel, ...] = (
         size_mb=1530,
         kind="whisper",
         repo="Systran/faster-whisper-medium",
+        mlx_repo="mlx-community/whisper-medium-mlx",
     ),
     CatalogModel(
         id="small",
@@ -78,6 +98,7 @@ CATALOG: tuple[CatalogModel, ...] = (
         size_mb=485,
         kind="whisper",
         repo="Systran/faster-whisper-small",
+        mlx_repo="mlx-community/whisper-small-mlx",
     ),
     CatalogModel(
         id="base",
@@ -86,6 +107,7 @@ CATALOG: tuple[CatalogModel, ...] = (
         size_mb=145,
         kind="whisper",
         repo="Systran/faster-whisper-base",
+        mlx_repo="mlx-community/whisper-base-mlx",
     ),
     CatalogModel(
         id=DIARIZATION_ID,
@@ -96,6 +118,17 @@ CATALOG: tuple[CatalogModel, ...] = (
         ),
         size_mb=47,
         kind="diarization",
+    ),
+    CatalogModel(
+        id=NVIDIA_ID,
+        name="Accélération NVIDIA",
+        description=(
+            "Fait transcrire par votre carte graphique NVIDIA : plusieurs fois plus rapide. "
+            "Bibliothèques NVIDIA cuBLAS et cuDNN (environ 2 Go sur le disque, "
+            "téléchargées depuis PyPI)."
+        ),
+        size_mb=1180,
+        kind="cuda",
     ),
 )
 
@@ -115,6 +148,15 @@ DIARIZATION_FILES = (
     ),
 )
 
+# Bibliothèques NVIDIA pour CTranslate2 (CUDA 12, cuDNN 9) : paquets PyPI
+# officiels de NVIDIA, dont seules les DLL sont gardées. Les versions sont
+# figées : elles sont testées ensemble.
+NVIDIA_WHEELS = (
+    ("nvidia-cublas-cu12", "12.6.4.1"),
+    ("nvidia-cudnn-cu12", "9.27.0.42"),
+)
+NVIDIA_PLATFORM = "win_amd64"
+
 
 def get_model(model_id: str) -> CatalogModel:
     for model in CATALOG:
@@ -124,6 +166,15 @@ def get_model(model_id: str) -> CatalogModel:
 
 
 def model_dir(model_id: str) -> Path:
+    """Dossier d'un modèle : les modèles Whisper au format MLX (Mac à puce
+    Apple) ont leur propre dossier, pour ne pas se mélanger avec le format
+    CTranslate2."""
+    try:
+        model = get_model(model_id)
+    except KeyError:
+        return MODELS_DIR / model_id
+    if model.kind == "whisper" and acceleration.engine_name() == acceleration.ENGINE_MLX:
+        return MODELS_DIR / f"{model_id}-mlx"
     return MODELS_DIR / model_id
 
 
@@ -164,8 +215,9 @@ def _open(url: str, headers: Optional[dict] = None):
     return urllib.request.urlopen(request, timeout=60, context=_ssl_context())
 
 
-def _list_whisper_files(repo: str) -> list[tuple[str, Optional[int]]]:
-    """Liste les fichiers utiles d'un dépôt Hugging Face, avec leur taille."""
+def _list_repo_files(repo: str, wanted: Callable[[str], bool], required: Callable[[str], bool]) -> list[tuple[str, Optional[int]]]:
+    """Liste les fichiers utiles d'un dépôt Hugging Face, avec leur taille.
+    `wanted` : garder ce fichier ; `required` : au moins un fichier doit y répondre."""
     with _open(f"{HF_URL}/api/models/{repo}/tree/main") as response:
         entries = json.load(response)
     files = []
@@ -173,12 +225,28 @@ def _list_whisper_files(repo: str) -> list[tuple[str, Optional[int]]]:
         path = entry.get("path", "")
         if entry.get("type") != "file":
             continue
-        if path in WHISPER_FILES or path.startswith(WHISPER_PREFIXES):
+        if wanted(path):
             size = (entry.get("lfs") or {}).get("size") or entry.get("size")
             files.append((path, size))
-    if not any(path == "model.bin" for path, _ in files):
+    if not any(required(path) for path, _ in files):
         raise DownloadError(f"Le dépôt {repo} ne contient pas de modèle utilisable.")
     return files
+
+
+def _list_whisper_files(repo: str) -> list[tuple[str, Optional[int]]]:
+    """Fichiers d'un modèle au format CTranslate2 (faster-whisper)."""
+    return _list_repo_files(
+        repo, lambda path: path in WHISPER_FILES or path.startswith(WHISPER_PREFIXES),
+        lambda path: path == "model.bin",
+    )
+
+
+def _list_mlx_files(repo: str) -> list[tuple[str, Optional[int]]]:
+    """Fichiers d'un modèle au format MLX (mlx-whisper)."""
+    return _list_repo_files(
+        repo, lambda path: path in MLX_FILES or path.startswith(MLX_PREFIXES),
+        lambda path: path.startswith(MLX_PREFIXES),
+    )
 
 
 def _download_file(
@@ -221,6 +289,86 @@ def _extract_member(archive: Path, member_name: str, dest: Path) -> None:
                     shutil.copyfileobj(source, out)
                 return
     raise DownloadError(f"Fichier {member_name} introuvable dans l'archive.")
+
+
+# --------------------------------------------------------------------------
+# Accélération NVIDIA : bibliothèques cuBLAS et cuDNN, depuis PyPI
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Wheel:
+    """Un paquet PyPI (fichier .whl, une archive zip) : adresse, taille, empreinte."""
+
+    name: str
+    filename: str
+    url: str
+    size: int
+    sha256: str
+
+
+def _pypi_wheel(name: str, version: str) -> Wheel:
+    """Le fichier Windows 64 bits d'un paquet PyPI, à une version précise."""
+    with _open(f"{PYPI_URL}/{name}/{version}/json") as response:
+        info = json.load(response)
+    for entry in info.get("urls", []):
+        filename = entry.get("filename", "")
+        if filename.endswith(f"-{NVIDIA_PLATFORM}.whl"):
+            return Wheel(name, filename, entry["url"], int(entry.get("size") or 0),
+                         str((entry.get("digests") or {}).get("sha256", "")))
+    raise DownloadError(f"Le paquet {name} {version} n'existe pas pour Windows.")
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _extract_dlls(wheel: Path, dest: Path) -> list[str]:
+    """Extrait les DLL d'un paquet NVIDIA (dossiers nvidia/<lib>/bin) à plat
+    dans `dest`, sans les variantes « .alt » ni les en-têtes et autres fichiers."""
+    names = []
+    with zipfile.ZipFile(wheel) as archive:
+        for member in archive.infolist():
+            path = member.filename
+            if member.is_dir() or not path.lower().endswith(".dll") or "/bin/" not in path:
+                continue
+            if path.lower().endswith(".alt.dll"):
+                continue
+            name = Path(path).name
+            with archive.open(member) as source, open(dest / name, "wb") as out:
+                shutil.copyfileobj(source, out, 1024 * 1024)
+            names.append(name)
+    if not names:
+        raise DownloadError(f"Aucune bibliothèque trouvée dans {wheel.name}.")
+    return names
+
+
+def _download_nvidia(tmp: Path, add_bytes: Callable[[int], None], set_total: Callable[[int], None],
+                     cancel: threading.Event) -> None:
+    """Télécharge les paquets NVIDIA, vérifie leur empreinte, en extrait les
+    DLL, puis les supprime. Un paquet déjà extrait (fichier « .ok ») est
+    passé : un téléchargement interrompu reprend où il en était."""
+    wheels = [_pypi_wheel(name, version) for name, version in NVIDIA_WHEELS]
+    set_total(sum(w.size for w in wheels))
+    for wheel in wheels:
+        marker = tmp / f"{wheel.name}.ok"
+        if marker.exists():
+            add_bytes(wheel.size)
+            continue
+        archive = tmp / wheel.filename
+        _download_file(wheel.url, archive, add_bytes, cancel)
+        if wheel.sha256 and _sha256(archive) != wheel.sha256:
+            archive.unlink(missing_ok=True)
+            raise DownloadError(f"Le fichier {wheel.filename} est abîmé : réessayez.")
+        if cancel.is_set():
+            raise DownloadCancelled()
+        names = _extract_dlls(archive, tmp)
+        archive.unlink(missing_ok=True)
+        marker.write_text("\n".join(names), encoding="utf-8")
 
 
 # --------------------------------------------------------------------------
@@ -297,13 +445,21 @@ class DownloadManager:
             def add_bytes(count: int) -> None:
                 state.downloaded += count
 
+            def set_total(total: int) -> None:
+                if total:
+                    state.total = total
+
             if model.kind == "whisper":
-                files = _list_whisper_files(model.repo)
+                mlx = acceleration.engine_name() == acceleration.ENGINE_MLX
+                repo = model.mlx_repo if mlx and model.mlx_repo else model.repo
+                files = _list_mlx_files(repo) if mlx and model.mlx_repo else _list_whisper_files(repo)
                 if all(size for _, size in files):
-                    state.total = sum(size for _, size in files)
+                    set_total(sum(size for _, size in files))
                 for path, _ in files:
-                    url = f"{HF_URL}/{model.repo}/resolve/main/{urllib.parse.quote(path)}"
+                    url = f"{HF_URL}/{repo}/resolve/main/{urllib.parse.quote(path)}"
                     _download_file(url, tmp / path, add_bytes, state.cancel)
+            elif model.kind == "cuda":
+                _download_nvidia(tmp, add_bytes, set_total, state.cancel)
             else:
                 for url, final_name, member in DIARIZATION_FILES:
                     if (tmp / final_name).exists():
@@ -327,17 +483,26 @@ class DownloadManager:
         finally:
             state.done.set()
 
-    def delete(self, model_id: str) -> None:
-        """Supprime le modèle du disque (un téléchargement en cours est d'abord arrêté)."""
+    def delete(self, model_id: str) -> Optional[str]:
+        """Supprime le modèle du disque (un téléchargement en cours est d'abord
+        arrêté). Renvoie une remarque pour l'utilisateur si la suppression
+        doit attendre le prochain démarrage (fichiers en cours d'utilisation)."""
         get_model(model_id)  # vérifie que l'identifiant existe
         state = self.state(model_id)
         if state is not None and state.status == "en_cours":
             state.cancel.set()
             state.done.wait(10)  # le fichier en cours d'écriture est fermé avant la suppression
-        shutil.rmtree(model_dir(model_id), ignore_errors=True)
+        folder = model_dir(model_id)
+        shutil.rmtree(folder, ignore_errors=True)
         shutil.rmtree(MODELS_DIR / f"{model_id}.telechargement", ignore_errors=True)
         with self._lock:
             self._states.pop(model_id, None)
+        if folder.exists():
+            # Des fichiers sont utilisés par l'application (bibliothèques NVIDIA
+            # chargées) : Windows refuse de les supprimer. Ce sera fait au prochain démarrage.
+            _flag_path(model_id).touch()
+            return "Ces fichiers sont utilisés par l'application : ils seront supprimés au prochain démarrage."
+        return None
 
     def describe(self) -> list[dict]:
         """État de tous les modèles, pour l'interface."""
@@ -352,11 +517,14 @@ class DownloadManager:
                 "size_mb": model.size_mb,
                 "kind": model.kind,
                 "recommended": model.recommended,
+                "available": _available(model),  # utile sur cet ordinateur (sinon, caché)
                 "installed": installed,
                 "status": "installe" if installed else "absent",
                 "progress": 0.0,
                 "error": "",
             }
+            if installed and _flag_path(model.id).exists():
+                item["status"] = "a_supprimer"  # supprimé au prochain démarrage
             if state and not installed and state.status in ("en_cours", "erreur"):
                 item["status"] = state.status
                 item["progress"] = (
@@ -365,6 +533,34 @@ class DownloadManager:
                 item["error"] = state.error
             items.append(item)
         return items
+
+
+def _available(model: CatalogModel) -> bool:
+    """Ce modèle a-t-il un sens sur cet ordinateur ? L'accélération NVIDIA
+    n'est proposée que sous Windows avec une carte NVIDIA."""
+    if model.kind == "cuda":
+        return acceleration.nvidia_supported()
+    return True
+
+
+def _flag_path(model_id: str) -> Path:
+    return MODELS_DIR / f"{model_id}.a-supprimer"
+
+
+def remove_flagged() -> None:
+    """Supprime les modèles dont la suppression a été remise au prochain
+    démarrage (fichiers alors en cours d'utilisation)."""
+    for flag in MODELS_DIR.glob("*.a-supprimer"):
+        model_id = flag.name[: -len(".a-supprimer")]
+        shutil.rmtree(MODELS_DIR / model_id, ignore_errors=True)
+        if not (MODELS_DIR / model_id).exists():
+            flag.unlink(missing_ok=True)
+
+
+def nvidia_libraries_dir() -> Path:
+    """Dossier des bibliothèques NVIDIA téléchargées (existe seulement une
+    fois l'« Accélération NVIDIA » installée)."""
+    return MODELS_DIR / NVIDIA_ID
 
 
 def _friendly_error(exc: Exception) -> str:

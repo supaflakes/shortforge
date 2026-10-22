@@ -299,12 +299,35 @@ def _weak_ending(word: Word, weak_words: set[str]) -> bool:
     return text in weak_words  # « de, » (avec ponctuation) n'en fait pas partie
 
 
+def _fits(lengths: list[float], space: float, limit: float, max_lines: int, extra: float = 0.0) -> bool:
+    """Ces mots tiennent-ils sur au plus `max_lines` lignes de longueur
+    `limit` (0 = pas de limite) ? Un mot plus long que la limite occupe une
+    ligne à lui seul. `extra` : part de la longueur du mot le plus long de la
+    ligne ajoutée à la ligne (le mot prononcé agrandi, dans la vidéo)."""
+    if not limit:
+        return True
+    lines, current, widest = 1, None, 0.0  # longueur de la ligne en cours (None : vide)
+    for length in lengths:
+        if current is None:
+            current, widest = length, length
+        elif current + space + length + extra * max(widest, length) <= limit + 1e-9:
+            current += space + length
+            widest = max(widest, length)
+        else:
+            lines += 1
+            current, widest = length, length
+            if lines > max_lines:
+                return False
+    return True
+
+
 def _balanced_chunks(
     words: list[Word], max_words: int, limit: float, lengths: list[float], space: float = 1,
-    weak: Optional[list[bool]] = None,
+    weak: Optional[list[bool]] = None, max_lines: int = 1, extra: float = 0.0,
 ) -> list[list[Word]]:
     """Coupe une phrase en sous-titres d'au plus `max_words` mots et d'une
-    longueur d'au plus `limit` (0 = pas de limite).
+    longueur d'au plus `limit` (0 = pas de limite) par ligne, sur au plus
+    `max_lines` lignes.
 
     La longueur d'un sous-titre est la somme des longueurs de ses mots plus
     les espaces : en caractères (lengths = nombre de lettres, space = 1) ou en
@@ -333,7 +356,7 @@ def _balanced_chunks(
             count = end - start
             if start < end - 1 and pauses[start]:
                 inner_pauses += 1
-            if limit and length > limit + 1e-9 and count > 1:
+            if limit and count > 1 and not _fits(lengths[start:end], space, limit, max_lines, extra):
                 break  # ajouter des mots ne fera que rallonger
             prev = best[start]
             awkward = inner_pauses * INNER_PAUSE_COST + (WEAK_ENDING_COST if end < n and weak[end - 1] else 0)
@@ -366,12 +389,17 @@ def build_cues(
     options: ExportOptions,
     measure: Optional[Callable[[str], float]] = None,
     max_width: float = 0.0,
+    max_lines: int = 1,
+    highlight_extra: float = 0.0,
 ) -> list[Cue]:
     """Découpe le texte en sous-titres.
 
     La longueur d'un sous-titre est limitée en caractères (options.max_chars),
     ou, si `measure` est donné, en largeur à l'écran : `measure(texte)` renvoie
-    la largeur d'un texte, qui ne doit pas dépasser `max_width` (0 = pas de limite).
+    la largeur d'un texte, qui ne doit pas dépasser `max_width` (0 = pas de
+    limite) par ligne, sur au plus `max_lines` lignes. `highlight_extra` :
+    part de la largeur du mot le plus large d'une ligne ajoutée à la ligne
+    (le mot prononcé agrandi dans la vidéo).
     """
     max_words = max(1, int(options.words_per_subtitle))
 
@@ -388,7 +416,8 @@ def build_cues(
     for phrase in _phrases(transcript, options):
         lengths = [measure(shown(w)) for w in phrase]
         weak = [_weak_ending(w, weak_words) for w in phrase]
-        groups.extend(_balanced_chunks(phrase, max_words, limit, lengths, space, weak))
+        groups.extend(_balanced_chunks(phrase, max_words, limit, lengths, space, weak, max(1, int(max_lines)),
+                                       highlight_extra if measure is not len else 0.0))
 
     cues: list[Cue] = []
     for words in groups:

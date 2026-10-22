@@ -241,3 +241,30 @@ def test_encoders_endpoint(client):
     data = client.get("/api/encoders").json()
     assert set(data) == {"hardware", "name"}
     assert data["hardware"] is None or data["hardware"] in video.HARDWARE_ENCODERS
+
+
+def test_text_endpoint_gives_words_and_paragraphs(client, finished_job):
+    finished_job.transcript.has_speakers = True
+    for i, word in enumerate(finished_job.transcript.words):
+        word.speaker = 0 if i < 3 else 1
+    finished_job.names = {1: "Paul"}
+    data = client.get(f"/api/jobs/{finished_job.id}/text").json()
+    assert data["has_speakers"] is True
+    assert [w[3] for w in data["words"]] == "Bonjour à tous et merci.".split()
+    assert [w[0] for w in data["words"]] == [0, 1, 2, 3, 4]  # les numéros des mots
+    assert [w[4] for w in data["words"]] == [0, 0, 0, 1, 1]
+    assert data["paragraphs"] == [{"speaker": 0, "from": 0, "to": 3}, {"speaker": 1, "from": 3, "to": 5}]
+    # Deux personnes du même nom : leurs répliques sont fusionnées, comme dans les exports.
+    finished_job.names = {0: "Paul", 1: "Paul"}
+    data = client.get(f"/api/jobs/{finished_job.id}/text").json()
+    assert data["paragraphs"] == [{"speaker": 0, "from": 0, "to": 5}]
+    assert client.get("/api/jobs/inconnu/text").status_code == 404
+
+
+def test_info_and_status_tell_what_does_the_computing(client, finished_job):
+    assert client.get("/api/info").json()["engine"] in ("ctranslate2", "mlx")
+    data = client.get(f"/api/jobs/{finished_job.id}").json()
+    assert data["device"] in ("cpu", "cuda", "mlx") and isinstance(data["device_note"], str)
+    models_shown = client.get("/api/models").json()
+    nvidia = next(m for m in models_shown if m["id"] == "acceleration-nvidia")
+    assert nvidia["kind"] == "cuda" and isinstance(nvidia["available"], bool)

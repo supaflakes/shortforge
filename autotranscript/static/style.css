@@ -462,6 +462,7 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .meter.big { width: min(520px, 100%); }
 .progress-stage { font-weight: 500; }
 .progress-details { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; min-height: 18px; }
+.progress-device { max-width: 36em; }
 .progress-body .btn { margin-top: 10px; }
 
 /* Grandes étapes : faites (coche), en cours (point qui respire), à venir */
@@ -590,6 +591,18 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 }
 .sub-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .sub-svg text { white-space: pre; paint-order: stroke fill; stroke-linejoin: round; }
+/* Repères des zones cachées par les applications (TikTok, Reels, Shorts) */
+.safe-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.safe-svg rect.zone { fill: rgba(255, 90, 90, 0.14); stroke: rgba(255, 110, 110, 0.9); }
+.safe-svg text {
+  fill: #ffffff;
+  font-family: var(--font);
+  font-weight: 600;
+  paint-order: stroke fill;
+  stroke: rgba(0, 0, 0, 0.8);
+  stroke-linejoin: round;
+}
+.stage .select.small select { background: var(--stage-raised); }
 .exact-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; cursor: pointer; }
 .exact-label, .player-note {
   position: absolute;
@@ -958,6 +971,95 @@ kbd {
 .tip summary { cursor: pointer; font-weight: 500; }
 .tip ol { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
 .tip li { margin: 4px 0; }
+
+/* Fichier audio : l'aperçu de l'export est replié sous les réglages */
+.preview-fold { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.preview-fold .export-preview { flex: none; }
+.preview-fold .preview { min-height: 120px; max-height: 360px; }
+.preview-fold:not([open]) .export-preview { display: none; }
+
+/* ---------------------------------------------------------------------------
+   Texte cliquable (fichiers audio) : le texte complet, mot par mot
+   --------------------------------------------------------------------------- */
+
+.transcript-view { position: relative; gap: 8px; }
+.tr-head { flex: none; display: flex; align-items: center; gap: 12px; min-height: 36px; }
+.tr-title { font-size: 15px; font-weight: 600; }
+.tr-hint { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.transcript {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 24px 24px 8px;
+  border-radius: 12px;
+  background: var(--well);
+  font-size: 16px;
+  line-height: 1.75;
+}
+.tr-para {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  max-width: 84ch;
+  padding: 5px 0;
+}
+.tr-speaker {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 2px 74px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tr-para:first-child .tr-speaker { margin-top: 4px; }
+.tr-speaker .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--speaker, var(--track)); }
+.tr-time {
+  justify-self: end;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  cursor: pointer;
+}
+.tr-time:hover { background: var(--raised); color: var(--text); }
+.tr-text { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.w { padding: 1px 0; border-radius: 3px; cursor: pointer; transition: background 0.1s; }
+.w:hover { background: var(--raised-2); color: var(--text-strong); }
+.w.now { background: var(--accent-soft); color: var(--accent-text); }
+.w.doubt {
+  text-decoration: underline wavy var(--warn);
+  text-decoration-thickness: 1.5px;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 4px;
+}
+.w.doubt.current { background: var(--warn-soft); }
+.w.found { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
+.transcript ::selection { background: rgba(198, 240, 61, 0.35); color: var(--text-strong); }
+.tr-editor, .tr-editor:focus {
+  display: inline-block;
+  height: 28px;
+  margin: -3px 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text-strong);
+  font: inherit;
+  line-height: 28px;
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.tr-fix { position: absolute; z-index: 5; box-shadow: var(--shadow-lg), 0 0 0 1px var(--line); }
+.transcript-view .hint#tr-empty { padding: 8px 4px; }
 
 .export-preview { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .export-preview .hint { margin-bottom: 10px; }

@@ -71,21 +71,97 @@ function cueWords(cue, style) {
   return cue.words.length ? cue.words.map((w) => shownText(w.text, style)) : [shownText(cue.text, style)];
 }
 
-function neededWidth(cue, style) {
+// Ce qui dépasse du texte de chaque côté : contour, fond ou surligneur (_side_margin de subtitles.py).
+function sideMargin(style) {
   const C = studio.constants;
-  const words = cueWords(cue, style);
+  const margin = style.box ? C.box_padding : style.outline;
+  return style.highlight === "box" ? Math.max(margin, C.word_box_padding) : margin;
+}
+
+// Largeur d'une ligne de mots affichés, en multiples de la taille de police,
+// avec le contour (ou le fond) et l'agrandissement du mot prononcé (line_width de subtitles.py).
+function lineWidth(words, style) {
+  if (!words.length) return 0;
   let width = textWidth(words.join(" "), style.font);
   if (style.highlight === "scale") {
-    width += (C.highlight_scale - 1) * Math.max(...words.map((w) => textWidth(w, style.font)));
+    width += (studio.constants.highlight_scale - 1) * Math.max(...words.map((w) => textWidth(w, style.font)));
   }
-  let border = style.box ? C.box_padding : style.outline;
-  if (style.highlight === "box") border = Math.max(border, C.word_box_padding);
-  return width + 2 * border;
+  return width + 2 * sideMargin(style);
+}
+
+// Répartit les mots sur `count` lignes (jamais plus que de mots), la ligne la
+// plus large la plus étroite possible, puis les largeurs les plus égales
+// (_balanced_lines de subtitles.py : même calcul, même résultat).
+function balancedLines(words, count, style) {
+  const n = words.length;
+  count = Math.max(1, Math.min(count, n));
+  if (count === 1) return [words.slice()];
+  const widths = words.map((w) => textWidth(w, style.font));
+  const space = textWidth(" ", style.font);
+  const extra = style.highlight === "scale" ? studio.constants.highlight_scale - 1 : 0;
+  const margin = 2 * sideMargin(style);
+  const prefix = [0];
+  for (const w of widths) prefix.push(prefix[prefix.length - 1] + w);
+  // best[k][j] : [largeur de la ligne la plus large, somme des carrés, début de la dernière ligne]
+  const best = Array.from({ length: count + 1 }, () => Array.from({ length: n + 1 }, () => [Infinity, Infinity, -1]));
+  best[0][0] = [0, 0, -1];
+  for (let k = 1; k <= count; k++) {
+    for (let j = k; j <= n; j++) {
+      let widest = 0;
+      for (let i = j - 1; i >= k - 1; i--) { // la dernière ligne est words[i:j]
+        widest = Math.max(widest, widths[i]);
+        const previous = best[k - 1][i];
+        if (previous[0] === Infinity) continue;
+        const width = prefix[j] - prefix[i] + (j - i - 1) * space + extra * widest + margin;
+        const candidate = [Math.max(previous[0], width), previous[1] + width * width, i];
+        const current = best[k][j];
+        if (candidate[0] < current[0] || (candidate[0] === current[0] && candidate[1] < current[1])) best[k][j] = candidate;
+      }
+    }
+  }
+  const lines = [];
+  let j = n;
+  for (let k = count; k >= 1; k--) {
+    const i = best[k][j][2];
+    lines.push(words.slice(i, j));
+    j = i;
+  }
+  return lines.reverse();
+}
+
+// Les lignes d'un sous-titre : une seule si elle tient dans l'image à la
+// taille demandée, sinon le moins de lignes possible (au plus style.max_lines),
+// aux largeurs les plus égales ; si cela ne suffit pas, le texte sera réduit
+// (wrap_words de subtitles.py).
+function wrapWords(words, style) {
+  if (words.length <= 1) return [words.slice()];
+  const limit = style.usable_width / style.size;
+  const maxLines = Math.max(1, Math.min(Number(style.max_lines) || 1, words.length));
+  let lines = [words.slice()];
+  for (let count = 1; count <= maxLines; count++) {
+    lines = balancedLines(words, count, style);
+    if (Math.max(...lines.map((line) => lineWidth(line, style))) <= limit + 1e-9) break;
+  }
+  return lines;
+}
+
+function cueLines(cue, style) {
+  return wrapWords(cueWords(cue, style), style);
+}
+
+function neededWidth(cue, style) {
+  return Math.max(...cueLines(cue, style).map((line) => lineWidth(line, style)));
+}
+
+// Taille de police pour ces lignes : celle du style, réduite si la ligne la
+// plus large déborderait de l'image (size_for_lines de subtitles.py).
+function sizeForLines(lines, style) {
+  const width = Math.max(...lines.map((line) => lineWidth(line, style)));
+  return width <= 0 ? style.size : Math.min(style.size, style.usable_width / width);
 }
 
 function cueSize(cue, style) {
-  const width = neededWidth(cue, style);
-  return width <= 0 ? style.size : Math.min(style.size, style.usable_width / width);
+  return sizeForLines(cueLines(cue, style), style);
 }
 
 const centiseconds = (seconds) => Math.round(Math.max(seconds, 0) * 100);
@@ -112,14 +188,32 @@ function introMs(style) {
   return { pop: 2 * C.pop_step_ms, fade: C.fade_ms }[style.animation] || 0;
 }
 
-// Rectangle du surligneur derrière le mot n° index (word_box de subtitles.py).
-function wordBox(words, index, style, em, cx, cy) {
+// Lignes de base de chaque ligne d'un sous-titre centré sur cy, comme libass :
+// les lignes (de hauteur em × line_height) sont empilées autour du centre.
+function lineBaselines(count, style, em, cy) {
+  const font = studio.fonts[style.font];
+  const height = em * font.line_height;
+  const top = cy - (count * height) / 2;
+  return Array.from({ length: count }, (_, k) => top + k * height + em * font.ascent);
+}
+
+// Rectangle du surligneur derrière le mot n° index, qui compte tous les mots,
+// ligne après ligne (word_box de subtitles.py).
+function wordBox(lines, index, style, em, cx, cy) {
   const C = studio.constants;
   const font = studio.fonts[style.font];
-  let left = cx - (textWidth(words.join(" "), style.font) * em) / 2;
-  if (index) left += textWidth(words.slice(0, index).join(" ") + " ", style.font) * em;
-  const right = left + textWidth(words[index], style.font) * em;
-  const baseline = cy - (em * font.line_height) / 2 + em * font.ascent;
+  let row = 0;
+  let first = 0;
+  for (row = 0; row < lines.length; row++) {
+    if (index < first + lines[row].length) break;
+    first += lines[row].length;
+  }
+  const line = lines[Math.min(row, lines.length - 1)];
+  const position = index - first;
+  let left = cx - (textWidth(line.join(" "), style.font) * em) / 2;
+  if (position) left += textWidth(line.slice(0, position).join(" ") + " ", style.font) * em;
+  const right = left + textWidth(line[position], style.font) * em;
+  const baseline = lineBaselines(lines.length, style, em, cy)[Math.min(row, lines.length - 1)];
   const pad = C.word_box_padding * em;
   const side = Math.min(C.word_box_padding, C.word_box_space_share * textWidth(" ", style.font)) * em;
   return [left - side, baseline - em * font.cap_height - pad, right + side, baseline + pad];
@@ -179,22 +273,40 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // `active` : mot mis en couleur ; `spoken` : mot prononcé (avec « mots un par
 // un », les suivants sont cachés mais gardent leur place) ; `boxed` : mot sur
 // le surligneur, sans contour ni ombre (-1 = aucun).
-function fillText(textEl, words, active, spoken, boxed, em, style, shadow, colors = []) {
+// `lines` : les mots affichés, ligne par ligne ; chaque ligne est un tspan
+// placé à sa ligne de base (`baselines`), centré sur cx, qui contient un
+// tspan par mot.
+function fillText(textEl, lines, active, spoken, boxed, em, style, shadow, colors = [], cx = 0, baselines = []) {
   const C = studio.constants;
   textEl.replaceChildren();
-  words.forEach((word, i) => {
-    const tspan = document.createElementNS(SVG_NS, "tspan");
-    tspan.textContent = word + (i + 1 < words.length ? " " : "");
-    // Un mot mis en couleur à la main garde sa couleur, même prononcé (word_color de subtitles.py).
-    if (!shadow && colors[i]) tspan.setAttribute("fill", colors[i]);
-    if (i === active) {
-      if (!shadow && !colors[i]) tspan.setAttribute("fill", style.highlight_color);
-      if (style.highlight === "scale") tspan.setAttribute("font-size", (em * C.highlight_scale).toFixed(2));
-    }
-    if (style.reveal && spoken >= 0 && i > spoken) tspan.setAttribute("visibility", "hidden");
-    if (i === boxed) tspan.setAttribute(shadow ? "visibility" : "stroke", shadow ? "hidden" : "none");
-    textEl.append(tspan);
+  let i = 0;
+  lines.forEach((line, row) => {
+    const lineEl = document.createElementNS(SVG_NS, "tspan");
+    lineEl.setAttribute("x", cx);
+    lineEl.setAttribute("y", (baselines[row] ?? 0).toFixed(2));
+    line.forEach((word, column) => {
+      const tspan = document.createElementNS(SVG_NS, "tspan");
+      tspan.textContent = word + (column + 1 < line.length ? " " : "");
+      // Un mot mis en couleur à la main garde sa couleur, même prononcé (word_color de subtitles.py).
+      if (!shadow && colors[i]) tspan.setAttribute("fill", colors[i]);
+      if (i === active) {
+        if (!shadow && !colors[i]) tspan.setAttribute("fill", style.highlight_color);
+        if (style.highlight === "scale") tspan.setAttribute("font-size", (em * C.highlight_scale).toFixed(2));
+      }
+      if (style.reveal && spoken >= 0 && i > spoken) tspan.setAttribute("visibility", "hidden");
+      if (i === boxed) tspan.setAttribute(shadow ? "visibility" : "stroke", shadow ? "hidden" : "none");
+      lineEl.append(tspan);
+      i += 1;
+    });
+    textEl.append(lineEl);
   });
+}
+
+// Largeur de la ligne la plus large d'un texte dessiné par fillText (en pixels de la vidéo).
+function widestLine(textEl) {
+  let width = 0;
+  for (const line of textEl.children) width = Math.max(width, line.getComputedTextLength());
+  return width;
 }
 
 function drawOverlay(force = false) {
@@ -213,7 +325,8 @@ function drawOverlay(force = false) {
   const font = studio.fonts[style.font];
   const cue = studio.cues[index];
   const { width: W, height: H } = studio.video;
-  const em = cueSize(cue, style) * W; // taille de police en pixels de la vidéo
+  const lines = cueLines(cue, style); // les mots affichés, ligne par ligne
+  const em = sizeForLines(lines, style) * W; // taille de police en pixels de la vidéo
   const fs = em * font.line_height; // hauteur de ligne de libass
   const cx = W / 2;
   const cy = H * (1 - style.position);
@@ -225,25 +338,24 @@ function drawOverlay(force = false) {
 
   if (force || key !== studio.drawnKey) {
     studio.drawnKey = key;
-    const words = cueWords(cue, style);
     const colors = cue.words.map((w) => w.color || "");
-    const baseline = cy - fs / 2 + font.ascent * em;
+    const baselines = lineBaselines(lines.length, style, em, cy);
     const text = $("sub-text");
     const shadowText = $("sub-shadow-text");
     for (const node of [text, shadowText]) {
       node.setAttribute("x", cx);
-      node.setAttribute("y", baseline.toFixed(2));
+      node.setAttribute("y", baselines[0].toFixed(2));
       node.setAttribute("font-family", `AT-${style.font}`);
       node.setAttribute("font-size", em.toFixed(2));
     }
     const boxedWord = boxed ? spoken : -1;
-    fillText(text, words, active, spoken, boxedWord, em, style, false, colors);
+    fillText(text, lines, active, spoken, boxedWord, em, style, false, colors, cx, baselines);
     text.setAttribute("fill", cueColor(cue, style));
 
     // Surligneur : fond arrondi derrière le mot prononcé.
     const wordBoxEl = $("sub-word-box");
     if (boxed) {
-      const [x0, y0, x1, y1] = wordBox(words, spoken, style, em, cx, cy);
+      const [x0, y0, x1, y1] = wordBox(lines, spoken, style, em, cx, cy);
       const radius = Math.min(C.word_box_radius * em, (x1 - x0) / 2, (y1 - y0) / 2);
       for (const [name, value] of [["x", x0], ["y", y0], ["width", x1 - x0], ["height", y1 - y0], ["rx", radius], ["ry", radius]]) {
         wordBoxEl.setAttribute(name, value.toFixed(2));
@@ -258,11 +370,11 @@ function drawOverlay(force = false) {
     const shadowGroup = $("sub-shadow");
     if (style.box) {
       const pad = C.box_padding * em;
-      const width = text.getComputedTextLength();
+      const width = widestLine(text); // un seul fond autour de toutes les lignes
       box.setAttribute("x", (cx - width / 2 - pad).toFixed(2));
-      box.setAttribute("y", (cy - fs / 2 - pad).toFixed(2));
+      box.setAttribute("y", (cy - (lines.length * fs) / 2 - pad).toFixed(2));
       box.setAttribute("width", (width + 2 * pad).toFixed(2));
-      box.setAttribute("height", (fs + 2 * pad).toFixed(2));
+      box.setAttribute("height", (lines.length * fs + 2 * pad).toFixed(2));
       box.setAttribute("fill", style.box_color);
       box.setAttribute("fill-opacity", style.box_opacity);
       box.removeAttribute("visibility");
@@ -276,7 +388,7 @@ function drawOverlay(force = false) {
         node.setAttribute("stroke-width", (2 * outline).toFixed(2));
       }
       if (style.shadow) {
-        fillText(shadowText, words, active, spoken, boxedWord, em, style, true, colors);
+        fillText(shadowText, lines, active, spoken, boxedWord, em, style, true, colors, cx, baselines);
         shadowText.setAttribute("fill", "#000");
         const offset = C.shadow_offset * em;
         shadowGroup.setAttribute("transform", `translate(${offset.toFixed(2)} ${offset.toFixed(2)})`);
@@ -322,6 +434,7 @@ function updateTimeUi() {
   $("playhead").style.left = `${percent}%`;
   $("wave-played").style.clipPath = `inset(0 ${(100 - percent).toFixed(2)}% 0 0)`; // partie déjà lue
   $("play-icon").setAttribute("d", videoEl().paused ? "M8 5v14l11-7z" : "M6 5h4v14H6zM14 5h4v14h-4z");
+  syncTranscript(t); // le texte cliquable suit la lecture (fichiers audio : transcript.js)
 }
 
 function seekTo(t) {
@@ -528,6 +641,98 @@ async function showExact() {
 }
 
 // ---------------------------------------------------------------------------
+// Repères : les zones de l'image souvent cachées par l'interface des
+// applications (boutons, nom, légende, barres), pour placer le sous-titre en
+// dehors. Dessinés sur l'aperçu seulement, jamais dans la vidéo. Valeurs
+// approximatives (en part de la largeur et de la hauteur d'une vidéo
+// verticale) : l'interface varie selon le téléphone et les versions.
+// ---------------------------------------------------------------------------
+
+const SAFE_ZONES = {
+  tiktok: {
+    name: "TikTok",
+    zones: [
+      { x: 0, y: 0, w: 1, h: 0.1, label: "Haut de l'écran" },
+      { x: 0.84, y: 0.45, w: 0.16, h: 0.39, label: "Boutons" },
+      { x: 0, y: 0.76, w: 0.84, h: 0.17, label: "Nom, légende, musique" },
+      { x: 0, y: 0.93, w: 1, h: 0.07, label: "Barre de navigation" },
+    ],
+  },
+  instagram: {
+    name: "Instagram Reels",
+    zones: [
+      { x: 0, y: 0, w: 1, h: 0.08, label: "Haut de l'écran" },
+      { x: 0.85, y: 0.52, w: 0.15, h: 0.36, label: "Boutons" },
+      { x: 0, y: 0.78, w: 0.85, h: 0.15, label: "Nom, légende, audio" },
+      { x: 0, y: 0.93, w: 1, h: 0.07, label: "Barre de navigation" },
+    ],
+  },
+  facebook: {
+    name: "Facebook Reels",
+    zones: [
+      { x: 0, y: 0, w: 1, h: 0.1, label: "Haut de l'écran" },
+      { x: 0.85, y: 0.5, w: 0.15, h: 0.38, label: "Boutons" },
+      { x: 0, y: 0.76, w: 0.85, h: 0.17, label: "Nom, légende" },
+      { x: 0, y: 0.93, w: 1, h: 0.07, label: "Barre de navigation" },
+    ],
+  },
+  youtube: {
+    name: "YouTube Shorts",
+    zones: [
+      { x: 0, y: 0, w: 1, h: 0.09, label: "Haut de l'écran" },
+      { x: 0.85, y: 0.5, w: 0.15, h: 0.38, label: "Boutons" },
+      { x: 0, y: 0.79, w: 0.85, h: 0.13, label: "Chaîne, titre" },
+      { x: 0, y: 0.92, w: 1, h: 0.08, label: "Barre de navigation" },
+    ],
+  },
+};
+
+function renderSafeZones() {
+  const svg = $("safe-svg");
+  const choice = SAFE_ZONES[$("safe-zone").value];
+  if (!studio.video || !choice) {
+    svg.setAttribute("hidden", ""); // (un élément SVG n'a pas la propriété « hidden »)
+    svg.replaceChildren();
+    return;
+  }
+  const { width: W, height: H } = studio.video;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const make = (tag, attrs) => {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    return node;
+  };
+  const step = W / 36;
+  const defs = make("defs", {});
+  const pattern = make("pattern", { id: "safe-hatch", patternUnits: "userSpaceOnUse", width: step, height: step,
+    patternTransform: "rotate(45)" });
+  pattern.append(make("line", { x1: 0, y1: 0, x2: 0, y2: step, stroke: "rgba(255, 110, 110, 0.55)", "stroke-width": W / 540 }));
+  defs.append(pattern);
+  svg.replaceChildren(defs);
+  const fontSize = W * 0.028;
+  for (const zone of choice.zones) {
+    const x = zone.x * W;
+    const y = zone.y * H;
+    const w = zone.w * W;
+    const h = zone.h * H;
+    svg.append(make("rect", { class: "zone", x, y, width: w, height: h, "stroke-width": W / 540 }));
+    svg.append(make("rect", { x, y, width: w, height: h, fill: "url(#safe-hatch)" }));
+    const label = make("text", { x: x + w / 2, y: y + h / 2, "font-size": fontSize, "text-anchor": "middle",
+      "dominant-baseline": "middle", "stroke-width": fontSize / 6 });
+    if (w < W * 0.3) { // colonne étroite (boutons) : texte vertical
+      label.setAttribute("transform", `rotate(-90 ${x + w / 2} ${y + h / 2})`);
+    }
+    label.textContent = zone.label;
+    svg.append(label);
+  }
+  const title = make("text", { x: W / 2, y: H * 0.05, "font-size": fontSize, "text-anchor": "middle",
+    "dominant-baseline": "middle", "stroke-width": fontSize / 6 });
+  title.textContent = `${choice.name} : zones souvent cachées (repères approximatifs)`;
+  svg.append(title);
+  svg.removeAttribute("hidden");
+}
+
+// ---------------------------------------------------------------------------
 // Style
 // ---------------------------------------------------------------------------
 
@@ -542,6 +747,7 @@ function readStyleControls() {
   style.highlight = radioValue("vs-highlight");
   style.size = Number($("vs-size").value) / 100;
   style.position = Number($("vs-pos").value) / 100;
+  style.max_lines = Number(radioValue("vs-lines")) || 2;
   style.color = $("vs-color").value;
   style.highlight_color = $("vs-highlight-color").value;
   style.outline_color = $("vs-outline-color").value;
@@ -560,6 +766,7 @@ function writeStyleControls(style) {
   setRadio("vs-highlight", style.highlight);
   $("vs-size").value = style.size * 100;
   $("vs-pos").value = Math.round(style.position * 100);
+  setRadio("vs-lines", String(style.max_lines || 2));
   $("vs-color").value = style.color.toLowerCase();
   $("vs-highlight-color").value = style.highlight_color.toLowerCase();
   $("vs-outline-color").value = style.outline_color.toLowerCase();
@@ -605,7 +812,7 @@ function renderSpeakerColorControls() {
 
 // Les noms des personnes ont changé (app.js) : étiquettes mises à jour sur place.
 function speakerNamesChanged() {
-  for (const node of document.querySelectorAll(".vs-speaker-label[data-speaker], .cue-who[data-speaker]")) {
+  for (const node of document.querySelectorAll(".vs-speaker-label[data-speaker], .cue-who[data-speaker], .tr-name[data-speaker]")) {
     node.textContent = speakerName(Number(node.dataset.speaker));
   }
   for (const node of document.querySelectorAll(".cue-speaker[data-speaker], .timeline-cues span[data-speaker]")) {
@@ -627,8 +834,8 @@ function updateStyleLabels() {
   $("vs-font").style.fontFamily = `"AT-${style.font}", var(--font)`;
 }
 
-// Réglages qui changent la largeur du texte, donc le découpage.
-const WIDTH_FIELDS = ["font", "size", "uppercase", "highlight", "outline", "box"];
+// Réglages qui changent la largeur du texte (ou le nombre de lignes), donc le découpage.
+const WIDTH_FIELDS = ["font", "size", "uppercase", "highlight", "outline", "box", "max_lines"];
 
 function setStyle(style) {
   const previous = studio.style;
@@ -957,6 +1164,7 @@ function openSearch() {
 function closeSearch() {
   $("search-box").hidden = true;
   for (const item of $("cue-list").querySelectorAll(".cue.found")) item.classList.remove("found");
+  for (const span of $("transcript").querySelectorAll(".w.found")) span.classList.remove("found");
 }
 
 function searchChanged() {
@@ -1016,7 +1224,10 @@ function goToMatch(index) {
     videoEl().pause();
     seekTo(match.start + 0.01);
   }
-  if (!studio.video) return;
+  if (!studio.video) {
+    highlightTranscriptMatch(match.ids); // texte cliquable (transcript.js)
+    return;
+  }
   for (const item of $("cue-list").querySelectorAll(".cue.found")) item.classList.remove("found");
   const cueIndex = findCueByWordId(match.ids[0]);
   if (cueIndex >= 0) {
@@ -1517,6 +1728,7 @@ function saveVideoPrefs() {
   try {
     localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify({
       style: studio.style, cutting: cuttingOptions(), hardware: studio.useHardware, word_color: studio.wordColor,
+      safe_zone: $("safe-zone").value,
     }));
   } catch {
     /* stockage indisponible : sans importance */
@@ -1581,6 +1793,7 @@ async function initStudio() {
   showWordsPerSubtitle();
   if (prefs.hardware !== undefined) studio.useHardware = Boolean(prefs.hardware);
   if (typeof prefs.word_color === "string" && /^#[0-9A-Fa-f]{6}$|^$/.test(prefs.word_color)) studio.wordColor = prefs.word_color.toUpperCase();
+  if (prefs.safe_zone && SAFE_ZONES[prefs.safe_zone]) $("safe-zone").value = prefs.safe_zone;
   studio.style = style;
   writeStyleControls(style);
   renderPresets();
@@ -1596,7 +1809,11 @@ async function initStudio() {
   }
   const styleInputs = ["vs-font", "vs-size", "vs-pos", "vs-color", "vs-highlight-color",
     "vs-outline-color", "vs-box-color", "vs-outline", "vs-reveal", "vs-upper", "vs-shadow", "vs-box"].map($);
-  styleInputs.push(...document.querySelectorAll('input[name="vs-highlight"], input[name="vs-animation"]'));
+  styleInputs.push(...document.querySelectorAll('input[name="vs-highlight"], input[name="vs-animation"], input[name="vs-lines"]'));
+  $("safe-zone").addEventListener("change", () => {
+    saveVideoPrefs();
+    renderSafeZones();
+  });
   for (const input of styleInputs) {
     input.addEventListener("input", () => setStyle(readStyleControls()));
   }
@@ -1706,6 +1923,10 @@ function onStudioKey(event) {
     } else if (!typing && studio.video && key === "y") {
       event.preventDefault();
       redoEdit();
+    } else if (!typing && !studio.video && (key === "z" || key === "y")) { // texte cliquable (transcript.js)
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) redoTranscript();
+      else undoTranscript();
     }
     return;
   }
@@ -1779,6 +2000,7 @@ function setupStudio(job) {
     $("sub-svg").setAttribute("viewBox", `0 0 ${info.width} ${info.height}`);
     $("result-card").classList.toggle("landscape", info.width > info.height);
     fitPlayer();
+    renderSafeZones();
     $("player-note").hidden = info.playable || !job.result.has_file;
     $("render-btn").disabled = !job.result.has_file; // sans le fichier, pas de vidéo à créer
     $("exact-btn").disabled = !job.result.has_file;
@@ -1839,6 +2061,7 @@ function resetStudio() {
   studio.timelineIndex = -1;
   $("result-card").classList.remove("landscape");
   $("sub-group").setAttribute("visibility", "hidden");
+  $("safe-svg").setAttribute("hidden", "");
   $("cue-list").replaceChildren();
   $("timeline-cues").replaceChildren();
   $("speakers-bar").hidden = true;

@@ -1,24 +1,22 @@
-## Nouveautés de la version 2.7.0
+## Nouveautés de la version 2.8.0
 
-- **Corrections gardées** : les sous-titres corrigés à la main, les mots en couleur et le
-  style sont enregistrés avec la transcription, et retrouvés en la rouvrant depuis l'accueil.
-  Une correction du texte d'un sous-titre est aussi reportée dans le texte exporté (Texte,
-  Word, Dialogue) ; Ctrl+Z l'annule partout.
-- **Fichier lu là où il est** : dans la fenêtre de l'application, le fichier audio ou vidéo
-  n'est plus copié (plus d'étape « Envoi »), et une transcription rouverte retrouve sa vidéo
-  tant que le fichier n'a pas été déplacé.
-- **Mots en couleur** : le pinceau à droite d'un sous-titre permet de mettre un mot clé en
-  couleur, gardée dans la vidéo même pendant qu'il est prononcé.
-- **Création de la vidéo avec la carte graphique** (NVIDIA, AMD, Intel, puce Apple) quand
-  elle est disponible : bien plus rapide, qualité équivalente, repli automatique sur le
-  processeur.
-- **Prévenu quand c'est terminé** : un son, et une notification si la fenêtre n'est pas au
-  premier plan.
-- **Pas de mise en veille** pendant un calcul, et **confirmation avant de fermer**
-  l'application pendant une transcription ou la création d'une vidéo.
-- Et depuis la version 2.6.0 : lecteur audio avec forme d'onde, historique des
-  transcriptions, annuler/rétablir, recherche dans le texte, couleur par personne, thème
-  clair.
+- **Texte cliquable pour les fichiers audio** : le texte complet suit la lecture. Un clic
+  sur un mot va à ce moment, un double-clic le corrige, une sélection de plusieurs mots
+  corrige tout le passage (Ctrl+Z pour annuler). Les corrections sont reportées dans le
+  texte exporté.
+- **Sous-titres sur deux lignes** : un sous-titre trop large pour l'image passe à la ligne
+  (une, deux ou trois lignes au plus, au choix) au lieu d'être réduit.
+- **Repères TikTok, Instagram Reels, Facebook Reels, YouTube Shorts** : les zones de l'image
+  souvent cachées par ces applications (boutons, légende, barres) s'affichent sur l'aperçu,
+  pour placer le sous-titre au bon endroit.
+- **Transcription par la carte graphique NVIDIA** (Windows) : installez « Accélération
+  NVIDIA » dans la liste des modèles, et la transcription est plusieurs fois plus rapide.
+- **Transcription par la puce Apple** (Mac à puce M1, M2, M3…) : utilisée automatiquement,
+  bien plus rapide que le processeur.
+- L'écran de progression indique ce qui fait le calcul (processeur, carte graphique NVIDIA
+  ou puce Apple).
+- Et depuis la version 2.7.0 : corrections gardées avec la transcription, fichier lu là où
+  il est, mots en couleur, création de la vidéo avec la carte graphique, notifications.
 
 ## Installer Auto Transcript sur Windows
 

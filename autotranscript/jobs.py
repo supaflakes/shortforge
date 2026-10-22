@@ -17,7 +17,7 @@ from . import history, models
 from .audio import SAMPLE_RATE, AudioError, decode_audio, peaks
 from .awake import keep_awake
 from .diarize import DiarizationCancelled, DiarizationError, diarize
-from .engine import TranscriptionCancelled, WhisperEngine, detect_speech
+from .engine import TranscriptionCancelled, create_engine, detect_speech
 from .exporters import Cue
 from .subtitles import SubtitleStyle, cues_from_json
 from .transcript import Transcript, assign_speakers, fit_words_to_speech
@@ -104,7 +104,7 @@ class Job:
 class JobManager:
     def __init__(self, downloads: models.DownloadManager) -> None:
         self.downloads = downloads
-        self.whisper = WhisperEngine()
+        self.whisper = create_engine()  # processeur, carte NVIDIA ou puce Apple (acceleration.py)
         self._jobs: "OrderedDict[str, Job]" = OrderedDict()
         self._lock = threading.Lock()
         self._run_lock = threading.Lock()  # une seule transcription à la fois

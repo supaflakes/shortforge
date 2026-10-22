@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, history, models, review, subtitles, video
+from . import __version__, acceleration, history, models, review, subtitles, video
 
 from .exporters import (
     FORMATS,
@@ -30,12 +30,13 @@ from .exporters import (
     clean_subtitle_text,
     export,
     export_filename,
+    speaker_name,
 )
 from .fonts import DEFAULT_WIDTH, all_fonts
 from .jobs import Job, JobManager, JobOptions
 from .languages import LANGUAGES, language_name
 from .subtitles import SubtitleStyle, cue_to_json, cues_from_json, max_text_width, measure_for
-from .transcript import Word, speaker_blocks
+from .transcript import Block, Word, paragraphs, speaker_blocks
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 API_HEADER = "x-auto-transcript"
@@ -59,6 +60,7 @@ async def info(request: Request) -> Response:
             "version": __version__,
             "languages": [{"code": c, "name": n} for c, n in LANGUAGES],
             "models_dir": str(models.MODELS_DIR),
+            "engine": acceleration.engine_name(),  # « ctranslate2 » (faster-whisper) ou « mlx » (puce Apple)
         }
     )
 
@@ -103,8 +105,8 @@ async def delete_model(request: Request) -> Response:
         return _error("Ce modèle est utilisé par une transcription en cours : attendez la fin "
                       "ou annulez-la.", 409)
     jobs.whisper.unload(model_id)
-    await run_in_threadpool(downloads.delete, model_id)  # attend la fin d'un téléchargement annulé
-    return JSONResponse({"ok": True})
+    note = await run_in_threadpool(downloads.delete, model_id)  # attend la fin d'un téléchargement annulé
+    return JSONResponse({"ok": True, "note": note or ""})
 
 
 # --------------------------------------------------------------------------
@@ -251,7 +253,8 @@ async def job_status(request: Request) -> Response:
         "stage_progress": job.stage_progress,
         "eta_seconds": job.eta_seconds,
         "error": job.error,
-        "device": jobs.whisper.device,
+        "device": jobs.whisper.device,  # « cpu », « cuda » (carte NVIDIA) ou « mlx » (puce Apple)
+        "device_note": jobs.whisper.device_note,  # pourquoi la carte graphique n'est pas utilisée (ou rien)
         "elapsed": (
             (job.finished_at or 0) - job.started_at
             if job.started_at and job.finished_at
@@ -320,6 +323,38 @@ def _remember(job: Job) -> None:
         except Exception:  # disque plein, dossier en lecture seule… : le texte reste en mémoire
             traceback.print_exc()
 
+
+
+def _text_layout(job: Job) -> dict:
+    """Le texte mot par mot (numéro, horaires, texte, personne, vérifié) et sa
+    mise en paragraphes (comme dans les exports : une réplique par personne,
+    coupée en paragraphes lisibles), pour le texte cliquable de la page."""
+    transcript = job.transcript
+    words = list(transcript.words)
+    if transcript.has_speakers:
+        options = ExportOptions(names=dict(job.names))
+        blocks = speaker_blocks(words, lambda s: speaker_name(options, s))
+    else:
+        blocks = [Block(None, words)] if words else []
+    layout = []
+    position = 0
+    for block in blocks:
+        for paragraph in paragraphs(block.words):
+            layout.append({"speaker": block.speaker, "from": position, "to": position + len(paragraph)})
+            position += len(paragraph)
+    return {
+        "has_speakers": transcript.has_speakers,
+        "words": [[w.id, round(w.start, 3), round(w.end, 3), w.text, w.speaker, w.checked] for w in words],
+        "paragraphs": layout,
+    }
+
+
+async def job_text(request: Request) -> Response:
+    """Le texte complet, mot par mot, pour le texte cliquable (fichiers audio)."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    return JSONResponse(await run_in_threadpool(_text_layout, job))
 
 
 async def search_job(request: Request) -> Response:
@@ -570,7 +605,8 @@ async def make_cues(request: Request) -> Response:
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Réglages invalides : {exc}")
     cues = await run_in_threadpool(
-        build_cues, job.transcript, options, measure_for(style), max_text_width(style)
+        build_cues, job.transcript, options, measure_for(style), max_text_width(style), style.max_lines,
+        subtitles.highlight_extra(style),
     )
     return JSONResponse({"cues": [cue_to_json(c) for c in cues]})
 
@@ -727,6 +763,7 @@ routes = [
     Route("/api/jobs/{job_id}/cues", set_cues, methods=["PUT"]),
     Route("/api/file-info", file_info),
     Route("/api/jobs/{job_id}/search", search_job),
+    Route("/api/jobs/{job_id}/text", job_text),
     Route("/api/jobs/{job_id}/media", media_file),
     Route("/api/history", list_history),
     Route("/api/history/{job_id}", delete_history, methods=["DELETE"]),
@@ -752,6 +789,8 @@ routes = [
 @contextlib.asynccontextmanager
 async def lifespan(app):
     video.cleanup_old_work_dirs()
+    models.remove_flagged()  # suppressions remises au démarrage (bibliothèques NVIDIA en cours d'utilisation)
+    acceleration.prepare_nvidia_libraries(models.nvidia_libraries_dir())
     yield
     jobs.cleanup()  # vidéos et fichiers de travail supprimés à la fermeture
 
