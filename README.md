@@ -8,9 +8,10 @@ Ce que l'application sait faire :
 
 - transcrire un fichier audio (MP3, WAV, M4A…) ou vidéo (MP4, MOV, MKV…) ;
 - **incruster des sous-titres animés dans une vidéo**, façon TikTok : le mot prononcé
-  s'allume en couleur, chaque sous-titre apparaît en « pop », avec des styles prêts à
-  l'emploi. Vous corrigez le texte, vous choisissez le style, et l'application crée la
-  vidéo finale, en qualité identique à l'original ;
+  s'allume en couleur ou sur un fond de couleur, les mots peuvent apparaître un par un,
+  chaque sous-titre apparaît en « pop », avec des styles prêts à l'emploi. Vous corrigez
+  le texte (directement sur la vidéo si vous voulez), vous choisissez le style, et
+  l'application crée la vidéo finale, en qualité identique à l'original ;
 - **distinguer les personnes** qui parlent (Personne 1, Personne 2…), et vous laisser
   les renommer (« Marie », « Paul »…) ;
 - **signaler les mots douteux** (mal entendus, noms propres incertains, mots répétés) :
@@ -104,6 +105,10 @@ deux : la vidéo à gauche, les réglages à droite.
 - **Aperçu en direct** : la vidéo avec ses sous-titres, comme dans la vidéo finale. La
   frise sous la vidéo montre chaque sous-titre ; cliquez dessus pour vous déplacer. Le
   bouton **« Aperçu exact »** montre l'image réellement calculée.
+- **Directement sur la vidéo** : **double-cliquez sur le sous-titre** pour corriger son
+  texte sur place (Entrée pour valider, Échap pour annuler), ou **faites-le glisser** vers
+  le haut ou le bas pour changer sa hauteur à l'écran. Un clic ailleurs sur la vidéo lance
+  ou arrête la lecture.
 - **Onglet Texte** : en haut, le découpage : le nombre de mots maximum par sous-titre
   (boutons − et + ; 2 à 4 pour un style TikTok), la ponctuation, les pauses. Les
   sous-titres sont refaits aussitôt ; après des corrections à la main, cliquez plutôt sur
@@ -112,11 +117,13 @@ deux : la vidéo à gauche, les réglages à droite.
   corriger (ses horaires apparaissent alors aussi), sur l'horaire pour aller à ce moment.
   Les icônes à droite coupent le sous-titre en deux, le fusionnent avec le suivant ou le
   suppriment. Un sous-titre ne déborde jamais de l'image.
-- **Onglet Style** : des styles prêts à l'emploi (*Hormozi*, *MrBeast*, *Néon*,
-  *Fond noir*, *Impact*), puis la police, la taille, la hauteur à l'écran, les couleurs,
-  le contour, l'ombre ou un fond derrière le texte. Le **mot prononcé** peut s'afficher en
-  couleur et un peu plus gros, et chaque sous-titre peut apparaître en **« pop »** ou en
-  fondu. Le style est mémorisé pour la prochaine fois.
+- **Onglet Style** : des styles prêts à l'emploi (*Hormozi*, *MrBeast*, *Surligneur*,
+  *Mot à mot*, *Néon*, *Marqueur*, *Fond noir*, *Impact*), puis la police (8 au choix), la
+  taille, la hauteur à l'écran, les couleurs, le contour, l'ombre ou un fond derrière le
+  texte. Le **mot prononcé** peut s'afficher en couleur, en couleur et un peu plus gros,
+  ou sur un fond de couleur arrondi (**« Surligneur »**). Avec **« Mots un par un »**,
+  chaque mot apparaît au moment où il est prononcé. Chaque sous-titre peut apparaître en
+  **« pop »** ou en fondu. Le style est mémorisé pour la prochaine fois.
 
 Cliquez ensuite sur **« Créer la vidéo »** (en haut à droite), puis sur **« Enregistrer la vidéo »**. La vidéo
 garde la même taille, le même nombre d'images par seconde et le son d'origine. Elle est
@@ -243,7 +250,9 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)) dessine les sous-titres avec
   libass, à partir d'un fichier `.ass`, puis encode la vidéo. Polices sous licence libre
   (dossier `autotranscript/static/fonts`, licences incluses) : Montserrat, Poppins, Anton,
-  Bangers, Luckiest Guy. L'interface utilise Geist et Geist Mono (même dossier).
+  Bangers, Luckiest Guy, Bebas Neue, Lilita One, Permanent Marker. L'interface utilise
+  Geist et Geist Mono (même dossier). Pour ajouter une police : la copier dans ce dossier
+  avec sa licence, l'ajouter dans `outils/mesurer_polices.py`, puis lancer ce script.
 - **Interface** : une page web servie uniquement sur votre ordinateur (`127.0.0.1`), elle n'est
   pas accessible depuis le réseau. Elle s'affiche dans une fenêtre de l'ordinateur grâce à
   [pywebview](https://pywebview.flowrl.com) (Edge WebView2 sous Windows, WebKit sur Mac).

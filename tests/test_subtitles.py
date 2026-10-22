@@ -20,6 +20,7 @@ from autotranscript.subtitles import (
     cues_from_json,
     max_text_width,
     measure_for,
+    word_box,
 )
 from autotranscript.transcript import Transcript, Word
 
@@ -83,6 +84,38 @@ def test_pop_animation_continues_across_moments():
     assert "\\fscx55\\fscy55\\t(0,80,\\fscx108" in first
     # Le deuxième moment commence 50 ms après l'apparition : l'animation reprend où elle en était.
     assert "\\t(0,30,\\fscx108\\fscy108)\\t(30,110,\\fscx100\\fscy100)" in second
+
+
+def test_words_appear_one_by_one():
+    style = SubtitleStyle(highlight="none", reveal=True, animation="none")
+    lines = dialogues(build_ass([make_cue()], style, 1080, 1920))
+    assert len(lines) == 3  # un moment par mot, même sans mise en couleur
+    # Les mots pas encore prononcés sont cachés (mais gardent leur place).
+    assert [line.count("\\alpha&HFF&") for line in lines] == [2, 1, 0]
+    assert "\\alpha&HFF&}TOUS" in lines[1]
+
+
+def test_highlighter_is_drawn_under_the_spoken_word_after_the_pop():
+    style = SubtitleStyle(highlight="box", highlight_color="#8B3DFF", animation="pop", box=True)
+    lines = dialogues(build_ass([make_cue(1.0)], style, 1080, 1920))
+    # Pour chaque mot : la ligne (calque 0), le surligneur (1), la ligne redessinée
+    # par-dessus, seulement dans le surligneur (2).
+    assert [line.split(",")[0] for line in lines] == ["Dialogue: 0", "Dialogue: 1", "Dialogue: 2"] * 3
+    box, above = lines[1], lines[2]
+    assert box.split(",")[1] == "0:00:01.16"  # après le « pop » (160 ms), quand le texte ne bouge plus
+    assert "\\an7\\pos(0,0)" in box and "\\p1}m " in box and "&H00FF3D8B" in box
+    assert "\\clip(" in above and "\\4a&HFF&" in above  # sans redessiner le fond de la ligne
+    assert "\\bord0\\shad0" in above  # ni le contour du mot, qui cacherait le surligneur
+    assert "&H00FF3D8B" not in lines[0]  # le mot garde la couleur du texte
+
+
+def test_highlighter_never_touches_the_next_word():
+    for font in all_fonts().values():
+        style = SubtitleStyle(font=font.id, highlight="box", uppercase=True)
+        words = ["AH", "OUI", "MOANA"]
+        _, _, right, _ = word_box(words, 1, style, 100, 500, 500)
+        next_word = 500 - text_width("AH OUI MOANA", font.id) * 50 + text_width("AH OUI ", font.id) * 100
+        assert next_word - right >= 5, font.id  # au moins 5 % de la taille du texte d'écart
 
 
 def test_box_style_uses_one_box_per_line():
@@ -205,6 +238,39 @@ def test_box_is_drawn_behind_the_whole_line(clip, tmp_path):
     columns = np.where(green)[0]
     assert len(columns) > 60
     assert green[columns.min():columns.max() + 1].mean() > 0.95  # un seul fond, sans trou
+
+
+def test_highlighter_is_drawn_behind_the_spoken_word(clip, tmp_path):
+    info = video.probe(clip)
+    style = SubtitleStyle(highlight="box", highlight_color="#00FF00", color="#FFFFFF", outline=0.1,
+                          animation="none", position=0.5, size=0.1)
+    cue = Cue(0.0, 2.0, "ah oh oui", [CueWord(0.0, 0.6, "ah"), CueWord(0.6, 1.2, "oh"), CueWord(1.2, 2.0, "oui")])
+    work = tmp_path / "travail"
+    work.mkdir()
+    image = decode_jpeg(video.render_frame(clip, work, [cue], style, info, 0.9))
+    green = (image[..., 1] > 180) & (image[..., 0] < 100) & (image[..., 2] < 100)
+    rows, columns = np.where(green)
+    x0, y0, x1, y1 = word_box(["AH", "OH", "OUI"], 1, style, cue_size(cue, style) * 360, 180, 320)
+    assert columns.min() == pytest.approx(x0, abs=2) and columns.max() == pytest.approx(x1, abs=2)
+    assert rows.min() == pytest.approx(y0, abs=2) and rows.max() == pytest.approx(y1, abs=2)
+    inside = image[int(y0) + 2:int(y1) - 2, int(x0) + 2:int(x1) - 2]
+    assert (inside > 200).all(axis=-1).sum() > 50  # « OH » est écrit par-dessus, en blanc
+
+
+def test_words_appear_when_spoken(clip, tmp_path):
+    info = video.probe(clip)
+    style = SubtitleStyle(highlight="none", reveal=True, color="#FFFFFF", animation="none",
+                          position=0.5, size=0.1)
+    cue = Cue(0.0, 2.0, "ah oh oui", [CueWord(0.0, 0.6, "ah"), CueWord(0.6, 1.2, "oh"), CueWord(1.2, 2.0, "oui")])
+    work = tmp_path / "travail"
+    work.mkdir()
+    em = cue_size(cue, style) * 360
+    oh_starts = word_box(["AH", "OH", "OUI"], 1, style, em, 180, 320)[0]
+    early = decode_jpeg(video.render_frame(clip, work, [cue], style, info, 0.3))
+    white = np.where((early > 200).all(axis=-1).any(axis=0))[0]
+    assert len(white) and white.max() < oh_starts  # seulement « AH »
+    late = decode_jpeg(video.render_frame(clip, work, [cue], style, info, 1.5))
+    assert np.where((late > 200).all(axis=-1).any(axis=0))[0].max() > 180 + em  # toute la ligne
 
 
 def test_burn_keeps_size_duration_and_sound(clip, tmp_path):

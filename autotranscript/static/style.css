@@ -410,7 +410,22 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 
 .player { position: relative; flex: none; width: 100%; height: 100%; background: #000; border-radius: 12px; overflow: hidden; }
 .player video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.overlay { position: absolute; inset: 0; cursor: pointer; overflow: hidden; }
+.overlay { position: absolute; inset: 0; cursor: pointer; overflow: hidden; touch-action: none; }
+.overlay.on-subtitle { cursor: grab; }
+.overlay.dragging { cursor: grabbing; }
+/* Sous-titre modifié directement sur la vidéo (double-clic) */
+.player input.sub-editor, .player input.sub-editor:focus {
+  position: absolute;
+  left: 4%;
+  width: 92%;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #ffffff;
+  text-align: center;
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
 .sub-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .sub-svg text { white-space: pre; paint-order: stroke fill; stroke-linejoin: round; }
 .exact-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; cursor: pointer; }

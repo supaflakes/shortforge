@@ -6,7 +6,9 @@ L'aperçu de la page (static/app.js) reproduit les mêmes calculs : toute
 modification ici doit y être reportée.
 
 Effets proposés, les plus courants sur TikTok :
-  - le mot prononcé change de couleur, et peut grossir légèrement ;
+  - le mot prononcé change de couleur, et peut grossir légèrement, ou il a un
+    fond de couleur arrondi derrière lui (« surligneur ») ;
+  - les mots peuvent apparaître un par un, quand ils sont prononcés ;
   - chaque sous-titre apparaît en « pop » (petit, puis un peu trop grand,
     puis à sa taille) ou en fondu ;
   - texte en majuscules, contour épais, ombre portée, ou fond derrière le texte.
@@ -21,7 +23,8 @@ from dataclasses import asdict, dataclass, fields
 from .exporters import Cue, CueWord
 from .fonts import all_fonts, get_font, text_width
 
-HIGHLIGHTS = ("none", "color", "scale")  # mot prononcé : rien, couleur, couleur + agrandi
+# Mot prononcé : rien, couleur, couleur + agrandi, fond de couleur (surligneur).
+HIGHLIGHTS = ("none", "color", "scale", "box")
 ANIMATIONS = ("none", "pop", "fade")
 HIGHLIGHT_SCALE = 1.15  # agrandissement du mot prononcé
 POP_SCALES = (0.55, 1.08, 1.0)  # taille au début, au milieu et à la fin du « pop »
@@ -30,6 +33,9 @@ FADE_MS = 150
 SHADOW_OFFSET = 0.06  # décalage de l'ombre, en part de la taille de police
 SHADOW_ALPHA = 0x60  # transparence de l'ombre (0 = opaque, 255 = invisible)
 BOX_PADDING = 0.22  # marge du fond autour du texte, en part de la taille de police
+WORD_BOX_PADDING = 0.16  # marge du surligneur autour du mot prononcé, idem
+WORD_BOX_SPACE_SHARE = 0.45  # sur les côtés, au plus cette part d'une espace : il ne touche pas les voisins
+WORD_BOX_RADIUS = 0.2  # arrondi des coins du surligneur, idem
 
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -50,6 +56,7 @@ class SubtitleStyle:
     highlight: str = "scale"
     highlight_color: str = "#FFE14D"
     animation: str = "pop"
+    reveal: bool = False  # les mots apparaissent un par un, quand ils sont prononcés
     usable_width: float = 0.86  # part de la largeur que le texte peut occuper
 
     @classmethod
@@ -67,7 +74,7 @@ class SubtitleStyle:
         style.outline = _clamp(float(style.outline), 0.0, 0.4)
         style.box_opacity = _clamp(float(style.box_opacity), 0.0, 1.0)
         style.usable_width = _clamp(float(style.usable_width), 0.3, 1.0)
-        for name in ("uppercase", "shadow", "box"):
+        for name in ("uppercase", "shadow", "box", "reveal"):
             setattr(style, name, bool(getattr(style, name)))
         for name in ("color", "outline_color", "box_color", "highlight_color"):
             if not COLOR.match(str(getattr(style, name))):
@@ -136,6 +143,12 @@ def shown_text(text: str, style: SubtitleStyle) -> str:
     return text.upper() if style.uppercase else text
 
 
+def _side_margin(style: SubtitleStyle) -> float:
+    """Ce qui dépasse du texte de chaque côté : contour, fond ou surligneur."""
+    margin = BOX_PADDING if style.box else style.outline
+    return max(margin, WORD_BOX_PADDING) if style.highlight == "box" else margin
+
+
 def needed_width(cue: Cue, style: SubtitleStyle) -> float:
     """Largeur du sous-titre, en multiples de la taille de police, avec le
     contour (ou le fond) et l'agrandissement du mot prononcé."""
@@ -143,8 +156,7 @@ def needed_width(cue: Cue, style: SubtitleStyle) -> float:
     width = text_width(" ".join(words), style.font)
     if style.highlight == "scale":
         width += (HIGHLIGHT_SCALE - 1) * max(text_width(w, style.font) for w in words)
-    border = BOX_PADDING if style.box else style.outline
-    return width + 2 * border
+    return width + 2 * _side_margin(style)
 
 
 def cue_size(cue: Cue, style: SubtitleStyle) -> float:
@@ -159,13 +171,34 @@ def cue_size(cue: Cue, style: SubtitleStyle) -> float:
 def max_text_width(style: SubtitleStyle) -> float:
     """Largeur maximale d'un sous-titre (en multiples de la taille de police),
     pour le découpage du texte : au-delà, il faudrait réduire le texte."""
-    border = BOX_PADDING if style.box else style.outline
-    return max(1.0, style.usable_width / style.size - 2 * border)
+    return max(1.0, style.usable_width / style.size - 2 * _side_margin(style))
 
 
 def measure_for(style: SubtitleStyle):
     """Fonction qui mesure un texte tel qu'il sera affiché avec ce style."""
     return lambda text: text_width(shown_text(text, style), style.font)
+
+
+def word_box(words: list[str], index: int, style: SubtitleStyle, em: float,
+             x: float, y: float) -> tuple[float, float, float, float]:
+    """Rectangle du surligneur derrière le mot n° `index` (gauche, haut,
+    droite, bas, en pixels de la vidéo), pour une ligne centrée sur (x, y)
+    avec une police de `em` pixels : de la hauteur des majuscules, avec une marge."""
+    font = get_font(style.font)
+    left = x - text_width(" ".join(words), style.font) * em / 2
+    if index:
+        left += text_width(" ".join(words[:index]) + " ", style.font) * em
+    right = left + text_width(words[index], style.font) * em
+    baseline = y - em * font.line_height / 2 + em * font.ascent
+    pad = WORD_BOX_PADDING * em
+    side = min(WORD_BOX_PADDING, WORD_BOX_SPACE_SHARE * text_width(" ", style.font)) * em
+    return left - side, baseline - em * font.cap_height - pad, right + side, baseline + pad
+
+
+def intro_ms(style: SubtitleStyle) -> int:
+    """Durée de l'animation d'apparition d'un sous-titre. Le surligneur
+    n'apparaît qu'après : pendant le « pop », le texte change de taille."""
+    return {"pop": 2 * POP_STEP_MS, "fade": FADE_MS}.get(style.animation, 0)
 
 
 # --------------------------------------------------------------------------
@@ -230,19 +263,35 @@ def _box_alpha(style: SubtitleStyle) -> int:
     return round((1 - style.box_opacity) * 255)
 
 
-def _event_text(words: list[str], active: int, style: SubtitleStyle, elapsed_ms: int) -> str:
-    """Texte d'un moment du sous-titre : le mot n° `active` est mis en valeur
-    (-1 = aucun). `elapsed_ms` : temps écoulé depuis l'apparition du sous-titre."""
+def _event_text(words: list[str], spoken: int, style: SubtitleStyle, elapsed_ms: int) -> str:
+    """Texte d'un moment du sous-titre, pendant que le mot n° `spoken` est
+    prononcé (-1 = aucun) : ce mot est mis en couleur (et agrandi) ; avec
+    « mots un par un », les mots suivants sont cachés, mais gardent leur place.
+    `elapsed_ms` : temps écoulé depuis l'apparition du sous-titre."""
     pop_ms = elapsed_ms if style.animation == "pop" else None
     base = ass_color(style.color)
     parts = []
     for i, word in enumerate(words):
-        is_active = i == active and style.highlight != "none"
+        is_active = i == spoken and style.highlight in ("color", "scale")
         factor = HIGHLIGHT_SCALE if is_active and style.highlight == "scale" else 1.0
         color = ass_color(style.highlight_color) if is_active else base
+        hidden = "\\alpha&HFF&" if style.reveal and 0 <= spoken < i else ""
         space = " " if i + 1 < len(words) else ""
-        parts.append(f"{{\\1c{color}{_scale_tags(factor, pop_ms)}}}{ass_text(word)}{space}")
+        parts.append(f"{{\\1c{color}{_scale_tags(factor, pop_ms)}{hidden}}}{ass_text(word)}{space}")
     return "".join(parts)
+
+
+def _rounded_rect(x0: float, y0: float, x1: float, y1: float, radius: float) -> str:
+    """Rectangle aux coins arrondis, en commandes de dessin .ass (pixels)."""
+    r = min(radius, (x1 - x0) / 2, (y1 - y0) / 2)
+    c = r * 0.5523  # points de contrôle d'un quart de cercle
+    path = [
+        ("m", x0 + r, y0), ("l", x1 - r, y0), ("b", x1 - r + c, y0, x1, y0 + r - c, x1, y0 + r),
+        ("l", x1, y1 - r), ("b", x1, y1 - r + c, x1 - r + c, y1, x1 - r, y1),
+        ("l", x0 + r, y1), ("b", x0 + r - c, y1, x0, y1 - r + c, x0, y1 - r),
+        ("l", x0, y0 + r), ("b", x0, y0 + r - c, x0 + r - c, y0, x0 + r, y0),
+    ]
+    return " ".join(f"{cmd} " + " ".join(str(round(v)) for v in values) for cmd, *values in path)
 
 
 def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) -> str:
@@ -284,8 +333,9 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
         words = [shown_text(w.text, style) for w in cue.words] or [shown_text(cue.text, style)]
 
         # Un moment par mot (du début du mot au début du suivant) pour mettre
-        # en valeur le mot prononcé, sinon un seul moment.
-        if style.highlight == "none" or not cue.words:
+        # en valeur le mot prononcé ou faire apparaître les mots un par un,
+        # sinon un seul moment.
+        if (style.highlight == "none" and not style.reveal) or not cue.words:
             moments = [(centiseconds(cue.start), centiseconds(cue.end), -1)]
         else:
             starts = [cue.start] + [w.start for w in cue.words[1:]] + [cue.end]
@@ -293,15 +343,39 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
             moments = [(starts[i], starts[i + 1], i) for i in range(len(cue.words))]
         appear = moments[0][0]
 
-        for start, end, active in moments:
+        for start, end, spoken in moments:
             if end <= start:
                 continue  # mot trop court pour être affiché seul
             elapsed = (start - appear) * 10
             tags = head + (_fade_tags(style, elapsed) if style.animation == "fade" else "")
-            text = _event_text(words, active, style, elapsed)
+            text = _event_text(words, spoken, style, elapsed)
             lines.append(f"Dialogue: 0,{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,,"
                          f"{{{tags}}}{text}")
+            if style.highlight == "box" and spoken >= 0:
+                lines.extend(_word_box_events(words, spoken, style, em, x, y, head,
+                                              max(start, appear + intro_ms(style) // 10), end, appear))
     return "\n".join(lines) + "\n"
+
+
+def _word_box_events(words: list[str], spoken: int, style: SubtitleStyle, em: float, x: float, y: float,
+                     head: str, start: int, end: int, appear: int) -> list[str]:
+    """Surligneur derrière le mot prononcé, de `start` à `end` (centièmes de
+    seconde) : le fond arrondi (calque 1), puis le texte de la ligne redessiné
+    par-dessus, mais seulement dans le fond, sans contour ni ombre : c'est le
+    fond qui rend le mot lisible (calque 2). Le texte du calque 0 reste
+    dessous : la ligne ne bouge pas d'un pixel."""
+    if end <= start:
+        return []
+    x0, y0, x1, y1 = word_box(words, spoken, style, em, x, y)
+    when = f"{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,"
+    shape = _rounded_rect(x0, y0, x1, y1, WORD_BOX_RADIUS * em)
+    clip = f"\\clip({math.floor(x0)},{math.floor(y0)},{math.ceil(x1)},{math.ceil(y1)})"
+    no_line_box = "\\4a&HFF&" if style.box else ""  # le fond de toute la ligne est déjà dessous
+    text = _event_text(words, spoken, style, (start - appear) * 10)
+    return [
+        f"Dialogue: 1,{when},{{\\an7\\pos(0,0)\\bord0\\shad0\\1c{ass_color(style.highlight_color)}\\p1}}{shape}",
+        f"Dialogue: 2,{when},{{{head}\\bord0\\shad0{clip}{no_line_box}}}{text}",
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -312,27 +386,42 @@ PRESETS = {
     "hormozi": {
         "name": "Hormozi", "font": "montserrat", "uppercase": True, "color": "#FFFFFF",
         "outline_color": "#000000", "outline": 0.14, "shadow": False, "box": False,
-        "highlight": "scale", "highlight_color": "#FFE14D", "animation": "pop",
+        "highlight": "scale", "highlight_color": "#FFE14D", "animation": "pop", "reveal": False,
     },
     "mrbeast": {
         "name": "MrBeast", "font": "luckiest", "uppercase": True, "color": "#FFFFFF",
         "outline_color": "#000000", "outline": 0.16, "shadow": True, "box": False,
-        "highlight": "scale", "highlight_color": "#2EE86B", "animation": "pop",
+        "highlight": "scale", "highlight_color": "#2EE86B", "animation": "pop", "reveal": False,
+    },
+    "surligneur": {
+        "name": "Surligneur", "font": "montserrat", "uppercase": True, "color": "#FFFFFF",
+        "outline_color": "#000000", "outline": 0.1, "shadow": False, "box": False,
+        "highlight": "box", "highlight_color": "#8B3DFF", "animation": "pop", "reveal": False,
+    },
+    "motamot": {
+        "name": "Mot à mot", "font": "lilita", "uppercase": True, "color": "#FFFFFF",
+        "outline_color": "#000000", "outline": 0.12, "shadow": True, "box": False,
+        "highlight": "color", "highlight_color": "#FFE14D", "animation": "pop", "reveal": True,
     },
     "neon": {
         "name": "Néon", "font": "poppins", "uppercase": True, "color": "#FFFFFF",
         "outline_color": "#000000", "outline": 0.12, "shadow": True, "box": False,
-        "highlight": "color", "highlight_color": "#39FF14", "animation": "pop",
+        "highlight": "color", "highlight_color": "#39FF14", "animation": "pop", "reveal": False,
+    },
+    "marqueur": {
+        "name": "Marqueur", "font": "marker", "uppercase": True, "color": "#FFFFFF",
+        "outline_color": "#000000", "outline": 0.1, "shadow": True, "box": False,
+        "highlight": "color", "highlight_color": "#00E5FF", "animation": "pop", "reveal": False,
     },
     "boite": {
         "name": "Fond noir", "font": "poppins", "uppercase": False, "color": "#FFFFFF",
         "outline_color": "#000000", "outline": 0.0, "shadow": False, "box": True,
         "box_color": "#000000", "box_opacity": 0.8,
-        "highlight": "color", "highlight_color": "#FFE14D", "animation": "fade",
+        "highlight": "color", "highlight_color": "#FFE14D", "animation": "fade", "reveal": False,
     },
     "impact": {
         "name": "Impact", "font": "anton", "uppercase": True, "color": "#FFE14D",
         "outline_color": "#000000", "outline": 0.12, "shadow": True, "box": False,
-        "highlight": "none", "highlight_color": "#FFFFFF", "animation": "pop",
+        "highlight": "none", "highlight_color": "#FFFFFF", "animation": "pop", "reveal": False,
     },
 }

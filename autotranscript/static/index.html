@@ -151,11 +151,13 @@
             <svg class="sub-svg" id="sub-svg" preserveAspectRatio="none">
               <g id="sub-group" visibility="hidden">
                 <rect id="sub-box"></rect>
+                <rect id="sub-word-box" visibility="hidden"></rect>
                 <g id="sub-shadow"><text id="sub-shadow-text" text-anchor="middle"></text></g>
                 <text id="sub-text" text-anchor="middle"></text>
               </g>
             </svg>
           </div>
+          <input type="text" class="sub-editor" id="sub-editor" aria-label="Texte du sous-titre" spellcheck="false" autocomplete="off" hidden>
           <img class="exact-img" id="exact-img" alt="Aperçu exact de l'image" hidden>
           <span class="exact-label" id="exact-label" hidden>Aperçu exact (image de la vidéo finale)</span>
           <p class="player-note" id="player-note" hidden>Ce format de vidéo ne peut pas être lu dans l'aperçu. Les sous-titres s'affichent quand même, et le bouton « Aperçu exact » montre l'image réelle.</p>
@@ -332,6 +334,10 @@
                 <label><input type="radio" name="vs-animation" value="none"><span>Aucune</span></label>
               </div>
             </div>
+            <label class="switch-row">
+              <span>Mots un par un <small>Chaque mot apparaît quand il est prononcé.</small></span>
+              <input type="checkbox" class="switch" id="vs-reveal">
+            </label>
             <label class="switch-row"><span>Tout en majuscules</span><input type="checkbox" class="switch" id="vs-upper"></label>
           </section>
 
@@ -342,6 +348,7 @@
               <div class="segmented" role="radiogroup" aria-labelledby="vs-highlight-label">
                 <label><input type="radio" name="vs-highlight" value="scale" checked><span>Couleur + taille</span></label>
                 <label><input type="radio" name="vs-highlight" value="color"><span>Couleur</span></label>
+                <label><input type="radio" name="vs-highlight" value="box"><span>Surligneur</span></label>
                 <label><input type="radio" name="vs-highlight" value="none"><span>Aucune</span></label>
               </div>
             </div>

@@ -27,6 +27,10 @@ const studio = {
   recutTimer: null,
   renderTimer: null,
   cueRequest: 0,
+  drag: null, // sous-titre déplacé à la souris : { startY, startPosition, height, moved }
+  ignoreClick: false, // le clic qui termine un déplacement ne lance pas la lecture
+  clickTimer: null,
+  editing: -1, // sous-titre modifié directement sur la vidéo
 };
 
 const videoEl = () => $("video");
@@ -57,7 +61,8 @@ function neededWidth(cue, style) {
   if (style.highlight === "scale") {
     width += (C.highlight_scale - 1) * Math.max(...words.map((w) => textWidth(w, style.font)));
   }
-  const border = style.box ? C.box_padding : style.outline;
+  let border = style.box ? C.box_padding : style.outline;
+  if (style.highlight === "box") border = Math.max(border, C.word_box_padding);
   return width + 2 * border;
 }
 
@@ -79,9 +84,28 @@ function spokenWord(cue, t) {
   return active;
 }
 
-// Mot mis en valeur dans la vidéo (-1 = aucun).
+// Mot mis en couleur (et agrandi) dans la vidéo (-1 = aucun).
 function activeWord(cue, style, t) {
-  return style.highlight === "none" ? -1 : spokenWord(cue, t);
+  return style.highlight === "color" || style.highlight === "scale" ? spokenWord(cue, t) : -1;
+}
+
+// Durée de l'animation d'apparition : le surligneur n'apparaît qu'après (intro_ms).
+function introMs(style) {
+  const C = studio.constants;
+  return { pop: 2 * C.pop_step_ms, fade: C.fade_ms }[style.animation] || 0;
+}
+
+// Rectangle du surligneur derrière le mot n° index (word_box de subtitles.py).
+function wordBox(words, index, style, em, cx, cy) {
+  const C = studio.constants;
+  const font = studio.fonts[style.font];
+  let left = cx - (textWidth(words.join(" "), style.font) * em) / 2;
+  if (index) left += textWidth(words.slice(0, index).join(" ") + " ", style.font) * em;
+  const right = left + textWidth(words[index], style.font) * em;
+  const baseline = cy - (em * font.line_height) / 2 + em * font.ascent;
+  const pad = C.word_box_padding * em;
+  const side = Math.min(C.word_box_padding, C.word_box_space_share * textWidth(" ", style.font)) * em;
+  return [left - side, baseline - em * font.cap_height - pad, right + side, baseline + pad];
 }
 
 function popScale(elapsedMs) {
@@ -135,7 +159,10 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // comme libass : texte centré sur le point (cx, cy), contour arrondi autour
 // des lettres, ombre = copie décalée du texte avec son contour, fond = un
 // rectangle autour de la ligne entière.
-function fillText(textEl, words, active, em, style, shadow) {
+// `active` : mot mis en couleur ; `spoken` : mot prononcé (avec « mots un par
+// un », les suivants sont cachés mais gardent leur place) ; `boxed` : mot sur
+// le surligneur, sans contour ni ombre (-1 = aucun).
+function fillText(textEl, words, active, spoken, boxed, em, style, shadow) {
   const C = studio.constants;
   textEl.replaceChildren();
   words.forEach((word, i) => {
@@ -145,6 +172,8 @@ function fillText(textEl, words, active, em, style, shadow) {
       if (!shadow) tspan.setAttribute("fill", style.highlight_color);
       if (style.highlight === "scale") tspan.setAttribute("font-size", (em * C.highlight_scale).toFixed(2));
     }
+    if (style.reveal && spoken >= 0 && i > spoken) tspan.setAttribute("visibility", "hidden");
+    if (i === boxed) tspan.setAttribute(shadow ? "visibility" : "stroke", shadow ? "hidden" : "none");
     textEl.append(tspan);
   });
 }
@@ -169,8 +198,11 @@ function drawOverlay(force = false) {
   const fs = em * font.line_height; // hauteur de ligne de libass
   const cx = W / 2;
   const cy = H * (1 - style.position);
+  const spoken = spokenWord(cue, t);
   const active = activeWord(cue, style, t);
-  const key = `${index}|${active}|${studio.styleVersion}|${studio.fontsLoaded}`;
+  const elapsed = (t - cue.start) * 1000;
+  const boxed = style.highlight === "box" && spoken >= 0 && elapsed >= introMs(style);
+  const key = `${index}|${spoken}|${boxed}|${studio.styleVersion}|${studio.fontsLoaded}`;
 
   if (force || key !== studio.drawnKey) {
     studio.drawnKey = key;
@@ -184,8 +216,23 @@ function drawOverlay(force = false) {
       node.setAttribute("font-family", `AT-${style.font}`);
       node.setAttribute("font-size", em.toFixed(2));
     }
-    fillText(text, words, active, em, style, false);
+    const boxedWord = boxed ? spoken : -1;
+    fillText(text, words, active, spoken, boxedWord, em, style, false);
     text.setAttribute("fill", style.color);
+
+    // Surligneur : fond arrondi derrière le mot prononcé.
+    const wordBoxEl = $("sub-word-box");
+    if (boxed) {
+      const [x0, y0, x1, y1] = wordBox(words, spoken, style, em, cx, cy);
+      const radius = Math.min(C.word_box_radius * em, (x1 - x0) / 2, (y1 - y0) / 2);
+      for (const [name, value] of [["x", x0], ["y", y0], ["width", x1 - x0], ["height", y1 - y0], ["rx", radius], ["ry", radius]]) {
+        wordBoxEl.setAttribute(name, value.toFixed(2));
+      }
+      wordBoxEl.setAttribute("fill", style.highlight_color);
+      wordBoxEl.removeAttribute("visibility");
+    } else {
+      wordBoxEl.setAttribute("visibility", "hidden");
+    }
 
     const box = $("sub-box");
     const shadowGroup = $("sub-shadow");
@@ -209,7 +256,7 @@ function drawOverlay(force = false) {
         node.setAttribute("stroke-width", (2 * outline).toFixed(2));
       }
       if (style.shadow) {
-        fillText(shadowText, words, active, em, style, true);
+        fillText(shadowText, words, active, spoken, boxedWord, em, style, true);
         shadowText.setAttribute("fill", "#000");
         const offset = C.shadow_offset * em;
         shadowGroup.setAttribute("transform", `translate(${offset.toFixed(2)} ${offset.toFixed(2)})`);
@@ -222,7 +269,6 @@ function drawOverlay(force = false) {
     group.removeAttribute("visibility");
   }
 
-  const elapsed = (t - cue.start) * 1000;
   const pop = style.animation === "pop" ? popScale(elapsed) : 1;
   group.setAttribute("transform", `translate(${cx} ${cy}) scale(${pop.toFixed(3)}) translate(${-cx} ${-cy})`);
   group.setAttribute("opacity", style.animation === "fade" ? Math.min(1, Math.max(0, elapsed / C.fade_ms)).toFixed(3) : "1");
@@ -275,6 +321,124 @@ function togglePlay() {
 }
 
 // ---------------------------------------------------------------------------
+// Sur la vidéo : double-clic sur le sous-titre pour le modifier, glisser pour
+// changer sa hauteur à l'écran. Un clic ailleurs lance ou arrête la lecture.
+// ---------------------------------------------------------------------------
+
+// Le pointeur est-il sur le sous-titre affiché (à quelques pixels près) ?
+function onSubtitle(event) {
+  if (!studio.style || $("sub-group").getAttribute("visibility") === "hidden") return false;
+  const r = $(studio.style.box ? "sub-box" : "sub-text").getBoundingClientRect();
+  const margin = 8;
+  return event.clientX >= r.left - margin && event.clientX <= r.right + margin
+    && event.clientY >= r.top - margin && event.clientY <= r.bottom + margin;
+}
+
+function onOverlayPointerDown(event) {
+  if (event.button !== 0 || !onSubtitle(event)) return;
+  studio.drag = {
+    startY: event.clientY,
+    startPosition: studio.style.position,
+    height: $("player").getBoundingClientRect().height,
+    moved: false,
+  };
+  $("overlay").setPointerCapture(event.pointerId);
+}
+
+function onOverlayPointerMove(event) {
+  const overlay = $("overlay");
+  const drag = studio.drag;
+  if (!drag) {
+    const over = onSubtitle(event);
+    overlay.classList.toggle("on-subtitle", over);
+    overlay.title = over ? "Double-clic : modifier le texte · Glisser : changer la hauteur" : "";
+    return;
+  }
+  if (!drag.moved && Math.abs(event.clientY - drag.startY) < 4) return; // simple clic
+  drag.moved = true;
+  overlay.classList.add("dragging");
+  // Même pas que le curseur « Hauteur à l'écran » : 1 %, de 5 à 95 %.
+  const percent = Math.round((drag.startPosition - (event.clientY - drag.startY) / drag.height) * 100);
+  const position = Math.min(95, Math.max(5, percent)) / 100;
+  if (position !== studio.style.position) {
+    const style = { ...studio.style, position };
+    writeStyleControls(style);
+    setStyle(style);
+  }
+}
+
+function onOverlayPointerUp() {
+  if (!studio.drag) return;
+  studio.ignoreClick = studio.drag.moved;
+  studio.drag = null;
+  $("overlay").classList.remove("dragging");
+}
+
+function onOverlayClick(event) {
+  if (studio.ignoreClick) {
+    studio.ignoreClick = false;
+    return;
+  }
+  clearTimeout(studio.clickTimer);
+  if (!onSubtitle(event)) {
+    togglePlay();
+    return;
+  }
+  // Sur le sous-titre, on attend de savoir si c'est un double-clic.
+  studio.clickTimer = setTimeout(togglePlay, 250);
+}
+
+function onOverlayDoubleClick(event) {
+  if (!onSubtitle(event)) return;
+  clearTimeout(studio.clickTimer);
+  openSubtitleEditor();
+}
+
+// Champ de texte posé sur le sous-titre, à la même taille, dans la même police.
+function openSubtitleEditor() {
+  const index = findCue(currentTime());
+  if (index < 0) return;
+  videoEl().pause();
+  hideExact();
+  const cue = studio.cues[index];
+  const style = studio.style;
+  const player = $("player").getBoundingClientRect();
+  const em = cueSize(cue, style) * player.width; // taille du texte à l'écran
+  const height = Math.max(36, em * 1.5);
+  const input = $("sub-editor");
+  input.value = cue.text;
+  input.style.fontFamily = `"AT-${style.font}", var(--font)`;
+  input.style.fontSize = `${Math.max(14, em).toFixed(1)}px`;
+  input.style.height = `${height.toFixed(1)}px`;
+  input.style.top = `${(player.height * (1 - style.position) - height / 2).toFixed(1)}px`;
+  studio.editing = index;
+  $("sub-svg").style.visibility = "hidden"; // le champ prend la place du sous-titre
+  input.hidden = false;
+  input.focus();
+  input.select();
+}
+
+function closeSubtitleEditor(save) {
+  const input = $("sub-editor");
+  if (input.hidden) return;
+  input.hidden = true; // d'abord : le champ perd alors le focus, ce qui rappelle cette fonction pour rien
+  $("sub-svg").style.visibility = "";
+  const cue = studio.cues[studio.editing];
+  const index = studio.editing;
+  studio.editing = -1;
+  const text = input.value.trim();
+  if (!save || !cue || text === cue.text) return;
+  const ids = cueWordIds(cue);
+  if (text) setCueText(cue, text);
+  else studio.cues.splice(index, 1); // texte vidé : sous-titre supprimé, comme dans la liste
+  const scroll = $("cue-list").scrollTop;
+  renderCueList();
+  $("cue-list").scrollTop = scroll;
+  reviewCueEdited(ids);
+  markEdited();
+}
+
+// ---------------------------------------------------------------------------
 // Aperçu exact (image calculée par FFmpeg)
 // ---------------------------------------------------------------------------
 
@@ -324,6 +488,7 @@ function readStyleControls() {
   style.box_color = $("vs-box-color").value;
   style.outline = Number($("vs-outline").value) / 100;
   style.animation = radioValue("vs-animation");
+  style.reveal = $("vs-reveal").checked;
   style.uppercase = $("vs-upper").checked;
   style.shadow = $("vs-shadow").checked;
   style.box = $("vs-box").checked;
@@ -341,6 +506,7 @@ function writeStyleControls(style) {
   $("vs-box-color").value = style.box_color.toLowerCase();
   $("vs-outline").value = Math.round(style.outline * 100);
   setRadio("vs-animation", style.animation);
+  $("vs-reveal").checked = style.reveal;
   $("vs-upper").checked = style.uppercase;
   $("vs-shadow").checked = style.shadow;
   $("vs-box").checked = style.box;
@@ -410,7 +576,15 @@ function renderPresets() {
     }
     const accent = el("span", { class: "preset-sample" }, preset.uppercase ? " MOT" : " mot");
     accent.style.cssText = sample.style.cssText;
-    if (preset.highlight !== "none") accent.style.color = preset.highlight_color;
+    if (preset.highlight === "box") { // surligneur : fond de couleur derrière le mot
+      accent.textContent = accent.textContent.trim();
+      accent.style.marginLeft = "0.25em";
+      accent.style.padding = "0 3px";
+      accent.style.borderRadius = "4px";
+      accent.style.background = preset.highlight_color;
+    } else if (preset.highlight !== "none") {
+      accent.style.color = preset.highlight_color;
+    }
     const button = el("button", { class: "preset", type: "button", "data-preset": id, "aria-pressed": "false",
       title: `Style « ${preset.name} »` },
       el("span", { class: "preset-preview" }, el("span", {}, sample, accent)), el("span", {}, preset.name));
@@ -879,7 +1053,7 @@ async function initStudio() {
     button.addEventListener("click", () => selectTab(button.dataset.tab));
   }
   const styleInputs = ["vs-font", "vs-size", "vs-pos", "vs-color", "vs-highlight-color",
-    "vs-outline-color", "vs-box-color", "vs-outline", "vs-upper", "vs-shadow", "vs-box"].map($);
+    "vs-outline-color", "vs-box-color", "vs-outline", "vs-reveal", "vs-upper", "vs-shadow", "vs-box"].map($);
   styleInputs.push(...document.querySelectorAll('input[name="vs-highlight"], input[name="vs-animation"]'));
   for (const input of styleInputs) {
     input.addEventListener("input", () => setStyle(readStyleControls()));
@@ -910,7 +1084,21 @@ async function initStudio() {
     $("player-note").hidden = false;
     $("play-btn").disabled = true;
   });
-  $("overlay").addEventListener("click", togglePlay);
+  const overlay = $("overlay");
+  overlay.addEventListener("click", onOverlayClick);
+  overlay.addEventListener("dblclick", onOverlayDoubleClick);
+  overlay.addEventListener("pointerdown", onOverlayPointerDown);
+  overlay.addEventListener("pointermove", onOverlayPointerMove);
+  overlay.addEventListener("pointerup", onOverlayPointerUp);
+  overlay.addEventListener("pointercancel", onOverlayPointerUp);
+  const editor = $("sub-editor");
+  editor.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === "Escape") {
+      event.preventDefault();
+      closeSubtitleEditor(event.key === "Enter");
+    }
+  });
+  editor.addEventListener("blur", () => closeSubtitleEditor(true));
   $("play-btn").addEventListener("click", togglePlay);
   $("seek").addEventListener("input", () => {
     const duration = studio.video ? studio.video.duration : 0;
@@ -989,6 +1177,7 @@ function setupStudio(job) {
 }
 
 function resetStudio() {
+  closeSubtitleEditor(false);
   const v = videoEl();
   v.pause();
   v.removeAttribute("src");

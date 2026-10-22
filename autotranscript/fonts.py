@@ -2,7 +2,7 @@
 
 Les polices (fichiers .ttf, licence libre) sont dans « static/fonts » : la page
 de l'application les utilise pour l'aperçu, et FFmpeg pour la vidéo finale.
-Leurs mesures, extraites une fois pour toutes avec fontTools, sont dans
+Leurs mesures, extraites avec fontTools (outils/mesurer_polices.py), sont dans
 « resources/polices.json » :
   - la largeur de chaque caractère, en multiples de la taille de police
     (« 2,5 » veut dire 2,5 fois plus large que la taille de la police) ;
@@ -10,7 +10,9 @@ Leurs mesures, extraites une fois pour toutes avec fontTools, sont dans
     FFmpeg) : pour une taille demandée de 100, libass dessine les lettres
     comme une police de taille 100 / line_height ;
   - la hauteur au-dessus de la ligne de base (ascent), pour placer le texte
-    dans l'aperçu exactement comme libass.
+    dans l'aperçu exactement comme libass ;
+  - la hauteur des majuscules, pour placer le fond coloré derrière le mot
+    prononcé (effet « Surligneur »).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ class Font:
     family: str  # nom de la police pour libass
     line_height: float
     ascent: float
+    cap_height: float
     widths: dict
 
     @property

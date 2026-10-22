@@ -345,7 +345,7 @@ async def list_fonts(request: Request) -> Response:
     return JSONResponse({
         "fonts": [
             {"id": f.id, "name": f.name, "file": f.file, "line_height": f.line_height,
-             "ascent": f.ascent, "widths": f.widths}
+             "ascent": f.ascent, "cap_height": f.cap_height, "widths": f.widths}
             for f in all_fonts().values()
         ],
         "default_style": SubtitleStyle().to_dict(),
@@ -358,6 +358,9 @@ async def list_fonts(request: Request) -> Response:
             "shadow_offset": subtitles.SHADOW_OFFSET,
             "shadow_alpha": subtitles.SHADOW_ALPHA,
             "box_padding": subtitles.BOX_PADDING,
+            "word_box_padding": subtitles.WORD_BOX_PADDING,
+            "word_box_space_share": subtitles.WORD_BOX_SPACE_SHARE,
+            "word_box_radius": subtitles.WORD_BOX_RADIUS,
             "default_width": DEFAULT_WIDTH,
         },
     })
