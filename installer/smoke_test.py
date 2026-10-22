@@ -12,6 +12,7 @@ Définir AUTOTRANSCRIPT_MODELS_DIR pour ne pas mélanger les modèles de test
 avec ceux de l'application.
 """
 
+import os
 import shutil
 import subprocess
 import sys
@@ -118,9 +119,13 @@ def check_window() -> None:
     result = subprocess.run(
         [sys.executable, "-B", "-m", "autotranscript", "--test-window", "--port", "8766"],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
-    print(result.stdout.strip())
-    assert result.returncode == 0, f"la fenêtre ne s'est pas ouverte :\n{result.stdout}\n{result.stderr}"
+    output = (result.stdout + result.stderr).strip()
+    # La console Windows ne sait pas toujours afficher tous les caractères.
+    encoding = sys.stdout.encoding or "utf-8"
+    print(output.encode(encoding, "replace").decode(encoding))
+    assert result.returncode == 0, "la fenêtre ne s'est pas ouverte (détail ci-dessus)"
     print("[ok] fenêtre de l'application ouverte, interface affichée")
 
 
