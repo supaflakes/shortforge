@@ -15,6 +15,10 @@
   bien plus rapide que le processeur.
 - L'écran de progression indique ce qui fait le calcul (processeur, carte graphique NVIDIA
   ou puce Apple).
+- **Corrections** : les corrections et les noms des personnes ne sont plus jamais perdus,
+  deux transcriptions ouvertes coup sur coup ne se mélangent plus, les anciennes
+  transcriptions retrouvent l'aperçu exact et la création de la vidéo, et un modèle dont le
+  téléchargement a été coupé n'est plus installé abîmé.
 - Et depuis la version 2.7.0 : corrections gardées avec la transcription, fichier lu là où
   il est, mots en couleur, création de la vidéo avec la carte graphique, notifications.
 
