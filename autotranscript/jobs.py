@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import queue
 import shutil
 import tempfile
 import threading
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import history, models
+from . import history, i18n, models
 from .audio import SAMPLE_RATE, AudioError, decode_audio, peaks
 from .awake import keep_awake
 from .diarize import DiarizationCancelled, DiarizationError, diarize
@@ -42,6 +43,7 @@ class JobOptions:
     diarize: bool = False
     num_speakers: int = 0  # 0 = automatique
     hotwords: str = ""  # mots du lexique, donnés à Whisper
+    translate: bool = False  # texte traduit en anglais par Whisper
 
 
 class Job:
@@ -69,6 +71,8 @@ class Job:
         self.cues: Optional[list[Cue]] = None  # sous-titres corrigés à la main (None : aucun)
         self.style: Optional[dict] = None  # style des sous-titres choisi pour cette vidéo
         self.render: Optional[Render] = None  # export de la vidéo avec les sous-titres
+        # Fait partie de la file d'attente affichée sur l'accueil (plusieurs fichiers à la suite).
+        self.queued = False
 
         self.cancel_event = threading.Event()
         self.created_at = time.time()
@@ -114,6 +118,9 @@ class JobManager:
         self._jobs: "OrderedDict[str, Job]" = OrderedDict()
         self._lock = threading.Lock()
         self._run_lock = threading.Lock()  # une seule transcription à la fois
+        # Transcriptions à faire, dans l'ordre où elles ont été demandées.
+        self._waiting: "queue.Queue[Job]" = queue.Queue()
+        self._worker: Optional[threading.Thread] = None
 
     def create(self, source_name: str, options: JobOptions, source_path: Optional[Path] = None) -> Job:
         job = Job(source_name, options, source_path)
@@ -133,7 +140,7 @@ class JobManager:
         for old in list(self._jobs.values()):
             if len(self._jobs) <= MAX_JOBS_KEPT:
                 break
-            if not old.busy:
+            if not old.busy and not old.queued:  # la file d'attente garde ses transcriptions
                 del self._jobs[old.id]
                 old.cancel_event.set()
                 self._forget_media(old)
@@ -210,13 +217,37 @@ class JobManager:
         """Ce qui est en cours de calcul, en une phrase (None si rien) : pour
         demander confirmation avant de fermer l'application."""
         with self._lock:
-            for job in self._jobs.values():
-                if job.status in ("en_attente", "en_cours"):
-                    return f"La transcription de « {job.source_name} » est en cours."
+            pending = [job for job in self._jobs.values() if job.status in ("en_attente", "en_cours")]
+            if len(pending) > 1:
+                return i18n.tr("{n} transcriptions sont en cours ou en attente.", n=len(pending))
+            if pending:
+                return i18n.tr("La transcription de « {name} » est en cours.", name=pending[0].source_name)
             for job in self._jobs.values():
                 if job.render is not None and job.render.status in ("en_attente", "en_cours"):
-                    return f"La vidéo sous-titrée de « {job.source_name} » est en cours de création."
+                    return i18n.tr("La vidéo sous-titrée de « {name} » est en cours de création.",
+                                   name=job.source_name)
         return None
+
+    def queue(self) -> list[Job]:
+        """Les transcriptions de la file d'attente (accueil), dans l'ordre."""
+        with self._lock:
+            return [job for job in self._jobs.values() if job.queued]
+
+    def clear_queue(self) -> None:
+        """Retire de la file d'attente les transcriptions finies (elles restent
+        dans l'historique)."""
+        with self._lock:
+            for job in self._jobs.values():
+                if job.status not in ("en_attente", "en_cours"):
+                    job.queued = False
+
+    def cancel(self, job: Job) -> None:
+        """Arrête une transcription ; une transcription qui attend son tour est
+        annulée tout de suite."""
+        job.cancel_event.set()
+        if job.status == "en_attente":
+            job.status = "annule"
+            job.stage = "Annulé"
 
     def discard(self, job: Job) -> None:
         with self._lock:
@@ -224,12 +255,27 @@ class JobManager:
         shutil.rmtree(job.work_dir, ignore_errors=True)
 
     def start(self, job: Job) -> None:
-        threading.Thread(target=self._run, args=(job,), daemon=True).start()
+        """Met la transcription dans la file : elles sont faites une par une,
+        dans l'ordre où elles ont été demandées."""
+        self._waiting.put(job)
+        with self._lock:
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(target=self._work, daemon=True)
+                self._worker.start()
+
+    def _work(self) -> None:
+        while True:
+            job = self._waiting.get()
+            try:
+                self._run(job)
+            except Exception:  # ne doit pas arriver : la file continue quand même
+                traceback.print_exc()
 
     def _run(self, job: Job) -> None:
         with self._run_lock:
             if job.cancel_event.is_set():
-                job.status = "annule"
+                job.status, job.stage = "annule", "Annulé"
+                shutil.rmtree(job.work_dir, ignore_errors=True)
                 return
             job.status = "en_cours"
             job.started_at = time.time()
@@ -271,9 +317,12 @@ class JobManager:
         diarization_dir = None
         separate = options.diarize and options.num_speakers != 1
         needs_download = options.diarize and not models.is_installed(models.DIARIZATION_ID)
+        if options.translate and not model.translates:
+            raise RuntimeError(f"Le modèle {model.name} ne sait pas traduire : choisissez un autre "
+                               "modèle (Whisper Large V3 ou Medium de préférence).")
         job.steps = (
             (["Téléchargement"] if needs_download else [])
-            + ["Lecture", "Modèle", "Transcription", "Pauses"]
+            + ["Lecture", "Modèle", "Traduction" if options.translate else "Transcription", "Pauses"]
             + (["Personnes"] if separate else [])
         )
         if options.diarize:
@@ -322,19 +371,25 @@ class JobManager:
                 "incomplet : supprimez-le puis téléchargez-le à nouveau."
             ) from exc
 
-        update = job.step("Reconnaissance de la parole", weights[2], weights[3], show_eta=True,
-                          name="Transcription")
+        if options.translate:
+            update = job.step("Reconnaissance de la parole et traduction en anglais", weights[2], weights[3],
+                              show_eta=True, name="Traduction")
+        else:
+            update = job.step("Reconnaissance de la parole", weights[2], weights[3], show_eta=True,
+                              name="Transcription")
         words, language = self.whisper.transcribe(
-            whisper_model, audio, options.language, update, job.cancel_event, options.hotwords
+            whisper_model, audio, options.language, update, job.cancel_event, options.hotwords,
+            translate=options.translate,
         )
 
         transcript = Transcript(
             source_name=job.source_name,
-            language=language,
+            language="en" if options.translate else language,  # la langue du texte
             duration=duration,
             model_name=model.name,
             words=words,
             peaks=waveform,
+            translated_from=language if options.translate and language != "en" else "",
         )
 
 

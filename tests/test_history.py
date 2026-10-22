@@ -163,3 +163,15 @@ def test_busy_with_describes_the_running_work():
         assert server.jobs.busy_with() == "La vidéo sous-titrée de « Film.mp4 » est en cours de création."
     finally:
         server.jobs.discard(job)
+
+
+def test_translation_is_remembered():
+    job = make_job()
+    job.transcript.language, job.transcript.translated_from = "en", "fr"
+    history.save(job)
+    assert history.list_entries()[0]["translated_from"] == "fr"
+    restored = history.transcript_from_dict(history.load(job.id)["transcript"])
+    assert (restored.language, restored.translated_from) == ("en", "fr")
+    old = history.load(job.id)["transcript"]
+    del old["translated_from"]  # transcription enregistrée par une version précédente
+    assert history.transcript_from_dict(old).translated_from == ""

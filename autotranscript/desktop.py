@@ -28,6 +28,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
 
+from . import i18n
 from .models import ROOT_DIR
 
 TITLE = "Auto Transcript"
@@ -38,8 +39,11 @@ MIN_SIZE = (900, 640)
 BACKGROUND = "#08090A"  # couleur de fond de l'interface, pour éviter un éclair blanc
 FRAMELESS = sys.platform == "win32"  # fenêtre sans barre de titre
 # Fenêtre « Ouvrir » : les fichiers audio et vidéo d'abord.
-MEDIA_FILTER = ("Fichiers audio et vidéo (*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.mts;*.mp3;*.wav;*.m4a;*.aac;"
-                "*.flac;*.ogg;*.opus;*.wma;*.aiff;*.aif)")
+MEDIA_PATTERNS = ("*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.mts;*.mp3;*.wav;*.m4a;*.aac;"
+                  "*.flac;*.ogg;*.opus;*.wma;*.aiff;*.aif")
+MEDIA_FILTER = f"Fichiers audio et vidéo ({MEDIA_PATTERNS})"
+# Page des nouvelles versions : la seule adresse Internet que la page peut faire ouvrir.
+RELEASES_URL = "https://github.com/supaflakes/auto-transcript/releases/"
 # Textes des boîtes de dialogue de pywebview, en français.
 LOCALIZATION = {
     "global.quitConfirmation": "Voulez-vous vraiment quitter ?",
@@ -66,6 +70,41 @@ LOCALIZATION = {
     "cocoa.menu.paste": "Coller",
     "cocoa.menu.selectAll": "Tout sélectionner",
 }
+# Les mêmes en anglais (interface en anglais).
+LOCALIZATION_EN = {
+    "global.quitConfirmation": "Do you really want to quit?",
+    "global.ok": "OK",
+    "global.quit": "Close",
+    "global.cancel": "Cancel",
+    "global.saveFile": "Save file",
+    "windows.fileFilter.allFiles": "All files",
+    "windows.fileFilter.otherFiles": "Other files",
+    "linux.openFile": "Open file",
+    "linux.openFiles": "Open files",
+    "linux.openFolder": "Open folder",
+    "cocoa.menu.about": "About",
+    "cocoa.menu.services": "Services",
+    "cocoa.menu.view": "View",
+    "cocoa.menu.edit": "Edit",
+    "cocoa.menu.hide": "Hide",
+    "cocoa.menu.hideOthers": "Hide Others",
+    "cocoa.menu.showAll": "Show All",
+    "cocoa.menu.quit": "Quit",
+    "cocoa.menu.fullscreen": "Enter Fullscreen",
+    "cocoa.menu.cut": "Cut",
+    "cocoa.menu.copy": "Copy",
+    "cocoa.menu.paste": "Paste",
+    "cocoa.menu.selectAll": "Select All",
+}
+
+
+def localization() -> dict:
+    """Textes des boîtes de dialogue, dans la langue de l'interface."""
+    return dict(LOCALIZATION_EN if i18n.language() == "en" else LOCALIZATION)
+
+
+def media_filter() -> str:
+    return f"{i18n.tr('Fichiers audio et vidéo')} ({MEDIA_PATTERNS})"
 
 
 def data_dir() -> Path:
@@ -118,25 +157,43 @@ class Api:
         # Connexion directe au serveur local, sans passer par un éventuel proxy.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    # --- Fichier à transcrire : choisi avec la fenêtre « Ouvrir » de l'ordinateur ---
+    # --- Fichiers à transcrire : choisis avec la fenêtre « Ouvrir » de l'ordinateur ---
 
-    def choose_file(self) -> Optional[dict]:
-        """Demande un fichier audio ou vidéo et renvoie son chemin (le serveur
-        le lit directement là où il est), son nom et sa taille, ou None."""
+    def choose_files(self, multiple: bool = True) -> list[dict]:
+        """Demande un ou plusieurs fichiers audio ou vidéo et renvoie, pour
+        chacun, son chemin (le serveur le lit directement là où il est), son
+        nom et sa taille. Liste vide si rien n'est choisi."""
         import webview
 
         directory = self._last_open_dir or str(_default_folder(".mp4"))
         result = self._window.create_file_dialog(
-            webview.FileDialog.OPEN, directory=directory, allow_multiple=False,
-            file_types=(MEDIA_FILTER, "Tous les fichiers (*.*)"),
+            webview.FileDialog.OPEN, directory=directory, allow_multiple=bool(multiple),
+            file_types=(media_filter(), f"{i18n.tr('Tous les fichiers')} (*.*)"),
         )
         if not result:
-            return None
-        path = Path(result if isinstance(result, str) else result[0])
-        if not path.is_file():
-            return None
-        self._last_open_dir = str(path.parent)
-        return {"path": str(path), "name": path.name, "size": path.stat().st_size}
+            return []
+        chosen = []
+        for value in ([result] if isinstance(result, str) else result):
+            path = Path(value)
+            if path.is_file():
+                chosen.append({"path": str(path), "name": path.name, "size": path.stat().st_size})
+        if chosen:
+            self._last_open_dir = str(Path(chosen[0]["path"]).parent)
+        return chosen
+
+    def choose_file(self) -> Optional[dict]:
+        """Un seul fichier (voir choose_files), ou None."""
+        chosen = self.choose_files(multiple=False)
+        return chosen[0] if chosen else None
+
+    # --- Page des nouvelles versions, dans le navigateur de l'ordinateur ---
+
+    def open_releases(self, url: str) -> bool:
+        if not isinstance(url, str) or not url.startswith(RELEASES_URL):
+            return False
+        import webbrowser
+
+        return webbrowser.open(url)
 
     # --- Prévenir quand un calcul est terminé ---
 
@@ -187,7 +244,7 @@ class Api:
         import webview
 
         extension = Path(name).suffix
-        file_types = (f"Fichier {extension} (*{extension})",) if extension else ()
+        file_types = (f"{i18n.tr('Fichier {extension}', extension=extension)} (*{extension})",) if extension else ()
         directory = self._last_dir or str(_default_folder(extension))
         result = self._window.create_file_dialog(
             webview.FileDialog.SAVE, directory=directory, save_filename=name, file_types=file_types
@@ -209,7 +266,8 @@ class Api:
         data = body.encode("utf-8") if body is not None else None
         request = urllib.request.Request(
             self._base_url + path, data=data, method="POST" if data is not None else "GET",
-            headers={API_HEADER: "1", "Content-Type": "application/json"},
+            headers={API_HEADER: "1", "Content-Type": "application/json",
+                     "X-Auto-Transcript-Lang": i18n.language()},  # « Personne 1 » ou « Speaker 1 »
         )
         temporary = target.with_name(target.name + ".part")
         try:
@@ -434,8 +492,9 @@ def closing_guard(window, busy: Callable[[], Optional[str]]) -> Callable[[], boo
             reason = None
         window.confirm_close = bool(reason)
         if reason:
-            window.localization["global.quitConfirmation"] = (
-                f"{reason}\nFermer quand même ? Le calcul sera perdu."
+            window.localization.update(localization())  # la langue a pu changer depuis le démarrage
+            window.localization["global.quitConfirmation"] = i18n.tr(
+                "{reason}\nFermer quand même ? Le calcul sera perdu.", reason=reason
             )
         return True  # la fermeture continue (pywebview pose la question si besoin)
 
@@ -464,7 +523,7 @@ def _watch_drops(window) -> None:
 
         def on_drop(event) -> None:
             paths = dropped_paths(event if isinstance(event, dict) else {})
-            payload = json.dumps(paths[0] if paths else None)
+            payload = json.dumps(paths)  # plusieurs fichiers : plusieurs chemins
             window.evaluate_js(f"window.desktopFileDropped && window.desktopFileDropped({payload})")
 
         zone.events.drop += on_drop
@@ -571,7 +630,7 @@ def run(url: str, test: bool = False, busy: Optional[Callable[[], Optional[str]]
     try:
         webview.start(
             check_interface if test else None,
-            localization=LOCALIZATION,
+            localization=localization(),
             private_mode=False,  # garde les réglages d'une fois sur l'autre
             storage_path=str(data_dir() / "fenetre"),
             icon=str(ICON) if ICON.exists() else None,

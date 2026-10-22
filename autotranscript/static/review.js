@@ -22,10 +22,10 @@ const review = {
 };
 
 const REASONS = {
-  lexique: (d) => `Ressemble à « ${bareText(d.suggestion)} », un mot de votre lexique.`,
-  repetition: () => "Mot répété : est-ce voulu ?",
-  nom: () => "Nom propre : Whisper n'est pas sûr de l'avoir bien entendu.",
-  incertain: () => "Whisper n'est pas sûr d'avoir bien entendu.",
+  lexique: (d) => tr("Ressemble à « {word} », un mot de votre lexique.", { word: bareText(d.suggestion) }),
+  repetition: () => tr("Mot répété : est-ce voulu ?"),
+  nom: () => tr("Nom propre : Whisper n'est pas sûr de l'avoir bien entendu."),
+  incertain: () => tr("Whisper n'est pas sûr d'avoir bien entendu."),
 };
 
 // Texte sans la ponctuation autour (« « Hotuarii, » → « Hotuarii »).
@@ -95,8 +95,8 @@ function renderReview() {
   $("review-done").hidden = Boolean(doubt);
   if (!doubt) {
     $("review-done-text").textContent = review.handled
-      ? "Tous les mots à vérifier ont été vus."
-      : "Aucun mot à vérifier : le texte semble sûr.";
+      ? tr("Tous les mots à vérifier ont été vus.")
+      : tr("Aucun mot à vérifier : le texte semble sûr.");
     return;
   }
   $("review-position").textContent = `${review.current + 1} / ${n}`;
@@ -110,7 +110,7 @@ function renderReview() {
   // « Partout » : coché d'office pour un nom (il revient souvent, toujours mal
   // écrit), pas pour un mot courant (« et » ne doit pas devenir « est » partout).
   $("review-everywhere-wrap").hidden = doubt.count < 2;
-  $("review-everywhere-label").textContent = `Partout (${doubt.count} fois)`;
+  $("review-everywhere-label").textContent = tr("Partout ({n} fois)", { n: doubt.count }); // affiché à partir de 2 fois
   $("review-everywhere").checked = doubt.reason === "lexique" || doubt.reason === "nom";
   $("review-remember").checked = doubt.reason === "nom";
   $("review-listen").hidden = !studio.player || studio.broken;
@@ -127,7 +127,7 @@ function updateReviewButtons() {
   const changed = !sameText(value, doubt.text);
   const fix = $("review-fix");
   fix.disabled = !changed || review.busy;
-  fix.textContent = value.trim() ? "Corriger" : "Supprimer";
+  fix.textContent = value.trim() ? tr("Corriger") : tr("Supprimer");
   fix.classList.toggle("primary", changed);
   fix.classList.toggle("raised", !changed);
   $("review-ok").classList.toggle("primary", !changed);
@@ -353,7 +353,7 @@ async function loadLexicon() {
 
 function updateLexiconCount() {
   const n = review.lexicon.length;
-  $("lexicon-count").textContent = n ? `${n} mot${n > 1 ? "s" : ""}` : "vide";
+  $("lexicon-count").textContent = n ? trn(n, "{n} mot", "{n} mots") : tr("vide");
 }
 
 function openLexicon() {

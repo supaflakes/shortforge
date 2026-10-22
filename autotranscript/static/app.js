@@ -1,14 +1,16 @@
 "use strict";
 
-// En-tête exigé par le serveur pour toute action (protection contre les autres sites).
-const API_HEADERS = { "X-Auto-Transcript": "1" };
+// En-tête exigé par le serveur pour toute action (protection contre les autres sites),
+// et langue de la page (pour « Personne 1 » ou « Speaker 1 » dans les fichiers exportés).
+const API_HEADERS = { "X-Auto-Transcript": "1", "X-Auto-Transcript-Lang": LANG };
 const SPEAKER_COLORS = ["#1F5FAD", "#B5470F", "#2E7D32", "#8E24AA", "#C62828", "#00838F", "#6D4C41", "#5D6D7E"];
 
 const state = {
   models: [],
   modelSelectKey: "", // modèles proposés dans la liste déroulante (pour ne pas la reconstruire pour rien)
-  file: null, // fichier choisi : un File (envoyé à l'application) ou { path, name, size } (lu là où il est)
-  pendingDrop: null, // fichier déposé dans la fenêtre de bureau : on attend son chemin (voir desktopFileDropped)
+  // Fichiers choisis : des File (envoyés à l'application) ou des { path, name, size } (lus là où ils sont).
+  files: [],
+  pendingDrop: null, // fichiers déposés dans la fenêtre de bureau : on attend leurs chemins (voir desktopFileDropped)
   jobId: null,
   // Numéro de ce qui est affiché : il change à chaque ouverture d'une
   // transcription et à chaque retour à l'accueil. Une réponse du serveur qui
@@ -26,6 +28,14 @@ const state = {
   exportFilename: "",
 
   upload: null, // envoi du fichier en cours (XMLHttpRequest)
+  // File d'attente (plusieurs fichiers à la suite) : transcriptions données par
+  // le serveur, et fichiers qui attendent d'être envoyés à l'application.
+  queue: [],
+  queueBusy: false,
+  queueSending: [],
+  queueChain: Promise.resolve(), // les fichiers sont envoyés un par un, dans l'ordre
+  queueTimer: null,
+  queueSeen: new Set(), // transcriptions de la file déjà finies avant la série en cours (notification de fin)
   modelsTimer: null,
   jobTimer: null,
   previewTimer: null,
@@ -76,6 +86,9 @@ const ICONS = {
   split: "M6 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12",
   merge: "M8 4v5l4 4 4-4V4M12 13v7",
   brush: "M3 21c3 0 5-2 5-5l5-5 3 3-5 5c-3 0-5 2-8 2zM13 8l3-3 3 3-3 3",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  alert: "M12 4l9 16H3zM12 10v4M12 17v.5",
+  wave: "M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2",
 };
 
 function icon(name) {
@@ -117,8 +130,8 @@ function applyTheme(choice) {
   document.documentElement.dataset.theme = light ? "light" : "dark";
   document.documentElement.dataset.themeChoice = choice;
   const button = $("theme-btn");
-  button.title = `Thème : ${THEME_LABELS[choice]}. Cliquez pour changer.`;
-  button.setAttribute("aria-label", `Thème : ${THEME_LABELS[choice]}`);
+  button.title = tr("Thème : {label}. Cliquez pour changer.", { label: tr(THEME_LABELS[choice]) });
+  button.setAttribute("aria-label", tr("Thème : {label}", { label: tr(THEME_LABELS[choice]) }));
   $("theme-icon").innerHTML = THEME_ICONS[choice];
   if (typeof drawWave === "function") drawWave(); // la forme d'onde change de couleur avec le thème
 }
@@ -131,7 +144,24 @@ function cycleTheme() {
     /* stockage indisponible : le choix vaut pour cette fois */
   }
   applyTheme(next);
-  showToast(`Thème ${THEME_LABELS[next]}.`);
+  showToast(tr("Thème {label}.", { label: tr(THEME_LABELS[next]) }));
+}
+
+// ---------------------------------------------------------------------------
+// Langue de l'interface : français ou anglais (i18n.js). La page est
+// rechargée dans l'autre langue ; les transcriptions en cours continuent.
+// ---------------------------------------------------------------------------
+
+function renderLangButton() {
+  const button = $("lang-btn");
+  $("lang-code").textContent = LANG.toUpperCase();
+  button.title = tr("Langue de l'interface : français. Cliquez pour passer en anglais.");
+  button.setAttribute("aria-label", button.title);
+}
+
+function switchLanguage() {
+  setLang(LANG === "fr" ? "en" : "fr");
+  window.location.reload();
 }
 
 // ---------------------------------------------------------------------------
@@ -153,6 +183,7 @@ function savePrefs() {
   const prefs = {
     model: $("model-select").value,
     language: $("language-select").value,
+    translate: $("translate").checked,
     diarize: $("diarize").checked,
     speakers: radioValue("speakers"),
     format: currentFormat(),
@@ -166,6 +197,7 @@ function savePrefs() {
     sentences: $("opt-sentences").checked,
     pause: $("opt-pause").value,
     notify: $("notify").checked,
+    check_updates: $("check-updates").checked,
   };
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -177,9 +209,11 @@ function savePrefs() {
 function applyPrefs() {
   const p = loadPrefs();
   if (p.language !== undefined) $("language-select").value = p.language;
+  if (p.translate !== undefined) $("translate").checked = p.translate;
   if (p.diarize !== undefined) $("diarize").checked = p.diarize;
   if (p.speakers !== undefined) setRadio("speakers", p.speakers);
   if (p.notify !== undefined) $("notify").checked = p.notify;
+  if (p.check_updates !== undefined) $("check-updates").checked = p.check_updates;
   if (p.format) {
     const radio = document.querySelector(`input[name="format"][value="${p.format}"]`);
     if (radio) radio.checked = true;
@@ -215,13 +249,18 @@ async function api(path, options = {}) {
     } catch {
       /* réponse sans détail */
     }
-    throw new Error(message || `Erreur ${response.status}`);
+    throw new Error(message ? tr(message) : tr("Erreur {status}", { status: response.status }));
   }
   return response;
 }
 
+// Séparateur des décimales : « 7,5 » en français, « 7.5 » en anglais.
+const DECIMAL = LANG === "en" ? "." : ",";
+
 function formatSize(mb) {
-  return mb >= 1000 ? `${(mb / 1000).toFixed(1).replace(".", ",")} Go` : `${mb} Mo`;
+  return mb >= 1000
+    ? tr("{size} Go", { size: (mb / 1000).toFixed(1).replace(".", DECIMAL) })
+    : tr("{size} Mo", { size: mb });
 }
 
 function formatBytes(bytes) {
@@ -239,13 +278,13 @@ function formatDuration(seconds) {
 }
 
 function formatEta(seconds) {
-  if (seconds < 60) return "moins d'une minute";
-  return `environ ${formatDuration(Math.ceil(seconds / 60) * 60).replace(" 00 s", "")}`;
+  if (seconds < 60) return tr("moins d'une minute");
+  return tr("environ {duration}", { duration: formatDuration(Math.ceil(seconds / 60) * 60).replace(" 00 s", "") });
 }
 
-// Nombre avec une décimale au plus, à la française (7,5 ; 7 ; 12).
+// Nombre avec une décimale au plus (7,5 ; 7 ; 12 en français, 7.5 en anglais).
 function formatNumber(value) {
-  return String(Math.round(value * 10) / 10).replace(".", ",");
+  return String(Math.round(value * 10) / 10).replace(".", DECIMAL);
 }
 
 // ---------------------------------------------------------------------------
@@ -339,7 +378,7 @@ async function saveFile({ name, url = "", body = null, text = null }) {
     const path = text !== null
       ? await desktop.save_text(name, text)
       : await desktop.save_url(name, url, body ? JSON.stringify(body) : null);
-    if (path) showToast(`Enregistré : ${path}`, "Afficher dans le dossier", () => desktop.reveal(path));
+    if (path) showToast(tr("Enregistré : {path}", { path }), tr("Afficher dans le dossier"), () => desktop.reveal(path));
     return;
   }
   let href;
@@ -370,7 +409,7 @@ function showToast(message, actionLabel = "", action = null, kind = "") {
   if (action) {
     toast.append(el("button", { class: "btn small", type: "button", onclick: () => { action(); toast.hidden = true; } }, actionLabel));
   }
-  toast.append(el("button", { class: "icon-btn", type: "button", "aria-label": "Fermer", onclick: () => { toast.hidden = true; } }, icon("close")));
+  toast.append(el("button", { class: "icon-btn", type: "button", "aria-label": tr("Fermer"), onclick: () => { toast.hidden = true; } }, icon("close")));
   toast.hidden = false;
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => { toast.hidden = true; }, kind === "error" ? 15000 : 12000);
@@ -382,7 +421,7 @@ function showError(message) {
 
 // Question avec deux boutons, dans une fenêtre de l'application (plutôt que
 // la boîte « confirm » du navigateur). Renvoie true si l'utilisateur confirme.
-function askConfirm(title, text = "", okLabel = "Confirmer") {
+function askConfirm(title, text = "", okLabel = tr("Confirmer")) {
   const dialog = $("confirm-dialog");
   $("confirm-title").textContent = title;
   $("confirm-text").textContent = text;
@@ -440,40 +479,40 @@ async function refreshModels() {
 }
 
 function modelItem(model) {
-  const name = el("div", { class: "model-name" }, model.name);
-  if (model.recommended) name.append(el("span", { class: "badge" }, "Recommandé"));
-  if (model.kind === "cuda") name.append(el("span", { class: "badge" }, "Carte graphique"));
+  const name = el("div", { class: "model-name" }, tr(model.name));
+  if (model.recommended) name.append(el("span", { class: "badge" }, tr("Recommandé")));
+  if (model.kind === "cuda") name.append(el("span", { class: "badge" }, tr("Carte graphique")));
 
   const actions = el("div", { class: "model-actions" });
   const item = el("li", { class: "model", "data-model": model.id, "data-state": model.status }, name);
 
   if (model.status === "a_supprimer") { // fichiers en cours d'utilisation : supprimés au prochain démarrage
-    actions.append(el("span", { class: "model-state" }, "Supprimée au prochain démarrage"));
+    actions.append(el("span", { class: "model-state" }, tr("Supprimée au prochain démarrage")));
   } else if (model.installed) {
     actions.append(
-      el("span", { class: "model-state" }, icon("check"), "Installé"),
-      el("button", { class: "icon-btn danger", type: "button", title: "Supprimer ce modèle",
-        "aria-label": `Supprimer le modèle ${model.name}`, onclick: () => deleteModel(model) }, icon("trash")),
+      el("span", { class: "model-state" }, icon("check"), tr("Installé")),
+      el("button", { class: "icon-btn danger", type: "button", title: tr("Supprimer ce modèle"),
+        "aria-label": tr("Supprimer le modèle {name}", { name: tr(model.name) }), onclick: () => deleteModel(model) }, icon("trash")),
     );
   } else if (model.status === "en_cours") {
     actions.append(
       el("span", { class: "mono faint model-percent" }, `${Math.floor(model.progress * 100)} %`),
-      el("button", { class: "icon-btn", type: "button", title: "Annuler le téléchargement",
-        "aria-label": "Annuler le téléchargement", onclick: () => cancelDownload(model) }, icon("close")),
+      el("button", { class: "icon-btn", type: "button", title: tr("Annuler le téléchargement"),
+        "aria-label": tr("Annuler le téléchargement"), onclick: () => cancelDownload(model) }, icon("close")),
     );
   } else {
     actions.append(
       el("button", { class: "btn small" + (model.recommended ? " primary" : ""), type: "button", onclick: () => downloadModel(model) },
-        model.status === "erreur" ? "Réessayer" : "Télécharger"),
+        model.status === "erreur" ? tr("Réessayer") : tr("Télécharger")),
     );
   }
-  item.append(actions, el("div", { class: "model-desc" }, `${formatSize(model.size_mb)} · ${model.description}`));
+  item.append(actions, el("div", { class: "model-desc" }, `${formatSize(model.size_mb)} · ${tr(model.description)}`));
   if (model.status === "en_cours") {
     const meter = el("div", { class: "meter" }, el("div"));
     meter.firstChild.style.width = `${model.progress * 100}%`;
     item.append(meter);
   }
-  if (model.error) item.append(el("div", { class: "model-error" }, model.error));
+  if (model.error) item.append(el("div", { class: "model-error" }, tr(model.error)));
   return item;
 }
 
@@ -496,8 +535,8 @@ function renderModels() {
 
   const installed = state.models.filter((m) => m.installed && m.kind === "whisper").length;
   $("models-summary").textContent = installed
-    ? `${installed} modèle${installed > 1 ? "s" : ""} installé${installed > 1 ? "s" : ""}`
-    : "Aucun modèle installé";
+    ? trn(installed, "{n} modèle installé", "{n} modèles installés")
+    : tr("Aucun modèle installé");
 }
 
 function renderModelSelect() {
@@ -509,11 +548,11 @@ function renderModelSelect() {
     const previous = select.value || loadPrefs().model;
     select.replaceChildren();
     if (!installed.length) {
-      select.append(el("option", { value: "" }, "Aucun modèle : téléchargez-en un ci-dessous"));
+      select.append(el("option", { value: "" }, tr("Aucun modèle : téléchargez-en un ci-dessous")));
       select.disabled = true;
     } else {
       select.disabled = false;
-      for (const model of installed) select.append(el("option", { value: model.id }, model.name));
+      for (const model of installed) select.append(el("option", { value: model.id }, tr(model.name)));
       if (installed.some((m) => m.id === previous)) select.value = previous;
     }
   }
@@ -535,12 +574,12 @@ async function cancelDownload(model) {
 }
 
 async function deleteModel(model) {
-  const ok = await askConfirm(`Supprimer le modèle « ${model.name} » ?`,
-    "Il faudra le télécharger à nouveau pour l'utiliser.", "Supprimer");
+  const ok = await askConfirm(tr("Supprimer le modèle « {name} » ?", { name: tr(model.name) }),
+    tr("Il faudra le télécharger à nouveau pour l'utiliser."), tr("Supprimer"));
   if (!ok) return;
   try {
     const data = await (await api(`/api/models/${model.id}`, { method: "DELETE" })).json();
-    if (data.note) showToast(data.note);
+    if (data.note) showToast(tr(data.note));
   } catch (error) {
     showError(error.message);
   }
@@ -556,16 +595,23 @@ const KIND_ICONS = {
   audio: "M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
 };
 
+// Icône d'un fichier vidéo ou audio.
+function kindIcon(kind) {
+  const svg = icon("close");
+  svg.firstChild.setAttribute("d", KIND_ICONS[kind] || KIND_ICONS.audio);
+  return svg;
+}
+
 function formatDate(seconds) {
   const date = new Date(seconds * 1000);
   const today = new Date();
   const sameDay = date.toDateString() === today.toDateString();
-  const time = date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  if (sameDay) return `aujourd'hui à ${time}`;
+  const time = date.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return tr("aujourd'hui à {time}", { time });
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return `hier à ${time}`;
-  return date.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  if (date.toDateString() === yesterday.toDateString()) return tr("hier à {time}", { time });
+  return date.toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
 }
 
 async function refreshHistory() {
@@ -582,18 +628,17 @@ function renderHistory() {
   const section = $("history");
   const entries = state.history;
   section.hidden = !entries.length;
-  $("history-count").textContent = entries.length > 1 ? `${entries.length} transcriptions` : "";
+  $("history-count").textContent = entries.length > 1 ? trn(entries.length, "{n} transcription", "{n} transcriptions") : "";
   $("history-list").replaceChildren(...entries.map((entry) => {
-    const facts = [formatDate(entry.created_at), formatDuration(entry.duration), `${entry.word_count.toLocaleString("fr-FR")} mots`];
-    if (entry.has_speakers) facts.push(`${entry.speakers} personne${entry.speakers > 1 ? "s" : ""}`);
-    if (!entry.has_file) facts.push(entry.source_path ? "texte seul (fichier déplacé)" : "texte seul");
-    const kind = el("span", { class: "history-kind", title: entry.kind === "video" ? "Vidéo" : "Fichier audio" });
-    const svg = icon("close");
-    svg.firstChild.setAttribute("d", KIND_ICONS[entry.kind] || KIND_ICONS.audio);
-    kind.append(svg);
-    const open = el("button", { class: "btn small", type: "button" }, "Ouvrir");
-    const remove = el("button", { class: "icon-btn danger", type: "button", title: "Retirer de la liste",
-      "aria-label": `Retirer « ${entry.name} » de la liste` }, icon("trash"));
+    const facts = [formatDate(entry.created_at), formatDuration(entry.duration), trn(entry.word_count, "{n} mot", "{n} mots")];
+    if (entry.translated_from) facts.push(tr("traduit en anglais"));
+    if (entry.has_speakers) facts.push(trn(entry.speakers, "{n} personne", "{n} personnes"));
+    if (!entry.has_file) facts.push(entry.source_path ? tr("texte seul (fichier déplacé)") : tr("texte seul"));
+    const kind = el("span", { class: "history-kind", title: entry.kind === "video" ? tr("Vidéo") : tr("Fichier audio") });
+    kind.append(kindIcon(entry.kind));
+    const open = el("button", { class: "btn small", type: "button" }, tr("Ouvrir"));
+    const remove = el("button", { class: "icon-btn danger", type: "button", title: tr("Retirer de la liste"),
+      "aria-label": tr("Retirer « {name} » de la liste", { name: entry.name }) }, icon("trash"));
     remove.addEventListener("click", (event) => {
       event.stopPropagation();
       deleteHistoryEntry(entry);
@@ -622,8 +667,8 @@ function openHistoryEntry(entry) {
 }
 
 async function deleteHistoryEntry(entry) {
-  const ok = await askConfirm(`Retirer « ${entry.name} » des transcriptions récentes ?`,
-    "Le texte transcrit sera supprimé de l'ordinateur. Les fichiers déjà exportés ne sont pas touchés.", "Retirer");
+  const ok = await askConfirm(tr("Retirer « {name} » des transcriptions récentes ?", { name: entry.name }),
+    tr("Le texte transcrit sera supprimé de l'ordinateur. Les fichiers déjà exportés ne sont pas touchés."), tr("Retirer"));
   if (!ok) return;
   try {
     await api(`/api/history/${entry.id}`, { method: "DELETE" });
@@ -639,7 +684,7 @@ async function deleteHistoryEntry(entry) {
 
 function speakerName(speaker) {
   const custom = (state.names[speaker] || "").trim();
-  return custom || `Personne ${speaker + 1}`;
+  return custom || tr("Personne {n}", { n: speaker + 1 });
 }
 
 // Un nom a changé dans un champ : les autres champs suivent, l'aperçu de
@@ -678,13 +723,13 @@ async function saveNames() {
     // Deux personnes du même nom : leurs répliques sont fusionnées (transcript.js).
     if (stillShowing(view)) loadTranscript();
   } catch (error) {
-    showError(`Les noms des personnes n'ont pas pu être enregistrés : ${error.message}`);
+    showError(tr("Les noms des personnes n'ont pas pu être enregistrés : {message}", { message: error.message }));
   }
 }
 
 function nameInput(speaker, extra = {}) {
-  const input = el("input", { type: "text", placeholder: `Personne ${speaker + 1}`, "data-speaker": String(speaker),
-    "aria-label": `Nom de la personne ${speaker + 1}`, spellcheck: "false", autocomplete: "off", ...extra });
+  const input = el("input", { type: "text", placeholder: tr("Personne {n}", { n: speaker + 1 }), "data-speaker": String(speaker),
+    "aria-label": tr("Nom de la personne {n}", { n: speaker + 1 }), spellcheck: "false", autocomplete: "off", ...extra });
   input.value = state.names[speaker] || "";
   input.addEventListener("input", () => setSpeakerName(speaker, input.value, input));
   return input;
@@ -728,70 +773,102 @@ async function probePath(path) {
   }
 }
 
-// `file` : un File (glissé ou choisi dans le navigateur), ou { path, name, size }
-// pour un fichier de l'ordinateur que l'application lira directement.
-function setFile(file) {
-  state.file = file || null;
+// `files` : des File (glissés ou choisis dans le navigateur), ou des
+// { path, name, size } pour des fichiers de l'ordinateur que l'application
+// lira directement. Plusieurs fichiers sont transcrits l'un après l'autre.
+function setFiles(files) {
+  const chosen = [...(files || [])].filter(Boolean);
+  state.files = chosen;
   state.pendingDrop = null;
   const zone = $("dropzone");
-  if (state.file) {
-    zone.classList.add("has-file");
-    $("dz-title").textContent = state.file.name;
-    $("dz-sub").textContent = formatBytes(state.file.size);
-    $("dz-button").textContent = "Choisir un autre fichier";
-    (state.file.path ? probePath(state.file.path) : probeMedia(state.file)).then((info) => {
-      if (state.file !== file || !info || !Number.isFinite(info.duration)) return;
-      $("dz-sub").textContent = `${formatBytes(file.size)} · ${formatDuration(info.duration)} · ${info.hasVideo ? "vidéo" : "audio"}`;
+  zone.classList.toggle("has-file", chosen.length > 0);
+  if (chosen.length === 1) {
+    const file = chosen[0];
+    $("dz-title").textContent = file.name;
+    $("dz-sub").textContent = formatBytes(file.size);
+    $("dz-button").textContent = tr("Choisir d'autres fichiers");
+    (file.path ? probePath(file.path) : probeMedia(file)).then((info) => {
+      if (state.files[0] !== file || !info || !Number.isFinite(info.duration)) return;
+      $("dz-sub").textContent = `${formatBytes(file.size)} · ${formatDuration(info.duration)} · ${info.hasVideo ? tr("vidéo") : tr("audio")}`;
     });
+  } else if (chosen.length > 1) {
+    const size = chosen.reduce((total, file) => total + (file.size || 0), 0);
+    $("dz-title").textContent = trn(chosen.length, "{n} fichier", "{n} fichiers");
+    const names = chosen.slice(0, 3).map((file) => file.name).join(", ");
+    const more = chosen.length > 3 ? ` ${trn(chosen.length - 3, "et {n} autre", "et {n} autres")}` : "";
+    $("dz-sub").textContent = `${names}${more} · ${formatBytes(size)}`;
+    $("dz-button").textContent = tr("Choisir d'autres fichiers");
   } else {
-    zone.classList.remove("has-file");
-    $("dz-title").textContent = "Glissez une vidéo ou un fichier audio";
-    $("dz-sub").textContent = "La transcription se fait sur votre ordinateur, sans Internet.";
-    $("dz-button").textContent = "Choisir un fichier";
+    $("dz-title").textContent = tr("Glissez une vidéo ou un fichier audio");
+    $("dz-sub").textContent = tr("Un fichier, ou plusieurs à la suite. Tout se fait sur votre ordinateur, sans Internet.");
+    $("dz-button").textContent = tr("Choisir des fichiers");
   }
   updateStartButton();
 }
 
 function updateStartButton() {
   const model = $("model-select").value;
-  $("start-btn").disabled = !(state.file && model);
-  const hint = !model ? "Téléchargez d'abord un modèle (ci-dessous)." : !state.file ? "Choisissez d'abord un fichier." : "";
+  const count = state.files.length;
+  const info = state.models.find((m) => m.id === model);
+  // Whisper Large V3 Turbo ne sait pas traduire (il recopie la langue parlée).
+  const cannotTranslate = $("translate").checked && info && info.translates === false;
+  $("start-btn").disabled = !(count && model) || cannotTranslate;
+  const toQueue = count > 1 || (count === 1 && queueBusy());
+  $("start-btn").textContent = count > 1
+    ? tr("Lancer les {n} transcriptions", { n: count })
+    : toQueue ? tr("Ajouter à la file d'attente") : tr("Lancer la transcription");
+  let hint = "";
+  if (!model) hint = tr("Téléchargez d'abord un modèle (ci-dessous).");
+  else if (cannotTranslate) {
+    hint = tr("Le modèle {name} ne sait pas traduire : choisissez un autre modèle (Whisper Large V3 ou Medium de préférence).",
+      { name: tr(info.name) });
+  } else if (!count) hint = tr("Choisissez d'abord un fichier.");
+  else if (toQueue) hint = tr("Les fichiers sont transcrits l'un après l'autre, avec ces réglages. Suivez-les dans la file d'attente.");
   $("start-hint").textContent = hint;
   $("start-hint").hidden = !hint;
 }
 
 // Fenêtre de bureau : la fenêtre « Ouvrir » de l'ordinateur donne le chemin
-// du fichier, que l'application lit directement (pas de copie).
-async function chooseFileNative() {
+// des fichiers, que l'application lit directement (pas de copie).
+async function chooseFilesNative() {
   const desktop = desktopApi();
-  if (!desktop || !desktop.choose_file) return;
   try {
-    const chosen = await desktop.choose_file();
-    if (chosen && chosen.path) setFile(chosen);
+    if (desktop.choose_files) {
+      const chosen = await desktop.choose_files();
+      if (chosen && chosen.length) setFiles(chosen);
+    } else {
+      const chosen = await desktop.choose_file();
+      if (chosen && chosen.path) setFiles([chosen]);
+    }
   } catch (error) {
-    showError(`Impossible d'ouvrir le fichier : ${error.message}`);
+    showError(tr("Impossible d'ouvrir le fichier : {message}", { message: error.message }));
   }
 }
 
-// Fichier déposé dans la fenêtre de bureau : l'application (desktop.py)
-// donne son chemin juste après l'événement « drop » de la page.
-function desktopFileDropped(path) {
+// Fichiers déposés dans la fenêtre de bureau : l'application (desktop.py)
+// donne leurs chemins juste après l'événement « drop » de la page.
+function desktopFileDropped(paths) {
   const pending = state.pendingDrop;
   if (!pending) return;
   clearTimeout(pending.timer);
   state.pendingDrop = null;
-  if (path) setFile({ path, name: pending.file.name, size: pending.file.size });
-  else setFile(pending.file); // chemin inconnu : le fichier est envoyé à l'application
+  if (typeof paths === "string") paths = [paths];
+  if (Array.isArray(paths) && paths.length === pending.files.length) {
+    setFiles(pending.files.map((file, i) => ({ path: paths[i], name: file.name, size: file.size })));
+  } else {
+    setFiles(pending.files); // chemins inconnus : les fichiers sont envoyés à l'application
+  }
 }
 window.desktopFileDropped = desktopFileDropped;
 
 function setupDropzone() {
   const zone = $("dropzone");
-  $("file-input").addEventListener("change", (e) => setFile(e.target.files[0]));
+  $("file-input").addEventListener("change", (e) => setFiles(e.target.files));
   zone.addEventListener("click", (e) => {
-    if (!desktopApi() || !desktopApi().choose_file) return; // navigateur : fenêtre de choix habituelle
+    const desktop = desktopApi();
+    if (!desktop || !(desktop.choose_files || desktop.choose_file)) return; // navigateur : fenêtre de choix habituelle
     e.preventDefault();
-    chooseFileNative();
+    chooseFilesNative();
   });
   for (const type of ["dragenter", "dragover"]) {
     zone.addEventListener(type, (e) => {
@@ -804,17 +881,17 @@ function setupDropzone() {
   }
   zone.addEventListener("drop", (e) => {
     e.preventDefault();
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
+    const files = [...e.dataTransfer.files];
+    if (!files.length) return;
     if (!desktopKnowsDropPaths()) {
-      setFile(file);
+      setFiles(files);
       return;
     }
-    // On attend le chemin donné par l'application ; sans réponse, le fichier est envoyé.
+    // On attend les chemins donnés par l'application ; sans réponse, les fichiers sont envoyés.
     if (state.pendingDrop) clearTimeout(state.pendingDrop.timer);
-    state.pendingDrop = { file, timer: setTimeout(() => desktopFileDropped(null), 2000) };
-    $("dz-title").textContent = file.name;
-    $("dz-sub").textContent = "Lecture du fichier…";
+    state.pendingDrop = { files, timer: setTimeout(() => desktopFileDropped(null), 2000) };
+    $("dz-title").textContent = files.length > 1 ? trn(files.length, "{n} fichier", "{n} fichiers") : files[0].name;
+    $("dz-sub").textContent = tr("Lecture du fichier…");
   });
   // Évite que le navigateur ouvre le fichier si on le lâche à côté de la zone.
   window.addEventListener("dragover", (e) => e.preventDefault());
@@ -844,7 +921,7 @@ function setProgress(fraction, stage, eta = "") {
   $("progress-stage").textContent = stage;
   $("progress-eta").textContent = eta;
   const elapsed = state.jobStartedAt ? Math.floor((Date.now() - state.jobStartedAt) / 1000) : 0;
-  $("progress-elapsed").textContent = elapsed >= 5 ? `Écoulé : ${formatDuration(elapsed)}` : "";
+  $("progress-elapsed").textContent = elapsed >= 5 ? tr("Écoulé : {duration}", { duration: formatDuration(elapsed) }) : "";
 }
 
 // Ce qui fait le calcul (processeur, carte graphique NVIDIA, puce Apple), et
@@ -852,12 +929,12 @@ function setProgress(fraction, stage, eta = "") {
 const DEVICE_LABELS = { cpu: "le processeur", cuda: "la carte graphique NVIDIA", mlx: "la puce Apple (MLX)" };
 
 function deviceLabel(device) {
-  return DEVICE_LABELS[device] || DEVICE_LABELS.cpu;
+  return tr(DEVICE_LABELS[device] || DEVICE_LABELS.cpu);
 }
 
 function renderDevice(device, note) {
   const line = $("progress-device");
-  line.textContent = `Calcul par ${deviceLabel(device)}.${note ? ` ${note}` : ""}`;
+  line.textContent = tr("Calcul par {device}.", { device: deviceLabel(device) }) + (note ? ` ${tr(note)}` : "");
   line.hidden = false;
 }
 
@@ -865,7 +942,8 @@ function renderDevice(device, note) {
 function renderSteps(steps, current) {
   $("progress-steps").replaceChildren(...steps.map((label, i) => {
     const status = i < current ? "done" : i === current ? "current" : "todo";
-    const item = el("li", { class: `step ${status}` }, el("span", { class: "step-dot" }, i < current ? icon("check") : null), label);
+    const item = el("li", { class: `step ${status}` }, el("span", { class: "step-dot" }, i < current ? icon("check") : null),
+      trc("étape", label));
     if (status === "current") item.setAttribute("aria-current", "step");
     return item;
   }));
@@ -877,32 +955,47 @@ function expectedSteps() {
   const separation = state.models.find((m) => m.id === "separation-voix");
   const steps = state.fileSent ? ["Envoi"] : [];
   if (diarize && separation && !separation.installed) steps.push("Téléchargement");
-  steps.push("Lecture", "Modèle", "Transcription", "Pauses");
+  steps.push("Lecture", "Modèle", $("translate").checked ? "Traduction" : "Transcription", "Pauses");
   if (diarize && radioValue("speakers") !== "1") steps.push("Personnes");
   return steps;
 }
 
-function startTranscription() {
-  if (!state.file) return;
-  savePrefs();
-  prepareNotifications();
-  showSetupNotice("");
+// Réglages d'une transcription, envoyés au serveur avec le fichier.
+function jobParams(file, queued) {
   const params = new URLSearchParams({
-    name: state.file.name,
+    name: file.name,
     model: $("model-select").value,
     language: $("language-select").value,
+    translate: $("translate").checked ? "1" : "0",
     diarize: $("diarize").checked ? "1" : "0",
     speakers: radioValue("speakers"),
   });
-  const path = state.file.path || "";
-  if (path) params.set("path", path);
+  if (file.path) params.set("path", file.path);
+  if (queued) params.set("queue", "1");
+  return params;
+}
+
+function startTranscription() {
+  const files = state.files;
+  if (!files.length) return;
+  savePrefs();
+  prepareNotifications();
+  showSetupNotice("");
+  // Plusieurs fichiers, ou une file d'attente déjà en route : tout passe par la file.
+  if (files.length > 1 || queueBusy()) {
+    addToQueue(files);
+    return;
+  }
+  const file = files[0];
+  const params = jobParams(file, false);
+  const path = file.path || "";
   state.fileSent = !path;
 
-  $("progress-file").textContent = state.file.name;
+  $("progress-file").textContent = file.name;
   state.jobStartedAt = Date.now();
   state.jobRunning = true;
   renderSteps(expectedSteps(), 0);
-  setProgress(0, path ? "Préparation…" : "Envoi du fichier à l'application…");
+  setProgress(0, path ? tr("Préparation…") : tr("Envoi du fichier à l'application…"));
   $("cancel-btn").disabled = false;
   $("progress-device").hidden = true;
   showOnly("progress-card");
@@ -910,10 +1003,10 @@ function startTranscription() {
   const xhr = new XMLHttpRequest();
   state.upload = xhr;
   xhr.open("POST", `/api/jobs?${params}`);
-  xhr.setRequestHeader("X-Auto-Transcript", "1");
+  for (const [name, value] of Object.entries(API_HEADERS)) xhr.setRequestHeader(name, value);
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
   xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable && !path) setProgress(e.loaded / e.total, "Envoi du fichier à l'application…");
+    if (e.lengthComputable && !path) setProgress(e.loaded / e.total, tr("Envoi du fichier à l'application…"));
   };
   xhr.onload = () => {
     state.upload = null;
@@ -926,18 +1019,18 @@ function startTranscription() {
     if (xhr.status !== 200 || !data.id) {
       state.jobRunning = false;
       showOnly("setup-card");
-      showSetupNotice(data.error || (path ? "Le fichier n'a pas pu être lu." : "L'envoi du fichier a échoué."));
+      showSetupNotice(data.error ? tr(data.error) : (path ? tr("Le fichier n'a pas pu être lu.") : tr("L'envoi du fichier a échoué.")));
       return;
     }
     state.jobId = data.id;
-    setProgress(0, "Préparation…");
+    setProgress(0, tr("Préparation…"));
     pollJob(data.id);
   };
   xhr.onerror = () => {
     state.upload = null;
     state.jobRunning = false;
     showOnly("setup-card");
-    showSetupNotice("Impossible de joindre l'application. Est-elle toujours ouverte ?");
+    showSetupNotice(tr("Impossible de joindre l'application. Est-elle toujours ouverte ?"));
   };
   xhr.onabort = () => {
     state.upload = null;
@@ -945,7 +1038,7 @@ function startTranscription() {
     showOnly("setup-card");
   };
   // Fichier lu là où il est : rien à envoyer, juste la demande.
-  xhr.send(path ? null : state.file);
+  xhr.send(path ? null : file);
 }
 
 // Suit la transcription `jobId`. Une réponse qui arrive alors qu'une autre
@@ -968,15 +1061,17 @@ async function pollJob(jobId) {
     showResult(job);
     if (wasRunning) {
       const result = job.result;
-      notifyDone("Transcription terminée", `${job.name} · ${formatDuration(result.duration)}, ${result.word_count.toLocaleString("fr-FR")} mots`);
+      notifyDone(tr("Transcription terminée"),
+        `${job.name} · ${formatDuration(result.duration)}, ${trn(result.word_count, "{n} mot", "{n} mots")}`);
     }
     return;
   }
   if (job.status === "erreur") {
     state.jobRunning = false;
     showOnly("setup-card");
-    showSetupNotice(job.error || "La transcription a échoué.");
-    notifyDone("Transcription interrompue", job.error || "La transcription a échoué.");
+    const error = job.error ? tr(job.error) : tr("La transcription a échoué.");
+    showSetupNotice(error);
+    notifyDone(tr("Transcription interrompue"), error);
     return;
   }
   if (job.status === "annule") {
@@ -985,8 +1080,10 @@ async function pollJob(jobId) {
     return;
   }
 
-  const eta = job.eta_seconds ? `Temps restant estimé pour cette étape : ${formatEta(job.eta_seconds)}` : "";
-  setProgress(job.progress, job.stage, eta);
+  const eta = job.eta_seconds ? tr("Temps restant estimé pour cette étape : {eta}", { eta: formatEta(job.eta_seconds) }) : "";
+  // En attente : d'autres fichiers de la file d'attente passent avant.
+  const stage = job.status === "en_attente" && state.queueBusy ? tr("En attente de la fin des autres transcriptions…") : tr(job.stage);
+  setProgress(job.progress, stage, eta);
   if (job.device) renderDevice(job.device, job.device_note);
   if (job.steps && job.steps.length) {
     const sent = state.fileSent ? ["Envoi"] : [];
@@ -999,7 +1096,8 @@ async function pollJob(jobId) {
 // Le navigateur demande alors confirmation avant de fermer ou de recharger la
 // page (la fenêtre de bureau pose la question elle-même : desktop.py).
 function workInProgress() {
-  return Boolean(state.upload) || state.jobRunning || (typeof studio !== "undefined" && studio.rendering);
+  return Boolean(state.upload) || state.jobRunning || state.queueSending.length > 0
+    || (typeof studio !== "undefined" && studio.rendering);
 }
 
 async function cancelTranscription() {
@@ -1010,8 +1108,213 @@ async function cancelTranscription() {
   }
   if (state.jobId) {
     await api(`/api/jobs/${state.jobId}/cancel`, { method: "POST" }).catch(() => {});
-    setProgress(0, "Annulation…");
+    setProgress(0, tr("Annulation…"));
   }
+}
+
+// ---------------------------------------------------------------------------
+// File d'attente : plusieurs fichiers transcrits l'un après l'autre, avec les
+// mêmes réglages. Le serveur garde la file (elle continue même si la page est
+// rechargée) ; l'accueil la montre, entre la zone de dépôt et l'historique.
+// ---------------------------------------------------------------------------
+
+function queueBusy() {
+  return state.queueBusy || state.queueSending.length > 0;
+}
+
+// Ajoute les fichiers à la file. Ils sont envoyés un par un, dans l'ordre
+// (un fichier lu là où il est n'a besoin que de sa demande).
+function addToQueue(files) {
+  const items = files.map((file) => ({ file, name: file.name, cancelled: false }));
+  state.queueSending.push(...items);
+  setFiles([]);
+  $("file-input").value = "";
+  renderQueue();
+  for (const item of items) {
+    state.queueChain = state.queueChain.then(() => sendQueued(item));
+  }
+}
+
+async function sendQueued(item) {
+  try {
+    if (!item.cancelled) await postQueuedJob(item.file);
+  } catch (error) {
+    showError(tr("« {name} » n'a pas pu être ajouté à la file d'attente : {message}", { name: item.name, message: error.message }));
+  }
+  state.queueSending = state.queueSending.filter((other) => other !== item);
+  await refreshQueue();
+}
+
+function postQueuedJob(file) {
+  const params = jobParams(file, true);
+  if (file.path) return api(`/api/jobs?${params}`, { method: "POST" });
+  return new Promise((resolve, reject) => { // envoi du fichier à l'application
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/jobs?${params}`);
+    for (const [name, value] of Object.entries(API_HEADERS)) xhr.setRequestHeader(name, value);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.onload = () => {
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        /* réponse illisible */
+      }
+      if (xhr.status === 200 && data.id) resolve(data);
+      else reject(new Error(data.error ? tr(data.error) : tr("L'envoi du fichier a échoué.")));
+    };
+    xhr.onerror = () => reject(new Error(tr("Impossible de joindre l'application. Est-elle toujours ouverte ?")));
+    xhr.send(file);
+    refreshQueue(); // le fichier apparaît dans la file pendant son envoi
+  });
+}
+
+async function refreshQueue() {
+  clearTimeout(state.queueTimer);
+  let data;
+  try {
+    data = await (await api("/api/queue")).json();
+  } catch (error) {
+    console.error(error);
+    state.queueTimer = setTimeout(refreshQueue, 3000);
+    return;
+  }
+  const wasBusy = queueBusy();
+  const done = new Set(state.queue.filter((job) => job.status === "termine").map((job) => job.id));
+  if (!wasBusy) state.queueSeen = new Set(data.jobs.filter((job) => !["en_attente", "en_cours"].includes(job.status)).map((job) => job.id));
+  state.queue = data.jobs;
+  state.queueBusy = data.busy;
+  // Une transcription vient de se terminer : elle rejoint les transcriptions récentes.
+  if (state.queue.some((job) => job.status === "termine" && !done.has(job.id))) refreshHistory();
+  if (wasBusy && !queueBusy()) queueFinished();
+  renderQueue();
+  updateStartButton();
+  if (queueBusy()) state.queueTimer = setTimeout(refreshQueue, 1000);
+}
+
+// Toute la file est passée : un son, et une notification si la fenêtre n'est pas devant.
+function queueFinished() {
+  const series = state.queue.filter((job) => !state.queueSeen.has(job.id));
+  const done = series.filter((job) => job.status === "termine").length;
+  const failed = series.filter((job) => job.status === "erreur").length;
+  if (!done && !failed) return;
+  let body = trn(done, "{n} fichier transcrit", "{n} fichiers transcrits");
+  if (failed) body += `, ${trn(failed, "{n} erreur", "{n} erreurs")}`;
+  notifyDone(tr("File d'attente terminée"), body);
+}
+
+function queueStatus(job) {
+  if (job.status === "en_attente") {
+    return job.stage === "Réception du fichier…" ? tr(job.stage)
+      : job.position === 1 ? tr("Prochaine transcription") : tr("En attente");
+  }
+  if (job.status === "en_cours") {
+    const parts = [tr(job.stage), `${Math.floor(job.progress * 100)} %`];
+    if (job.eta_seconds) parts.push(tr("reste {eta}", { eta: formatEta(job.eta_seconds) }));
+    return parts.join(" · ");
+  }
+  if (job.status === "termine") {
+    const facts = [];
+    if (job.duration !== null) facts.push(formatDuration(job.duration));
+    if (job.word_count !== null) facts.push(trn(job.word_count, "{n} mot", "{n} mots"));
+    return facts.join(" · ") || tr("Terminé");
+  }
+  if (job.status === "erreur") return job.error ? tr(job.error) : tr("La transcription a échoué.");
+  return tr("Annulé");
+}
+
+const QUEUE_ICONS = { en_attente: "clock", en_cours: "wave", termine: "check", erreur: "alert", annule: "close" };
+
+// Élément de la liste pour une transcription du serveur. La liste est mise à
+// jour sur place (seuls le texte et la barre changent pendant le calcul) : un
+// clic ou le survol d'un bouton ne sont pas perdus à chaque rafraîchissement.
+function queueItem(job, existing) {
+  if (existing && existing.dataset.status === job.status) {
+    existing.querySelector(".history-meta").textContent = queueStatus(job);
+    const bar = existing.querySelector(".meter > div");
+    if (bar) bar.style.width = `${job.progress * 100}%`;
+    return existing;
+  }
+  const kind = el("span", { class: "history-kind" });
+  kind.append(job.status === "termine" && job.kind ? kindIcon(job.kind) : icon(QUEUE_ICONS[job.status] || "clock"));
+  const meta = el("div", { class: "history-meta" + (job.status === "erreur" ? " error" : "") }, queueStatus(job));
+  const actions = el("div", { class: "history-actions" });
+  const item = el("li", { class: "history-item", "data-job": job.id, "data-status": job.status }, kind,
+    el("div", { class: "history-text" }, el("div", { class: "history-name", title: job.name }, job.name), meta), actions);
+  if (job.status === "en_attente" || job.status === "en_cours") {
+    actions.append(el("button", { class: "icon-btn", type: "button", title: tr("Annuler"),
+      "aria-label": tr("Annuler la transcription de « {name} »", { name: job.name }),
+      onclick: () => cancelQueued(job) }, icon("close")));
+  }
+  if (job.status === "en_cours") {
+    item.classList.add("current");
+    const meter = el("div", { class: "meter" }, el("div"));
+    meter.firstChild.style.width = `${job.progress * 100}%`;
+    item.append(meter);
+  }
+  if (job.status === "termine") {
+    item.classList.add("done");
+    item.tabIndex = 0;
+    item.setAttribute("role", "button");
+    actions.append(el("button", { class: "btn small", type: "button" }, tr("Ouvrir")));
+    item.addEventListener("click", () => openHistoryEntry(job));
+    item.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openHistoryEntry(job);
+      }
+    });
+  }
+  return item;
+}
+
+// Fichier qui attend d'être envoyé à l'application (navigateur seulement).
+function sendingItem(item) {
+  if (item.node) return item.node;
+  const kind = el("span", { class: "history-kind" }, icon("clock"));
+  const remove = el("button", { class: "icon-btn", type: "button", title: tr("Annuler"),
+    "aria-label": tr("Annuler la transcription de « {name} »", { name: item.name }) }, icon("close"));
+  remove.addEventListener("click", () => {
+    item.cancelled = true;
+    state.queueSending = state.queueSending.filter((other) => other !== item);
+    renderQueue();
+  });
+  item.node = el("li", { class: "history-item" }, kind,
+    el("div", { class: "history-text" }, el("div", { class: "history-name", title: item.name }, item.name),
+      el("div", { class: "history-meta" }, tr("En attente d'envoi"))),
+    el("div", { class: "history-actions" }, remove));
+  return item.node;
+}
+
+function renderQueue() {
+  const jobs = state.queue;
+  // Le fichier en cours d'envoi est déjà dans la file du serveur.
+  const sending = state.queueSending.filter((item) => !item.cancelled && !jobs.some((job) => job.name === item.name
+    && job.stage === "Réception du fichier…"));
+  $("queue").hidden = !jobs.length && !sending.length;
+  const waiting = jobs.filter((job) => job.status === "en_attente" || job.status === "en_cours").length + sending.length;
+  const done = jobs.filter((job) => job.status === "termine").length;
+  $("queue-count").textContent = waiting
+    ? trn(waiting, "{n} à faire", "{n} à faire") + (done ? ` · ${trn(done, "{n} terminée", "{n} terminées")}` : "")
+    : trn(done, "{n} terminée", "{n} terminées");
+  $("queue-clear").hidden = !jobs.some((job) => !["en_attente", "en_cours"].includes(job.status));
+  const list = $("queue-list");
+  const existing = new Map([...list.querySelectorAll("li[data-job]")].map((item) => [item.dataset.job, item]));
+  const items = [...jobs.map((job) => queueItem(job, existing.get(job.id))), ...sending.map(sendingItem)];
+  // Les éléments déjà en place ne sont pas déplacés (le survol et le focus restent).
+  if (items.length !== list.children.length || items.some((item, i) => list.children[i] !== item)) {
+    list.replaceChildren(...items);
+  }
+}
+
+async function cancelQueued(job) {
+  await api(`/api/jobs/${job.id}/cancel`, { method: "POST" }).catch((error) => showError(error.message));
+  refreshQueue();
+}
+
+async function clearQueue() {
+  await api("/api/queue/clear", { method: "POST" }).catch((error) => showError(error.message));
+  refreshQueue();
 }
 
 // ---------------------------------------------------------------------------
@@ -1034,22 +1337,23 @@ function showResult(job) {
   $("result-file").title = job.name;
   const facts = [
     formatDuration(result.duration),
-    result.language_name,
-    `${result.word_count.toLocaleString("fr-FR")} mots`,
+    // Traduction : « français → anglais ».
+    result.translated_from ? `${tr(result.source_language_name)} → ${tr(result.language_name)}` : tr(result.language_name),
+    trn(result.word_count, "{n} mot", "{n} mots"),
   ];
-  if (result.has_speakers) {
-    const n = result.speakers.length;
-    facts.push(`${n} personne${n > 1 ? "s" : ""}`);
-  }
+  if (result.has_speakers) facts.push(trn(result.speakers.length, "{n} personne", "{n} personnes"));
   $("result-meta").textContent = facts.join(" · ");
-  const details = [`Modèle : ${result.model_name}`];
-  if (job.elapsed) details.push(`Calculé en ${formatDuration(job.elapsed)} par ${deviceLabel(job.device)}`);
+  const details = [tr("Modèle : {name}", { name: tr(result.model_name) })];
+  if (result.translated_from) details.push(tr("Traduit en anglais par Whisper"));
+  if (job.elapsed) {
+    details.push(tr("Calculé en {duration} par {device}", { duration: formatDuration(job.elapsed), device: deviceLabel(job.device) }));
+  }
   $("result-meta").title = details.join("\n");
-  const warnings = result.warnings.map((w) => el("p", { class: "notice" }, w));
+  const warnings = result.warnings.map((w) => el("p", { class: "notice" }, tr(w)));
   if (!result.has_file) {
     warnings.push(el("p", { class: "notice" }, result.video
-      ? "Transcription rouverte : la vidéo n'est plus disponible. Le texte, les sous-titres et les exports restent utilisables ; pour créer la vidéo sous-titrée, relancez la transcription du fichier."
-      : "Transcription rouverte : le fichier audio n'est plus disponible. Le texte et les exports restent utilisables."));
+      ? tr("Transcription rouverte : la vidéo n'est plus disponible. Le texte, les sous-titres et les exports restent utilisables ; pour créer la vidéo sous-titrée, relancez la transcription du fichier.")
+      : tr("Transcription rouverte : le fichier audio n'est plus disponible. Le texte et les exports restent utilisables.")));
   }
   $("result-warnings").replaceChildren(...warnings);
 
@@ -1100,12 +1404,12 @@ function updateExportOptions() {
   $("wps-value").textContent = $("opt-wps").value;
   $("chars-value").textContent = $("opt-chars").value;
   $("chars-field").hidden = !$("opt-chars-on").checked;
-  $("download-btn").textContent = {
+  $("download-btn").textContent = tr({
     texte: "Enregistrer le fichier texte",
     word: "Enregistrer le document Word",
     dialogue: "Enregistrer le dialogue",
     srt: "Enregistrer les sous-titres (.srt)",
-  }[format];
+  }[format]);
   paintRanges();
   savePrefs();
   schedulePreview();
@@ -1148,8 +1452,8 @@ async function updatePreview() {
     const longest = $("preview-longest");
     longest.hidden = !data.longest;
     if (data.longest) {
-      longest.textContent = `Sous-titre le plus long : ${data.longest.length} caractères (« ${data.longest} »). `
-        + "S'il rentre à l'écran, tous les autres rentrent aussi.";
+      longest.textContent = tr("Sous-titre le plus long : {n} caractères (« {text} »). S'il rentre à l'écran, tous les autres rentrent aussi.",
+        { n: data.longest.length, text: data.longest });
     }
   } catch (error) {
     if (stillShowing(view)) $("preview").textContent = error.message;
@@ -1188,7 +1492,7 @@ async function copyText(text) {
   area.select();
   const copied = document.execCommand("copy");
   area.remove();
-  if (!copied) throw new Error("le presse-papiers n'est pas accessible.");
+  if (!copied) throw new Error(tr("le presse-papiers n'est pas accessible."));
 }
 
 // Copie le texte de l'aperçu (le fichier complet est demandé au serveur).
@@ -1202,9 +1506,9 @@ async function copyPreview() {
       body: JSON.stringify(exportOptions({ format: currentFormat() === "word" ? "texte" : currentFormat() })),
     });
     await copyText(await response.text());
-    showToast("Texte copié dans le presse-papiers.");
+    showToast(tr("Texte copié dans le presse-papiers."));
   } catch (error) {
-    showError(`Impossible de copier : ${error.message}`);
+    showError(tr("Impossible de copier : {message}", { message: error.message }));
   } finally {
     button.disabled = false;
   }
@@ -1212,9 +1516,9 @@ async function copyPreview() {
 
 async function newTranscription() {
   // Une vidéo en cours de création continue sans la page : on prévient où la retrouver.
-  if (studio.rendering && !(await askConfirm("Revenir à l'accueil pendant la création de la vidéo ?",
-    "La vidéo continue d'être créée. Pour l'enregistrer, rouvrez ensuite cette transcription "
-      + "depuis « Transcriptions récentes ».", "Revenir à l'accueil"))) return;
+  if (studio.rendering && !(await askConfirm(tr("Revenir à l'accueil pendant la création de la vidéo ?"),
+    tr("La vidéo continue d'être créée. Pour l'enregistrer, rouvrez ensuite cette transcription depuis « Transcriptions récentes »."),
+    tr("Revenir à l'accueil")))) return;
   if ($("export-dialog").open) $("export-dialog").close();
   if (state.namesTimer) saveNames(); // noms tout juste tapés : enregistrés avant de partir
   state.view += 1; // les réponses encore en route pour cette transcription seront ignorées
@@ -1226,9 +1530,54 @@ async function newTranscription() {
   state.jobId = null;
   state.result = null;
   state.jobStartedAt = 0;
-  setFile(null);
+  setFiles([]);
   $("file-input").value = "";
   showOnly("setup-card");
+  refreshQueue(); // la file d'attente a pu avancer pendant ce temps
+}
+
+// ---------------------------------------------------------------------------
+// Nouvelle version publiée sur GitHub (réglage « Chercher les nouvelles versions »)
+// ---------------------------------------------------------------------------
+
+const UPDATE_DISMISSED_KEY = "auto-transcript-update-dismissed";
+
+async function checkForUpdate() {
+  $("update-banner").hidden = true;
+  if (!$("check-updates").checked) return;
+  let data;
+  try {
+    data = await (await api("/api/update")).json();
+  } catch {
+    return; // pas d'Internet : rien à signaler
+  }
+  if (!data.available || !$("check-updates").checked) return;
+  let dismissed = "";
+  try {
+    dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY) || "";
+  } catch {
+    /* stockage indisponible */
+  }
+  if (dismissed === data.version) return; // « Plus tard » pour cette version
+  $("update-detail").textContent = tr("Auto Transcript {version} est sortie (vous avez la version {current}).",
+    { version: data.version, current: data.current });
+  $("update-open").onclick = () => openReleases(data.url);
+  $("update-dismiss").onclick = () => {
+    try {
+      localStorage.setItem(UPDATE_DISMISSED_KEY, data.version);
+    } catch {
+      /* stockage indisponible : le bandeau reviendra au prochain démarrage */
+    }
+    $("update-banner").hidden = true;
+  };
+  $("update-banner").hidden = false;
+}
+
+// La page des versions, dans le navigateur de l'ordinateur.
+function openReleases(url) {
+  const desktop = desktopApi();
+  if (desktop && desktop.open_releases) desktop.open_releases(url);
+  else window.open(url, "_blank", "noopener");
 }
 
 // ---------------------------------------------------------------------------
@@ -1236,15 +1585,18 @@ async function newTranscription() {
 // ---------------------------------------------------------------------------
 
 async function init() {
+  translateDocument(); // textes de index.html, en anglais si besoin (i18n.js)
+  renderLangButton();
   setupDropzone();
 
   try {
     const info = await (await api("/api/info")).json();
     const select = $("language-select");
-    for (const lang of info.languages) select.append(el("option", { value: lang.code }, lang.name));
-    $("foot").textContent = `Auto Transcript ${info.version} · Modèles enregistrés dans : ${info.models_dir}`;
+    for (const lang of info.languages) select.append(el("option", { value: lang.code }, tr(lang.name)));
+    $("foot").textContent = tr("Auto Transcript {version} · Modèles enregistrés dans : {folder}",
+      { version: info.version, folder: info.models_dir });
   } catch (error) {
-    showSetupNotice("Impossible de joindre l'application. Relancez-la puis rechargez cette page.");
+    showSetupNotice(tr("Impossible de joindre l'application. Relancez-la puis rechargez cette page."));
   }
   applyPrefs();
 
@@ -1253,6 +1605,16 @@ async function init() {
     savePrefs();
   });
   $("notify").addEventListener("change", savePrefs);
+  $("translate").addEventListener("change", () => {
+    updateStartButton();
+    savePrefs();
+  });
+  $("check-updates").addEventListener("change", () => {
+    savePrefs();
+    checkForUpdate();
+  });
+  $("lang-btn").addEventListener("click", switchLanguage);
+  $("queue-clear").addEventListener("click", clearQueue);
   window.addEventListener("beforeunload", (event) => {
     if (!workInProgress()) return;
     event.preventDefault();
@@ -1294,6 +1656,8 @@ async function init() {
 
   await refreshModels();
   refreshHistory();
+  refreshQueue(); // une file d'attente en route avant un rechargement de la page
+  checkForUpdate();
 }
 
 

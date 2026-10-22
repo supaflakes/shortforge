@@ -268,3 +268,56 @@ def test_info_and_status_tell_what_does_the_computing(client, finished_job):
     models_shown = client.get("/api/models").json()
     nvidia = next(m for m in models_shown if m["id"] == "acceleration-nvidia")
     assert nvidia["kind"] == "cuda" and isinstance(nvidia["available"], bool)
+
+
+def test_queue_lists_the_queued_files(client, finished_job):
+    waiting = Job("Deuxième.wav", JobOptions(model_id="base"))
+    waiting.queued = True
+    finished_job.queued = True
+    server.jobs._jobs[waiting.id] = waiting
+    try:
+        data = client.get("/api/queue").json()
+        assert [(j["name"], j["status"], j["position"]) for j in data["jobs"]] == [
+            ("Interview.wav", "termine", 0), ("Deuxième.wav", "en_attente", 1)]
+        assert data["busy"] is True and data["jobs"][0]["word_count"] == 5
+        assert client.post(f"/api/jobs/{waiting.id}/cancel", headers=HEADERS).json() == {"ok": True}
+        assert waiting.status == "annule"  # il attendait son tour : annulé tout de suite
+        assert client.post("/api/queue/clear", headers=HEADERS).status_code == 200
+        assert client.get("/api/queue").json() == {"jobs": [], "busy": False}
+    finally:
+        server.jobs.discard(waiting)
+
+
+def test_a_model_that_cannot_translate_is_refused(client, monkeypatch):
+    monkeypatch.setattr(server.models, "is_installed", lambda model_id: True)
+    response = client.post("/api/jobs?model=large-v3-turbo&name=x.wav&translate=1", content=b"abc", headers=HEADERS)
+    assert response.status_code == 400 and "ne sait pas traduire" in response.json()["error"]
+    models = {m["id"]: m for m in client.get("/api/models").json()}
+    assert models["large-v3-turbo"]["translates"] is False and models["large-v3"]["translates"] is True
+
+
+def test_translated_result_names_both_languages(client, finished_job):
+    finished_job.transcript.language, finished_job.transcript.translated_from = "en", "fr"
+    result = client.get(f"/api/jobs/{finished_job.id}").json()["result"]
+    assert (result["language_name"], result["source_language_name"]) == ("anglais", "français")
+
+
+def test_page_language_for_exports_and_dialogs(client, finished_job):
+    from autotranscript import i18n
+    finished_job.transcript.has_speakers = True
+    for word in finished_job.transcript.words:
+        word.speaker = 0
+    english = {**HEADERS, "X-Auto-Transcript-Lang": "en"}
+    response = client.post(f"/api/jobs/{finished_job.id}/export", json={"format": "texte"}, headers=english)
+    assert response.content.decode() == "Speaker 1: Bonjour à tous et merci.\n"
+    response = client.post(f"/api/jobs/{finished_job.id}/export", json={"format": "texte"}, headers=HEADERS)
+    assert response.content.decode() == "Personne 1 : Bonjour à tous et merci.\n"
+    assert i18n.language() == "fr"
+    client.get("/api/info", headers=english)  # la page dit sa langue au démarrage
+    assert i18n.language() == "en"
+    assert i18n.settings_path().read_text() == "en"  # retenue pour le prochain démarrage
+
+
+def test_update_endpoint(client, monkeypatch):
+    monkeypatch.setattr(server.updates, "check", lambda: {"available": True, "version": "9.0.0"})
+    assert client.get("/api/update").json() == {"available": True, "version": "9.0.0"}

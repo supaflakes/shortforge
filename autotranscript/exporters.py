@@ -10,6 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable, Optional
 
+from .i18n import tr
 from .languages import language_name
 from .transcript import (
     Block,
@@ -76,6 +77,7 @@ class ExportOptions:
     remove_punctuation: bool = False
     split_on_sentences: bool = True
     pause_split: float = SUBTITLE_PAUSE
+    language: str = "fr"  # langue de l'interface : « Personne 1 » ou « Speaker 1 »…
 
 
 @dataclass
@@ -116,7 +118,7 @@ def speaker_name(options: ExportOptions, speaker: Optional[int]) -> str:
     if speaker is None:
         return ""
     custom = (options.names.get(speaker) or "").strip()
-    return custom or f"Personne {speaker + 1}"
+    return custom or tr("Personne {n}", options.language, n=speaker + 1)
 
 
 def _uses_speakers(transcript: Transcript, options: ExportOptions) -> bool:
@@ -161,7 +163,7 @@ def _plain_text(transcript: Transcript, options: ExportOptions) -> str:
         for i, paragraph in enumerate(paragraphs(block.words)):
             line = join_words(paragraph)
             if with_names and i == 0:
-                line = f"{speaker_name(options, block.speaker)} : {line}"
+                line = tr("{name} : {text}", options.language, name=speaker_name(options, block.speaker), text=line)
             if options.show_timestamps:
                 line = f"[{clock(paragraph[0].start)}] {line}"
             lines.append(line)
@@ -179,7 +181,7 @@ def _dialogue(transcript: Transcript, options: ExportOptions) -> str:
         name = speaker_name(options, block.speaker)
         groups = [block.words] if name else paragraphs(block.words)
         for words in groups:
-            line = f"{name} : {join_words(words)}" if name else join_words(words)
+            line = tr("{name} : {text}", options.language, name=name, text=join_words(words)) if name else join_words(words)
             if options.show_timestamps:
                 line = f"[{clock(words[0].start)}] {line}"
             lines.append(line)
@@ -198,14 +200,19 @@ def _word(transcript: Transcript, options: ExportOptions) -> bytes:
     from docx.shared import Pt, RGBColor
 
     grey = RGBColor(0x6B, 0x6B, 0x6B)
+    lang = options.language
+    title = tr("Transcription – {name}", lang, name=transcript.source_name)
     document = Document()
-    document.core_properties.title = f"Transcription – {transcript.source_name}"
-    document.add_heading(f"Transcription – {transcript.source_name}", level=1)
+    document.core_properties.title = title
+    document.add_heading(title, level=1)
 
+    language = language_name(transcript.language, lang)
+    if transcript.translated_from:  # « français → anglais » : traduit par Whisper
+        language = f"{language_name(transcript.translated_from, lang)} → {language}"
     details = [
-        f"Date : {date.today().strftime('%d/%m/%Y')}",
-        f"Durée : {human_duration(transcript.duration)}",
-        f"Langue : {language_name(transcript.language)}",
+        tr("Date : {date}", lang, date=date.today().strftime(tr("%d/%m/%Y", lang))),
+        tr("Durée : {duration}", lang, duration=human_duration(transcript.duration)),
+        tr("Langue : {language}", lang, language=language),
     ]
     with_names = _uses_speakers(transcript, options)
     if with_names:
@@ -214,7 +221,7 @@ def _word(transcript: Transcript, options: ExportOptions) -> bytes:
             name = speaker_name(options, speaker)
             if name not in names:
                 names.append(name)
-        details.append("Personnes : " + ", ".join(names))
+        details.append(tr("Personnes : {names}", lang, names=", ".join(names)))
     meta = document.add_paragraph()
     meta_run = meta.add_run("  ·  ".join(details))
     meta_run.font.size = Pt(9)

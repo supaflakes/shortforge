@@ -246,6 +246,7 @@ def test_mlx_engine_transcribes_with_progress_and_real_timings(fake_mlx, monkeyp
     assert options["path_or_hf_repo"] == str(tmp_path / "base-mlx")
     assert options["language"] is None and options["word_timestamps"] is True
     assert options["initial_prompt"] == "Hotuarii"
+    assert options["task"] == "transcribe"
     assert sys.modules["mlx_whisper.transcribe"].tqdm.tqdm is None  # la barre d'origine est remise en place
 
 
@@ -313,3 +314,11 @@ def test_model_is_reloaded_once_the_nvidia_libraries_arrive(tmp_path, monkeypatc
     whisper.load("base", tmp_path / "base")
     whisper.load("base", tmp_path / "base")
     assert loads == ["cpu", "cpu"]  # rechargé une fois, les bibliothèques étant arrivées
+
+
+def test_mlx_engine_can_translate(fake_mlx, monkeypatch, tmp_path):
+    monkeypatch.setattr(engine, "speech_chunks", lambda a: [(0, 16000)])
+    mlx_engine = engine.MlxEngine()
+    model = mlx_engine.load("base", tmp_path / "base-mlx")
+    mlx_engine.transcribe(model, np.zeros(16000, dtype=np.float32), "fr", lambda f: None, threading.Event(), translate=True)
+    assert fake_mlx["options"]["task"] == "translate"

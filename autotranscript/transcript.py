@@ -50,6 +50,9 @@ class Transcript:
     # Forme d'onde résumée (volume de 0 à 100 par tranche), pour la frise de la page.
     peaks: list[int] = field(default_factory=list)
     next_id: int = 0
+    # Traduction en anglais : la langue parlée dans le fichier (le texte, lui,
+    # est dans `language`). Vide : le texte est dans la langue parlée.
+    translated_from: str = ""
 
 
     def __post_init__(self) -> None:

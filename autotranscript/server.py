@@ -21,7 +21,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, acceleration, history, models, review, subtitles, video
+from . import __version__, acceleration, history, i18n, models, review, subtitles, updates, video
 
 from .exporters import (
     FORMATS,
@@ -41,6 +41,7 @@ from .transcript import Block, Word, paragraphs, speaker_blocks
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 API_HEADER = "x-auto-transcript"
+LANG_HEADER = "x-auto-transcript-lang"  # langue de la page (« fr » ou « en »)
 PREVIEW_CHARS = 20000
 
 downloads = models.DownloadManager()
@@ -55,7 +56,17 @@ async def index(request: Request) -> Response:
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
 
+def _lang(request: Request) -> str:
+    """Langue de la page qui fait la demande (sinon, la dernière utilisée)."""
+    lang = request.headers.get(LANG_HEADER, "")
+    return lang if lang in i18n.LANGS else i18n.language()
+
+
 async def info(request: Request) -> Response:
+    # Appelé au chargement de la page : la langue est retenue pour les fenêtres
+    # de l'ordinateur (Enregistrer sous, question avant de fermer…).
+    if request.headers.get(LANG_HEADER) in i18n.LANGS:
+        await run_in_threadpool(i18n.set_language, request.headers[LANG_HEADER])
     return JSONResponse(
         {
             "version": __version__,
@@ -132,13 +143,19 @@ async def create_job(request: Request) -> Response:
     language = params.get("language", "")
     if language not in {code for code, _ in LANGUAGES}:
         language = ""  # détection automatique
+    translate = params.get("translate") == "1"
+    if translate and not model.translates:
+        return _error(f"Le modèle {model.name} ne sait pas traduire : choisissez un autre "
+                      "modèle (Whisper Large V3 ou Medium de préférence).")
     options = JobOptions(
         model_id=model_id,
         language=language,
         diarize=params.get("diarize") == "1",
         num_speakers=num_speakers,
         hotwords=review.hotwords(review.load_lexicon()),
+        translate=translate,
     )
+    queued = params.get("queue") == "1"  # plusieurs fichiers à la suite : file d'attente de l'accueil
 
     # Fenêtre de l'application : le fichier est lu directement là où il est
     # (pas de copie, et la transcription rouverte plus tard retrouvera sa vidéo).
@@ -147,10 +164,12 @@ async def create_job(request: Request) -> Response:
         return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
     if source is not None:
         job = jobs.create(source.name, options, source)
+        job.queued = queued
         jobs.start(job)
         return JSONResponse({"id": job.id})
 
     job = jobs.create(name, options)
+    job.queued = queued
     job.stage = "Réception du fichier…"
     try:
         size = 0
@@ -164,6 +183,7 @@ async def create_job(request: Request) -> Response:
         jobs.discard(job)
         return _error(str(exc) or "La réception du fichier a échoué.")
 
+    job.stage = "En attente…"
     jobs.start(job)
     return JSONResponse({"id": job.id})
 
@@ -217,6 +237,9 @@ def _result(job: Job) -> dict:
     return {
         "language": transcript.language,
         "language_name": language_name(transcript.language),
+        # Traduction : la langue parlée dans le fichier (vide : pas de traduction).
+        "translated_from": transcript.translated_from,
+        "source_language_name": language_name(transcript.translated_from) if transcript.translated_from else "",
         "duration": transcript.duration,
         "model_name": transcript.model_name,
         "has_speakers": transcript.has_speakers,
@@ -271,8 +294,54 @@ async def cancel_job(request: Request) -> Response:
     job = _job_or_404(request)
     if job is None:
         return _error("Transcription introuvable.", 404)
-    job.cancel_event.set()
+    jobs.cancel(job)
     return JSONResponse({"ok": True})
+
+
+# --------------------------------------------------------------------------
+# File d'attente : plusieurs fichiers transcrits à la suite
+# --------------------------------------------------------------------------
+
+
+def _queue_item(job: Job, position: int) -> dict:
+    return {
+        "id": job.id,
+        "name": job.source_name,
+        "status": job.status,
+        "stage": job.stage,
+        "progress": job.progress,
+        "eta_seconds": job.eta_seconds,
+        "error": job.error,
+        "position": position,  # rang dans la file pour une transcription qui attend (1 : la prochaine)
+        "kind": "video" if job.video is not None else ("audio" if job.audio is not None else ""),
+        "duration": job.transcript.duration if job.transcript is not None else None,
+        "word_count": len(job.transcript.words) if job.transcript is not None else None,
+    }
+
+
+async def list_queue(request: Request) -> Response:
+    items = []
+    waiting = 0
+    for job in jobs.queue():
+        if job.status == "en_attente":
+            waiting += 1
+        items.append(_queue_item(job, waiting if job.status == "en_attente" else 0))
+    busy = any(item["status"] in ("en_attente", "en_cours") for item in items)
+    return JSONResponse({"jobs": items, "busy": busy})
+
+
+async def clear_queue(request: Request) -> Response:
+    jobs.clear_queue()
+    return JSONResponse({"ok": True})
+
+
+# --------------------------------------------------------------------------
+# Nouvelle version publiée sur GitHub
+# --------------------------------------------------------------------------
+
+
+async def check_update(request: Request) -> Response:
+    return JSONResponse(await run_in_threadpool(updates.check))
 
 
 async def set_names(request: Request) -> Response:
@@ -326,14 +395,14 @@ def _remember(job: Job) -> None:
 
 
 
-def _text_layout(job: Job) -> dict:
+def _text_layout(job: Job, lang: str = "fr") -> dict:
     """Le texte mot par mot (numéro, horaires, texte, personne, vérifié) et sa
     mise en paragraphes (comme dans les exports : une réplique par personne,
     coupée en paragraphes lisibles), pour le texte cliquable de la page."""
     transcript = job.transcript
     words = list(transcript.words)
     if transcript.has_speakers:
-        options = ExportOptions(names=dict(job.names))
+        options = ExportOptions(names=dict(job.names), language=lang)
         blocks = speaker_blocks(words, lambda s: speaker_name(options, s))
     else:
         blocks = [Block(None, words)] if words else []
@@ -355,7 +424,7 @@ async def job_text(request: Request) -> Response:
     job = _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
-    return JSONResponse(await run_in_threadpool(_text_layout, job))
+    return JSONResponse(await run_in_threadpool(_text_layout, job, _lang(request)))
 
 
 async def search_job(request: Request) -> Response:
@@ -395,8 +464,9 @@ async def delete_history(request: Request) -> Response:
 
 
 
-def _export_options(body: dict) -> ExportOptions:
+def _export_options(body: dict, lang: str = "fr") -> ExportOptions:
     return ExportOptions(
+        language=lang,
         format=str(body.get("format", "texte")),
         show_speakers=bool(body.get("show_speakers", True)),
         show_timestamps=bool(body.get("show_timestamps", False)),
@@ -416,7 +486,7 @@ async def export_job(request: Request) -> Response:
         return _error("Transcription introuvable.", 404)
     try:
         body = await request.json()
-        options = _export_options(body)
+        options = _export_options(body, _lang(request))
         if options.format not in FORMATS:
             return _error(f"Format d'export inconnu : {options.format}")
         preview = bool(body.get("preview", False))
@@ -690,7 +760,7 @@ async def start_render(request: Request) -> Response:
     if job.render is not None:
         job.render.cancel_event.set()
         job.render.output_path.unlink(missing_ok=True)
-    job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video))
+    job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video, _lang(request)))
     job.render.start(job.input_path, job.work_dir, cues, style, job.video, profile)
     return JSONResponse(job.render.to_dict())
 
@@ -762,6 +832,9 @@ routes = [
     Route("/api/jobs", create_job, methods=["POST"]),
     Route("/api/jobs/{job_id}", job_status),
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
+    Route("/api/queue", list_queue),
+    Route("/api/queue/clear", clear_queue, methods=["POST"]),
+    Route("/api/update", check_update),
     Route("/api/jobs/{job_id}/names", set_names, methods=["POST"]),
     Route("/api/jobs/{job_id}/cues", set_cues, methods=["PUT"]),
     Route("/api/file-info", file_info),

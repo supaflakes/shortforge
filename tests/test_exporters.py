@@ -224,3 +224,19 @@ def test_subtitle_avoids_ending_with_a_small_word():
     english.language = "en"
     cues = build_cues(english, ExportOptions(format="srt", words_per_subtitle=3))
     assert [c.text for c in cues] == ["we love", "the big house"]
+
+
+def test_exports_follow_the_interface_language():
+    words = make_words("Hello there. Nice to meet you.", speaker=0) + make_words("Same here.", start=5.0, speaker=1)
+    transcript = make_transcript(words, has_speakers=True)
+    transcript.language, transcript.translated_from = "en", "fr"
+    text = export(transcript, ExportOptions(format="dialogue", names={1: "Marie"}, language="en")).content.decode()
+    assert text == "Speaker 1: Hello there. Nice to meet you.\n\nMarie: Same here.\n"
+    text = export(transcript, ExportOptions(format="dialogue", language="fr")).content.decode()
+    assert text.startswith("Personne 1 : Hello")
+    document = export(transcript, ExportOptions(format="word", language="en")).content
+    xml = zipfile.ZipFile(io.BytesIO(document)).read("word/document.xml").decode()
+    assert "Language: French → English" in xml and "Speakers: Speaker 1, Speaker 2" in xml
+    document = export(transcript, ExportOptions(format="word")).content
+    xml = zipfile.ZipFile(io.BytesIO(document)).read("word/document.xml").decode()
+    assert "Langue : français → anglais" in xml

@@ -60,6 +60,9 @@ class CatalogModel:
     repo: str = ""  # dépôt Hugging Face (modèles Whisper, format CTranslate2)
     mlx_repo: str = ""  # dépôt Hugging Face du même modèle au format MLX (Mac à puce Apple)
     recommended: bool = False
+    # Sait traduire en anglais. Whisper Large V3 Turbo n'a pas appris à
+    # traduire : il recopie la langue parlée.
+    translates: bool = True
 
 
 CATALOG: tuple[CatalogModel, ...] = (
@@ -72,6 +75,7 @@ CATALOG: tuple[CatalogModel, ...] = (
         repo="mobiuslabsgmbh/faster-whisper-large-v3-turbo",
         mlx_repo="mlx-community/whisper-large-v3-turbo",
         recommended=True,
+        translates=False,
     ),
     CatalogModel(
         id="large-v3",
@@ -554,6 +558,7 @@ class DownloadManager:
                 "size_mb": model.size_mb,
                 "kind": model.kind,
                 "recommended": model.recommended,
+                "translates": model.kind == "whisper" and model.translates,
                 "available": _available(model),  # utile sur cet ordinateur (sinon, caché)
                 "installed": installed,
                 "status": "installe" if installed else "absent",

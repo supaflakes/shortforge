@@ -218,3 +218,47 @@ def test_keep_awake_helper_stops_with_the_app(monkeypatch):
     awake._start_helper("test")
     assert started[-1][0] == "systemd-inhibit"
     assert started[-1][-4:] == ["tail", f"--pid={pid}", "-f", "/dev/null"]
+
+
+def test_choose_files_gives_every_chosen_file(tmp_path):
+    api = desktop.Api("http://127.0.0.1:1")
+    first, second = tmp_path / "a.mp4", tmp_path / "b.wav"
+    first.write_bytes(b"abc")
+    second.write_bytes(b"de")
+    api._window = FakeWindow((str(first), str(tmp_path / "absent.mp3"), str(second)))
+    assert api.choose_files() == [{"path": str(first), "name": "a.mp4", "size": 3},
+                                  {"path": str(second), "name": "b.wav", "size": 2}]
+    api._window = FakeWindow(None)
+    assert api.choose_files() == []
+
+
+def test_dialogs_follow_the_interface_language(tmp_path):
+    from autotranscript import i18n
+
+    i18n.set_language("en")
+    assert desktop.localization()["global.cancel"] == "Cancel"
+    assert desktop.media_filter().startswith("Audio and video files (*.mp4;")
+    api = desktop.Api("http://127.0.0.1:1")
+    api._window = FakeWindow(None)
+    api.save_text("a.srt", "1\n")
+    assert api._window.asked[0][1] == (".srt file (*.srt)",)
+
+    class Window:
+        confirm_close = False
+        localization = {}
+
+    window = Window()
+    desktop.closing_guard(window, lambda: "The transcription of “a.mp4” is in progress.")()
+    assert window.localization["global.quitConfirmation"].endswith("Close anyway? The work in progress will be lost.")
+    assert window.localization["global.quit"] == "Close"
+
+
+def test_only_the_releases_page_can_be_opened(monkeypatch):
+    import webbrowser
+
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or True)
+    api = desktop.Api("http://127.0.0.1:1")
+    assert api.open_releases("https://exemple.com/piege") is False
+    assert api.open_releases(desktop.RELEASES_URL + "tag/v9.0.0") is True
+    assert opened == [desktop.RELEASES_URL + "tag/v9.0.0"]

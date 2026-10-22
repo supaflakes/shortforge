@@ -19,8 +19,18 @@ LANGUAGES = (
     ("hi", "Hindi"),
 )
 
+# Les mêmes en anglais, pour les fichiers exportés quand l'interface est en anglais.
+ENGLISH_NAMES = {
+    "fr": "French", "en": "English", "es": "Spanish", "de": "German", "it": "Italian",
+    "pt": "Portuguese", "nl": "Dutch", "ar": "Arabic", "ru": "Russian", "zh": "Chinese",
+    "ja": "Japanese", "ko": "Korean", "tr": "Turkish", "pl": "Polish", "uk": "Ukrainian", "hi": "Hindi",
+}
 
-def language_name(code: str) -> str:
+
+def language_name(code: str, lang: str = "fr") -> str:
+    """Nom de la langue `code` (« français »), en anglais si `lang` vaut « en »."""
+    if lang == "en":
+        return ENGLISH_NAMES.get(code, code)
     for value, name in LANGUAGES:
         if value == code:
             return name.lower()

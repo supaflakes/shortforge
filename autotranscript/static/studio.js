@@ -421,7 +421,7 @@ function formatClock(seconds) {
 
 function formatCueTime(seconds) {
   const m = Math.floor(seconds / 60);
-  const s = (seconds % 60).toFixed(1).padStart(4, "0").replace(".", ",");
+  const s = (seconds % 60).toFixed(1).padStart(4, "0").replace(".", LANG === "fr" ? "," : "."); // virgule en français
   return `${m}:${s}`;
 }
 
@@ -525,7 +525,7 @@ function onOverlayPointerMove(event) {
     const over = onSubtitle(event);
     if (over !== overlay.classList.contains("on-subtitle")) { // seulement quand ça change : l'infobulle reste stable
       overlay.classList.toggle("on-subtitle", over);
-      overlay.title = over ? "Double-clic : modifier le texte · Glisser : changer la hauteur" : "";
+      overlay.title = over ? tr("Double-clic : modifier le texte · Glisser : changer la hauteur") : "";
     }
     return;
   }
@@ -655,37 +655,37 @@ const SAFE_ZONES = {
   tiktok: {
     name: "TikTok",
     zones: [
-      { x: 0, y: 0, w: 1, h: 0.1, label: "Haut de l'écran" },
-      { x: 0.84, y: 0.45, w: 0.16, h: 0.39, label: "Boutons" },
-      { x: 0, y: 0.76, w: 0.84, h: 0.17, label: "Nom, légende, musique" },
-      { x: 0, y: 0.93, w: 1, h: 0.07, label: "Barre de navigation" },
+      { x: 0, y: 0, w: 1, h: 0.1, label: tr("Haut de l'écran") },
+      { x: 0.84, y: 0.45, w: 0.16, h: 0.39, label: tr("Boutons") },
+      { x: 0, y: 0.76, w: 0.84, h: 0.17, label: tr("Nom, légende, musique") },
+      { x: 0, y: 0.93, w: 1, h: 0.07, label: tr("Barre de navigation") },
     ],
   },
   instagram: {
     name: "Instagram Reels",
     zones: [
-      { x: 0, y: 0, w: 1, h: 0.08, label: "Haut de l'écran" },
-      { x: 0.85, y: 0.52, w: 0.15, h: 0.36, label: "Boutons" },
-      { x: 0, y: 0.78, w: 0.85, h: 0.15, label: "Nom, légende, audio" },
-      { x: 0, y: 0.93, w: 1, h: 0.07, label: "Barre de navigation" },
+      { x: 0, y: 0, w: 1, h: 0.08, label: tr("Haut de l'écran") },
+      { x: 0.85, y: 0.52, w: 0.15, h: 0.36, label: tr("Boutons") },
+      { x: 0, y: 0.78, w: 0.85, h: 0.15, label: tr("Nom, légende, audio") },
+      { x: 0, y: 0.93, w: 1, h: 0.07, label: tr("Barre de navigation") },
     ],
   },
   facebook: {
     name: "Facebook Reels",
     zones: [
-      { x: 0, y: 0, w: 1, h: 0.1, label: "Haut de l'écran" },
-      { x: 0.85, y: 0.5, w: 0.15, h: 0.38, label: "Boutons" },
-      { x: 0, y: 0.76, w: 0.85, h: 0.17, label: "Nom, légende" },
-      { x: 0, y: 0.93, w: 1, h: 0.07, label: "Barre de navigation" },
+      { x: 0, y: 0, w: 1, h: 0.1, label: tr("Haut de l'écran") },
+      { x: 0.85, y: 0.5, w: 0.15, h: 0.38, label: tr("Boutons") },
+      { x: 0, y: 0.76, w: 0.85, h: 0.17, label: tr("Nom, légende") },
+      { x: 0, y: 0.93, w: 1, h: 0.07, label: tr("Barre de navigation") },
     ],
   },
   youtube: {
     name: "YouTube Shorts",
     zones: [
-      { x: 0, y: 0, w: 1, h: 0.09, label: "Haut de l'écran" },
-      { x: 0.85, y: 0.5, w: 0.15, h: 0.38, label: "Boutons" },
-      { x: 0, y: 0.79, w: 0.85, h: 0.13, label: "Chaîne, titre" },
-      { x: 0, y: 0.92, w: 1, h: 0.08, label: "Barre de navigation" },
+      { x: 0, y: 0, w: 1, h: 0.09, label: tr("Haut de l'écran") },
+      { x: 0.85, y: 0.5, w: 0.15, h: 0.38, label: tr("Boutons") },
+      { x: 0, y: 0.79, w: 0.85, h: 0.13, label: tr("Chaîne, titre") },
+      { x: 0, y: 0.92, w: 1, h: 0.08, label: tr("Barre de navigation") },
     ],
   },
 };
@@ -730,7 +730,7 @@ function renderSafeZones() {
   }
   const title = make("text", { x: W / 2, y: H * 0.05, "font-size": fontSize, "text-anchor": "middle",
     "dominant-baseline": "middle", "stroke-width": fontSize / 6 });
-  title.textContent = `${choice.name} : zones souvent cachées (repères approximatifs)`;
+  title.textContent = tr("{name} : zones souvent cachées (repères approximatifs)", { name: choice.name });
   svg.append(title);
   svg.removeAttribute("hidden");
 }
@@ -805,7 +805,7 @@ function renderSpeakerColorControls() {
   const speakers = state.result && state.result.has_speakers ? state.result.speakers : [];
   wrap.hidden = !speakers.length || !studio.video;
   box.replaceChildren(...speakers.map((speaker) => {
-    const input = el("input", { type: "color", "data-speaker": String(speaker), "aria-label": `Couleur de ${speakerName(speaker)}` });
+    const input = el("input", { type: "color", "data-speaker": String(speaker), "aria-label": tr("Couleur de {name}", { name: speakerName(speaker) }) });
     input.value = ((studio.style.speaker_colors || [])[speaker % 8] || "#ffffff").toLowerCase();
     input.addEventListener("input", () => setStyle(readStyleControls()));
     return el("label", { class: "color-chip" }, input, el("span", { class: "vs-speaker-label", "data-speaker": String(speaker) }, speakerName(speaker)));
@@ -866,17 +866,17 @@ function updateShrinkNotice() {
   }
   const shrunk = studio.cues.filter((c) => cueSize(c, studio.style) < studio.style.size - 1e-9).length;
   notice.hidden = shrunk === 0;
-  notice.textContent = shrunk === 1
-    ? "1 sous-titre est affiché un peu plus petit pour tenir dans l'image."
-    : `${shrunk} sous-titres sont affichés un peu plus petits pour tenir dans l'image.`;
-  if (shrunk && studio.edited) notice.textContent += " Pour les recouper : onglet « Découpage » › « Recréer les sous-titres ».";
+  notice.textContent = trn(shrunk, "{n} sous-titre est affiché un peu plus petit pour tenir dans l'image.",
+    "{n} sous-titres sont affichés un peu plus petits pour tenir dans l'image.");
+  if (shrunk && studio.edited) notice.textContent += " " + tr("Pour les recouper : onglet « Découpage » › « Recréer les sous-titres ».");
 }
 
 function renderPresets() {
   const box = $("presets");
   box.replaceChildren();
   for (const [id, preset] of Object.entries(studio.presets)) {
-    const sample = el("span", { class: "preset-sample" }, preset.uppercase ? "LE" : "Le");
+    const first = tr("Le"); // exemple « Le mot », dans le style
+    const sample = el("span", { class: "preset-sample" }, preset.uppercase ? first.toUpperCase() : first);
     sample.style.fontFamily = `"AT-${preset.font}", sans-serif`;
     sample.style.color = preset.color;
     if (preset.box) {
@@ -885,7 +885,8 @@ function renderPresets() {
     } else {
       sample.style.textShadow = outlineShadow(Math.max(1.5, preset.outline * 18), preset.outline_color);
     }
-    const accent = el("span", { class: "preset-sample" }, preset.uppercase ? " MOT" : " mot");
+    const word = tr("mot");
+    const accent = el("span", { class: "preset-sample" }, ` ${preset.uppercase ? word.toUpperCase() : word}`);
     accent.style.cssText = sample.style.cssText;
     if (preset.highlight === "box") { // surligneur : fond de couleur derrière le mot
       accent.textContent = accent.textContent.trim();
@@ -897,8 +898,8 @@ function renderPresets() {
       accent.style.color = preset.highlight_color;
     }
     const button = el("button", { class: "preset", type: "button", "data-preset": id, "aria-pressed": "false",
-      title: `Style « ${preset.name} »` },
-      el("span", { class: "preset-preview" }, el("span", {}, sample, accent)), el("span", {}, preset.name));
+      title: tr("Style « {name} »", { name: tr(preset.name) }) },
+      el("span", { class: "preset-preview" }, el("span", {}, sample, accent)), el("span", {}, tr(preset.name)));
     button.addEventListener("click", () => {
       const { name, ...fields } = preset;
       const style = { ...studio.style, ...fields };
@@ -1000,7 +1001,7 @@ async function saveCues() {
       body: JSON.stringify(body),
     });
   } catch (error) {
-    showError(`Les sous-titres corrigés n'ont pas pu être enregistrés : ${error.message}`);
+    showError(tr("Les sous-titres corrigés n'ont pas pu être enregistrés : {message}", { message: error.message }));
     if (wasDirty && jobId === state.jobId) studio.cuesDirty = true; // on réessaiera au prochain changement
   }
 }
@@ -1062,7 +1063,7 @@ async function syncCueText(cue, ids, text, entry) {
     setDoubts(data);
   } catch (error) {
     if (!stillShowing(view)) return;
-    showError(`La correction n'a pas pu être reportée dans le texte : ${error.message}`);
+    showError(tr("La correction n'a pas pu être reportée dans le texte : {message}", { message: error.message }));
     loadDoubts();
   }
 }
@@ -1090,7 +1091,7 @@ async function applyTranscriptOps(items) {
     if (stillShowing(view)) setDoubts(data);
   } catch (error) {
     if (!stillShowing(view)) return;
-    showError(`Le texte n'a pas pu être remis comme avant : ${error.message}`);
+    showError(tr("Le texte n'a pas pu être remis comme avant : {message}", { message: error.message }));
     loadDoubts();
   }
 }
@@ -1208,7 +1209,7 @@ function renderSearchResults() {
     return;
   }
   if (!matches.length) {
-    list.replaceChildren(el("li", { class: "search-none" }, "Aucun passage ne correspond."));
+    list.replaceChildren(el("li", { class: "search-none" }, tr("Aucun passage ne correspond.")));
     return;
   }
   list.replaceChildren(...matches.map((match, i) => {
@@ -1307,7 +1308,7 @@ function mergeCue(index) {
 }
 
 function formatSeconds(seconds) {
-  return `${seconds.toFixed(1).replace(".", ",")} s`;
+  return `${seconds.toFixed(1).replace(".", LANG === "fr" ? "," : ".")} s`; // virgule en français
 }
 
 // Couleur de la personne qui parle (la même que dans l'export), ou null.
@@ -1319,7 +1320,7 @@ function speakerColor(cue) {
 function cueItem(cue, index) {
   const actionButton = (action, label, name, extra = "") =>
     el("button", { type: "button", class: `icon-btn ${extra}`, "data-action": action, title: label, "aria-label": label }, icon(name));
-  const time = el("button", { class: "cue-time", type: "button", "data-action": "seek", title: "Aller à ce moment" },
+  const time = el("button", { class: "cue-time", type: "button", "data-action": "seek", title: tr("Aller à ce moment") },
     formatCueTime(cue.start));
   const color = speakerColor(cue);
   if (color) {
@@ -1333,16 +1334,18 @@ function cueItem(cue, index) {
       time.append(who);
     }
   }
-  const text = el("input", { class: "cue-text", type: "text", value: cue.text, "aria-label": `Texte du sous-titre ${index + 1}` });
-  const start = el("input", { class: "cue-start", type: "number", step: "0.05", min: "0", value: cue.start.toFixed(2), "aria-label": "Début (secondes)" });
-  const end = el("input", { class: "cue-end", type: "number", step: "0.05", min: "0", value: cue.end.toFixed(2), "aria-label": "Fin (secondes)" });
-  const times = el("div", { class: "cue-times" }, "De ", start, " à ", end, " s");
+  const text = el("input", { class: "cue-text", type: "text", value: cue.text, "aria-label": tr("Texte du sous-titre {n}", { n: index + 1 }) });
+  const start = el("input", { class: "cue-start", type: "number", step: "0.05", min: "0", value: cue.start.toFixed(2), "aria-label": tr("Début (secondes)") });
+  const end = el("input", { class: "cue-end", type: "number", step: "0.05", min: "0", value: cue.end.toFixed(2), "aria-label": tr("Fin (secondes)") });
+  // « De … à … s » : les deux champs prennent la place de {start} et {end}.
+  const [from, to, unit] = tr("De {start} à {end} s").split(/\{start\}|\{end\}/);
+  const times = el("div", { class: "cue-times" }, from, start, to, end, unit);
   const side = el("div", { class: "cue-side" },
     el("span", { class: "cue-actions" },
-      actionButton("colors", "Mettre un mot en couleur", "brush"),
-      actionButton("split", "Couper en deux sous-titres", "split"),
-      actionButton("merge", "Fusionner avec le sous-titre suivant", "merge"),
-      actionButton("delete", "Supprimer ce sous-titre", "trash", "danger")),
+      actionButton("colors", tr("Mettre un mot en couleur"), "brush"),
+      actionButton("split", tr("Couper en deux sous-titres"), "split"),
+      actionButton("merge", tr("Fusionner avec le sous-titre suivant"), "merge"),
+      actionButton("delete", tr("Supprimer ce sous-titre"), "trash", "danger")),
     el("span", { class: "cue-dur" }, formatSeconds(cue.end - cue.start)));
   const karaoke = el("div", { class: "cue-karaoke", "aria-hidden": "true" });
   const item = el("li", { class: "cue", "data-index": String(index) },
@@ -1364,16 +1367,16 @@ const WORD_PALETTE = ["#FFE14D", "#2EE86B", "#39FF14", "#4DE1FF", "#00E5FF", "#F
 // Panneau sous un sous-titre : une couleur à choisir, puis les mots à cliquer.
 function colorPanel(cue) {
   const selected = studio.wordColor;
-  const row = el("div", { class: "cue-colors-row" }, el("span", { class: "cue-colors-label" }, "Couleur"));
+  const row = el("div", { class: "cue-colors-row" }, el("span", { class: "cue-colors-label" }, tr("Couleur")));
   for (const color of WORD_PALETTE) {
     const swatch = el("button", { type: "button", class: "swatch", "data-swatch": color, title: color,
-      "aria-label": `Couleur ${color}`, "aria-pressed": String(color === selected) });
+      "aria-label": tr("Couleur {color}", { color }), "aria-pressed": String(color === selected) });
     swatch.style.setProperty("--swatch", color);
     row.append(swatch);
   }
-  const custom = el("label", { class: "swatch custom", title: "Autre couleur…",
+  const custom = el("label", { class: "swatch custom", title: tr("Autre couleur…"),
     "aria-pressed": String(Boolean(selected) && !WORD_PALETTE.includes(selected)) });
-  const input = el("input", { type: "color", "aria-label": "Autre couleur" });
+  const input = el("input", { type: "color", "aria-label": tr("Autre couleur") });
   input.value = (selected && !WORD_PALETTE.includes(selected) ? selected : "#ffe14d").toLowerCase();
   input.addEventListener("input", () => {
     studio.wordColor = input.value.toUpperCase();
@@ -1382,17 +1385,19 @@ function colorPanel(cue) {
     custom.setAttribute("aria-pressed", "true");
   });
   custom.append(input);
-  row.append(custom, el("button", { type: "button", class: "swatch none", "data-swatch": "", title: "Retirer la couleur",
-    "aria-label": "Retirer la couleur", "aria-pressed": String(selected === "") }, icon("close")));
+  row.append(custom, el("button", { type: "button", class: "swatch none", "data-swatch": "", title: tr("Retirer la couleur"),
+    "aria-label": tr("Retirer la couleur"), "aria-pressed": String(selected === "") }, icon("close")));
   const chips = el("div", { class: "word-chips" }, ...cue.words.map((word, i) => {
     const chip = el("button", { type: "button", class: `word-chip${word.color ? " colored" : ""}`, "data-chip": String(i),
-      title: word.color ? `${word.text} : ${word.color}. Cliquez pour changer ou retirer la couleur.` : `Mettre « ${word.text} » en couleur` },
+      title: word.color
+        ? tr("{word} : {color}. Cliquez pour changer ou retirer la couleur.", { word: word.text, color: word.color })
+        : tr("Mettre « {word} » en couleur", { word: word.text }) },
       shownText(word.text, studio.style));
     if (word.color) chip.style.setProperty("--chip", word.color);
     return chip;
   }));
   return el("div", { class: "cue-colors" }, row, chips,
-    el("span", { class: "hint" }, "Choisissez une couleur, puis cliquez sur les mots : ils gardent cette couleur dans la vidéo, même pendant qu'ils sont prononcés. Un second clic la retire."));
+    el("span", { class: "hint" }, tr("Choisissez une couleur, puis cliquez sur les mots : ils gardent cette couleur dans la vidéo, même pendant qu'ils sont prononcés. Un second clic la retire.")));
 }
 
 // Clic sur un mot du panneau : il prend la couleur choisie (ou la perd).
@@ -1434,7 +1439,7 @@ function renderCueList() {
   list.replaceChildren(...studio.cues.map(cueItem));
   studio.listIndex = -1;
   const n = studio.cues.length;
-  $("cue-count").textContent = `${n} sous-titre${n > 1 ? "s" : ""}`;
+  $("cue-count").textContent = trn(n, "{n} sous-titre", "{n} sous-titres");
   renderTimeline();
 }
 
@@ -1468,10 +1473,10 @@ function renderSpeakersBar() {
   const bar = $("speakers-bar");
   const speakers = state.result && state.result.has_speakers && studio.video ? state.result.speakers : [];
   bar.hidden = !speakers.length;
-  bar.replaceChildren(el("span", { class: "label" }, "Personnes"), ...speakers.map((speaker) => {
+  bar.replaceChildren(el("span", { class: "label" }, tr("Personnes")), ...speakers.map((speaker) => {
     const dot = el("span", { class: "dot" });
     dot.style.background = SPEAKER_COLORS[speaker % SPEAKER_COLORS.length];
-    return el("label", { class: "speaker-chip", title: "Le nom sert aussi aux exports du texte" }, dot, nameInput(speaker));
+    return el("label", { class: "speaker-chip", title: tr("Le nom sert aussi aux exports du texte") }, dot, nameInput(speaker));
   }));
 }
 
@@ -1572,7 +1577,7 @@ function onCueListChange(event) {
   pushUndo();
   const start = Number(item.querySelector(".cue-start").value);
   const end = Number(item.querySelector(".cue-end").value);
-  if (!setCueTimes(index, start, end)) showError("Horaires impossibles : le sous-titre doit durer au moins 0,1 seconde, sans chevaucher ses voisins.");
+  if (!setCueTimes(index, start, end)) showError(tr("Horaires impossibles : le sous-titre doit durer au moins 0,1 seconde, sans chevaucher ses voisins."));
   item.querySelector(".cue-start").value = cue.start.toFixed(2);
   item.querySelector(".cue-end").value = cue.end.toFixed(2);
   item.querySelector(".cue-time").textContent = formatCueTime(cue.start);
@@ -1601,7 +1606,7 @@ async function downloadSrt(event) {
     return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
   };
   const text = studio.cues.map((c, i) => `${i + 1}\n${stamp(c.start)} --> ${stamp(c.end)}\n${shownText(c.text, studio.style)}\n`).join("\n");
-  const name = ($("result-file").textContent.replace(/\.[^.]+$/, "") || "sous-titres") + ".srt";
+  const name = ($("result-file").textContent.replace(/\.[^.]+$/, "") || tr("sous-titres")) + ".srt";
   try {
     await saveFile({ name, text });
   } catch (error) {
@@ -1636,7 +1641,7 @@ async function startRender() {
     studio.rendering = true;
     $("render-progress").hidden = false;
     $("render-cancel").disabled = false;
-    setRenderProgress(0, hardware ? "Création de la vidéo (carte graphique)…" : "Création de la vidéo…");
+    setRenderProgress(0, hardware ? tr("Création de la vidéo (carte graphique)…") : tr("Création de la vidéo…"));
     pollRender();
   } catch (error) {
     $("render-btn").disabled = false;
@@ -1647,7 +1652,7 @@ async function startRender() {
 function setRenderProgress(fraction, stage) {
   const percent = Math.floor(Math.max(0, Math.min(fraction, 1)) * 100);
   $("render-bar").style.width = `${percent}%`;
-  $("render-percent").textContent = `${percent} %`;
+  $("render-percent").textContent = tr("{percent} %", { percent }); // « 50 % » en français, « 50% » en anglais
   $("render-stage").textContent = stage;
 }
 
@@ -1664,8 +1669,9 @@ async function pollRender() {
   }
   if (!stillShowing(view)) return;
   if (render.status === "en_cours" || render.status === "en_attente") {
-    const eta = render.eta_seconds ? ` · encore ${formatEta(render.eta_seconds)}` : "";
-    setRenderProgress(render.progress, `Création de la vidéo${eta}`);
+    setRenderProgress(render.progress, render.eta_seconds
+      ? tr("Création de la vidéo · encore {eta}", { eta: formatEta(render.eta_seconds) })
+      : trc("progression", "Création de la vidéo")); // (« Création de la vidéo » est aussi un titre de l'onglet Style)
     studio.renderTimer = setTimeout(pollRender, 700);
     return;
   }
@@ -1693,7 +1699,7 @@ async function resumeRender() {
     $("render-btn").disabled = true;
     $("render-progress").hidden = false;
     $("render-cancel").disabled = false;
-    setRenderProgress(render.progress, "Création de la vidéo…");
+    setRenderProgress(render.progress, tr("Création de la vidéo…"));
     pollRender();
   } else if (render.status === "termine" && render.size > 0) {
     showRenderResult(render, jobId, false);
@@ -1704,7 +1710,7 @@ async function resumeRender() {
 // l'utilisateur (son, notification), sauf pour une vidéo retrouvée en rouvrant.
 function showRenderResult(render, jobId, notify) {
   if (render.status === "termine") {
-    const save = el("button", { class: "btn primary", type: "button" }, `Enregistrer la vidéo (${formatBytes(render.size)})`);
+    const save = el("button", { class: "btn primary", type: "button" }, tr("Enregistrer la vidéo ({size})", { size: formatBytes(render.size) }));
     save.addEventListener("click", async () => {
       save.disabled = true;
       try {
@@ -1715,14 +1721,16 @@ function showRenderResult(render, jobId, notify) {
         save.disabled = false;
       }
     });
-    const how = render.hardware_used ? " (carte graphique)" : "";
-    const parts = [icon("check"), el("span", {}, `Vidéo prête${how} : « ${render.filename} »`), save];
-    if (render.note) parts.push(el("span", { class: "hint" }, render.note));
+    const ready = render.hardware_used
+      ? tr("Vidéo prête (carte graphique) : « {file} »", { file: render.filename })
+      : tr("Vidéo prête : « {file} »", { file: render.filename });
+    const parts = [icon("check"), el("span", {}, ready), save];
+    if (render.note) parts.push(el("span", { class: "hint" }, tr(render.note))); // message du serveur
     showRenderNotice(parts, "success");
-    if (notify) notifyDone("Vidéo prête", render.filename);
+    if (notify) notifyDone(tr("Vidéo prête"), render.filename);
   } else if (render.status === "erreur") {
-    showRenderNotice(render.error || "La vidéo n'a pas pu être créée.", "error");
-    if (notify) notifyDone("La vidéo n'a pas pu être créée", render.error || "");
+    showRenderNotice(tr(render.error) || tr("La vidéo n'a pas pu être créée."), "error"); // message du serveur
+    if (notify) notifyDone(tr("La vidéo n'a pas pu être créée"), tr(render.error));
   }
 }
 
@@ -1742,14 +1750,14 @@ function renderHardwareOption() {
   const input = $("vs-hardware");
   const hint = $("hw-hint");
   if (studio.hardware === undefined) {
-    hint.textContent = "Recherche d'une carte graphique compatible…";
+    hint.textContent = tr("Recherche d'une carte graphique compatible…");
     input.disabled = true;
   } else if (!studio.hardware) {
-    hint.textContent = "Aucune carte graphique compatible : la vidéo est créée par le processeur.";
+    hint.textContent = tr("Aucune carte graphique compatible : la vidéo est créée par le processeur.");
     input.disabled = true;
     input.checked = false;
   } else {
-    hint.textContent = `${studio.hardware.name} : création bien plus rapide, qualité équivalente.`;
+    hint.textContent = tr("{name} : création bien plus rapide, qualité équivalente.", { name: tr(studio.hardware.name) });
     input.disabled = false;
     input.checked = studio.useHardware;
   }
@@ -1861,8 +1869,8 @@ async function initStudio() {
   $("vc-wps-plus").addEventListener("click", () => setWordsPerSubtitle(Number($("vc-wps").value) + 1));
   for (const id of ["vc-punct", "vc-sentences", "vc-pause"]) $(id).addEventListener("change", cuttingChanged);
   $("recut-btn").addEventListener("click", async () => {
-    if (studio.edited && !(await askConfirm("Recréer les sous-titres ?",
-      "Vos corrections de texte et d'horaires seront remplacées par un nouveau découpage (Annuler permet d'y revenir).", "Recréer"))) return;
+    if (studio.edited && !(await askConfirm(tr("Recréer les sous-titres ?"),
+      tr("Vos corrections de texte et d'horaires seront remplacées par un nouveau découpage (Annuler permet d'y revenir)."), tr("Recréer")))) return;
     makeCues();
   });
   $("undo-btn").addEventListener("click", undoEdit);

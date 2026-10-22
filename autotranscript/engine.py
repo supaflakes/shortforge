@@ -140,15 +140,18 @@ class WhisperEngine:
         on_progress: Callable[[float], None],
         cancel: threading.Event,
         hotwords: Optional[str] = None,
+        translate: bool = False,
     ) -> tuple[list[Word], str]:
-        """Renvoie les mots (avec leurs horaires) et la langue détectée.
+        """Renvoie les mots (avec leurs horaires) et la langue parlée.
 
         `hotwords` : noms et mots rares (le lexique de l'utilisateur), que
         Whisper écrit alors plus souvent correctement.
+        `translate` : le texte est traduit en anglais par Whisper.
         """
         segments, info = model.transcribe(
             audio,
             language=language or None,
+            task="translate" if translate else "transcribe",
             word_timestamps=True,
             vad_filter=True,  # ignore les silences : plus rapide et moins d'erreurs
             beam_size=5,
@@ -270,6 +273,7 @@ class MlxEngine:
         on_progress: Callable[[float], None],
         cancel: threading.Event,
         hotwords: Optional[str] = None,
+        translate: bool = False,
     ) -> tuple[list[Word], str]:
         mlx_whisper = importlib.import_module("mlx_whisper")
         transcribe_module = importlib.import_module("mlx_whisper.transcribe")
@@ -289,6 +293,7 @@ class MlxEngine:
                 speech,
                 path_or_hf_repo=self._path,
                 language=language or None,
+                task="translate" if translate else "transcribe",
                 word_timestamps=True,
                 initial_prompt=hotwords or None,  # le lexique, en guise de contexte
                 fp16=True,

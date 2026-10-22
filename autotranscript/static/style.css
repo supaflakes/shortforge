@@ -416,6 +416,36 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 
 .foot { margin-top: auto; color: var(--faint); font-size: 11px; overflow-wrap: anywhere; }
 
+/* Nouvelle version disponible, en haut de l'accueil */
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 24px 16px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 13px;
+}
+.update-banner > svg.i { width: 16px; height: 16px; flex: none; }
+.update-text { min-width: 0; color: var(--text); }
+.update-text strong { color: var(--accent-text); font-weight: 600; }
+
+/* Bouton de langue (FR / EN), à côté du thème */
+.lang-btn { width: auto; min-width: 32px; padding: 0 6px; font-family: var(--mono); font-size: 12px; font-weight: 600; }
+
+/* File d'attente, entre la zone de dépôt et les transcriptions récentes */
+.queue { max-height: 36%; }
+.queue .history-item { cursor: default; }
+.queue .history-item.done { cursor: pointer; }
+.queue .history-meta.error { color: var(--danger); white-space: normal; }
+.queue .history-actions .icon-btn { opacity: 1; }
+.queue .meter { grid-column: 2 / -1; height: 3px; margin-top: 4px; }
+.queue .history-item.current .history-kind { background: var(--accent-soft); color: var(--accent-text); }
+
+.app-settings { display: flex; flex-direction: column; gap: 12px; }
+
 /* Transcriptions récentes, sous la zone de dépôt */
 .history { flex: none; display: flex; flex-direction: column; max-height: 42%; margin: 0 24px 24px; }
 .history .section-head { margin-bottom: 6px; }

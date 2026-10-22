@@ -536,8 +536,9 @@ def safe_stem(name: str) -> str:
     return stem or "video"
 
 
-def output_name(source_name: str, info: VideoInfo) -> str:
-    return f"{safe_stem(source_name)} - sous-titres{output_extension(info)}"
+def output_name(source_name: str, info: VideoInfo, lang: str = "fr") -> str:
+    suffix = "subtitles" if lang == "en" else "sous-titres"  # langue de l'interface
+    return f"{safe_stem(source_name)} - {suffix}{output_extension(info)}"
 
 
 def cleanup_old_work_dirs(max_age_hours: float = 12) -> None:

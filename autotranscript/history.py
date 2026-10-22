@@ -53,6 +53,7 @@ def transcript_to_dict(transcript: Transcript) -> dict:
     return {
         "source_name": transcript.source_name,
         "language": transcript.language,
+        "translated_from": transcript.translated_from,
         "duration": transcript.duration,
         "model_name": transcript.model_name,
         "has_speakers": transcript.has_speakers,
@@ -86,6 +87,7 @@ def transcript_from_dict(data: dict) -> Transcript:
         warnings=[str(w) for w in data.get("warnings", [])],
         speech_regions=[(float(a), float(b)) for a, b in data.get("speech_regions", [])],
         peaks=[int(p) for p in data.get("peaks", [])],
+        translated_from=str(data.get("translated_from") or ""),
     )
     transcript.next_id = max(int(data.get("next_id", 0)), *(w.id + 1 for w in words), 0)
     return transcript
@@ -124,6 +126,7 @@ def summary(job) -> dict:
         "duration": transcript.duration,
         "word_count": len(transcript.words),
         "language": transcript.language,
+        "translated_from": transcript.translated_from,
         "has_speakers": transcript.has_speakers,
         "speakers": len(transcript.speakers),
         "kind": "video" if job.video is not None else "audio",

@@ -43,7 +43,7 @@ function setMaximized(maximized) {
   frame.maximized = Boolean(maximized);
   document.documentElement.classList.toggle("maximized", frame.maximized);
   const button = document.querySelector('[data-win="maximize"]');
-  const label = frame.maximized ? "Restaurer" : "Agrandir";
+  const label = frame.maximized ? tr("Restaurer") : tr("Agrandir");
   button.setAttribute("aria-label", label);
   button.title = label;
   $("win-max-icon").innerHTML = frame.maximized

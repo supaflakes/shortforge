@@ -88,7 +88,7 @@ function renderTranscript(hasSpeakers) {
     }
     previousSpeaker = speaker;
     block.append(el("button", { class: "tr-time", type: "button", "data-time": String(words[0].start),
-      title: "Aller à ce moment" }, formatCueTime(words[0].start)));
+      title: tr("Aller à ce moment") }, formatCueTime(words[0].start)));
     const text = el("p", { class: "tr-text" });
     words.forEach((word, i) => {
       if (i) text.append(" ");
@@ -102,7 +102,7 @@ function renderTranscript(hasSpeakers) {
   transcript.spans = spans;
   $("transcript").replaceChildren(...nodes);
   const n = transcript.words.length;
-  $("tr-count").textContent = n ? `${n.toLocaleString("fr-FR")} mots` : "";
+  $("tr-count").textContent = n ? trn(n, "{n} mot", "{n} mots") : "";
   $("tr-empty").hidden = n > 0;
 }
 
@@ -277,7 +277,7 @@ function openWordEditor(from, to) {
   if (selection) selection.removeAllRanges();
   videoEl().pause();
   const value = transcript.words.slice(from, to).map((w) => w.text).join(" ");
-  const input = el("input", { type: "text", class: "tr-editor", "aria-label": "Texte corrigé",
+  const input = el("input", { type: "text", class: "tr-editor", "aria-label": tr("Texte corrigé"),
     spellcheck: "false", autocomplete: "off" });
   input.value = value;
   input.style.width = `${Math.min(60, Math.max(6, value.length + 3))}ch`;
@@ -356,7 +356,7 @@ function sendTranscriptEdit(ids, text) {
       schedulePreview(); // l'aperçu de l'export suit
     } catch (error) {
       if (!stillShowing(view)) return;
-      showError(`La correction n'a pas pu être enregistrée : ${error.message}`);
+      showError(tr("La correction n'a pas pu être enregistrée : {message}", { message: error.message }));
       await loadTranscript();
       loadDoubts();
     } finally {

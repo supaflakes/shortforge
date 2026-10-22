@@ -2,7 +2,7 @@
 
 import pytest
 
-from autotranscript import history, review
+from autotranscript import history, i18n, review
 
 
 @pytest.fixture(autouse=True)
@@ -11,4 +11,6 @@ def isolated_data_dir(tmp_path, monkeypatch):
     folder.mkdir()
     monkeypatch.setattr(history, "history_dir", lambda: folder)
     monkeypatch.setattr(review, "lexicon_path", lambda: folder / "lexique.json")
+    monkeypatch.setattr(i18n, "settings_path", lambda: folder / "langue.txt")
+    monkeypatch.setattr(i18n, "_current", None)
     return folder

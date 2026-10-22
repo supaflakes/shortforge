@@ -1,26 +1,16 @@
-## Nouveautés de la version 2.8.0
+## Nouveautés de la version 2.9.0
 
-- **Texte cliquable pour les fichiers audio** : le texte complet suit la lecture. Un clic
-  sur un mot va à ce moment, un double-clic le corrige, une sélection de plusieurs mots
-  corrige tout le passage (Ctrl+Z pour annuler). Les corrections sont reportées dans le
-  texte exporté.
-- **Sous-titres sur deux lignes** : un sous-titre trop large pour l'image passe à la ligne
-  (une, deux ou trois lignes au plus, au choix) au lieu d'être réduit.
-- **Repères TikTok, Instagram Reels, Facebook Reels, YouTube Shorts** : les zones de l'image
-  souvent cachées par ces applications (boutons, légende, barres) s'affichent sur l'aperçu,
-  pour placer le sous-titre au bon endroit.
-- **Transcription par la carte graphique NVIDIA** (Windows) : installez « Accélération
-  NVIDIA » dans la liste des modèles, et la transcription est plusieurs fois plus rapide.
-- **Transcription par la puce Apple** (Mac à puce M1, M2, M3…) : utilisée automatiquement,
-  bien plus rapide que le processeur.
-- L'écran de progression indique ce qui fait le calcul (processeur, carte graphique NVIDIA
-  ou puce Apple).
-- **Corrections** : les corrections et les noms des personnes ne sont plus jamais perdus,
-  deux transcriptions ouvertes coup sur coup ne se mélangent plus, les anciennes
-  transcriptions retrouvent l'aperçu exact et la création de la vidéo, et un modèle dont le
-  téléchargement a été coupé n'est plus installé abîmé.
-- Et depuis la version 2.7.0 : corrections gardées avec la transcription, fichier lu là où
-  il est, mots en couleur, création de la vidéo avec la carte graphique, notifications.
+- **Plusieurs fichiers à la suite** : glissez ou choisissez plusieurs fichiers d'un coup ; ils
+  sont transcrits l'un après l'autre, avec les mêmes réglages. La file d'attente, sur l'accueil,
+  montre l'avancement de chacun : annulez un fichier, ou ouvrez ceux qui sont déjà terminés
+  pendant que les autres continuent. Un son prévient quand toute la file est passée.
+- **Traduction en anglais** : avec « Traduire en anglais », le texte, les sous-titres et les
+  exports sont en anglais, quelle que soit la langue parlée (modèles Whisper Large V3, Medium,
+  Small ou Base ; Whisper Large V3 Turbo ne sait pas traduire).
+- **Interface en anglais** : le bouton FR / EN, en haut de l'accueil, passe toute l'application
+  en anglais. Au premier démarrage, elle prend la langue de l'ordinateur.
+- **Nouvelles versions signalées** : un bandeau sur l'accueil prévient quand une nouvelle
+  version est publiée (réglage « Chercher les nouvelles versions », pour le désactiver).
 
 ## Installer Auto Transcript sur Windows
 

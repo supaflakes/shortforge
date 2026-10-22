@@ -4,9 +4,14 @@ Transformez un fichier **audio ou vidéo** en texte, directement sur votre ordin
 Rien n'est envoyé sur Internet : la transcription est faite par un modèle **Whisper**
 (par exemple *Whisper Large V3 Turbo*) que l'application télécharge une seule fois.
 
+*English: the interface is also available in English (**FR / EN** button at the top of
+the home screen).*
+
 Ce que l'application sait faire :
 
-- transcrire un fichier audio (MP3, WAV, M4A…) ou vidéo (MP4, MOV, MKV…) ;
+- transcrire un fichier audio (MP3, WAV, M4A…) ou vidéo (MP4, MOV, MKV…), ou
+  **plusieurs fichiers à la suite** (file d'attente) ;
+- **traduire en anglais** ce qui est dit, quelle que soit la langue parlée ;
 - **relire et corriger le texte** d'un fichier audio en cliquant sur les mots : le texte
   suit la lecture, un double-clic corrige un mot, une sélection corrige un passage ;
 - aller **plusieurs fois plus vite** avec la carte graphique NVIDIA (Windows) ou la puce
@@ -25,6 +30,7 @@ Ce que l'application sait faire :
 - **réécouter** le fichier dans l'application (forme d'onde, lecture au clavier), **rechercher**
   un mot ou une phrase et aller directement à ce moment ;
 - garder un **historique** des transcriptions, pour rouvrir un texte sans refaire le calcul ;
+- s'afficher **en français ou en anglais**, et signaler quand une **nouvelle version** est sortie ;
 
 - exporter le texte en :
   - **Texte** (`.txt`) ;
@@ -85,11 +91,17 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 1. **Téléchargez un modèle** dans la partie « Modèles de transcription ».
    *Whisper Large V3 Turbo* (1,6 Go) est recommandé. Le téléchargement ne se fait qu'une fois.
 2. **Glissez votre fichier** audio ou vidéo dans la zone prévue (ou cliquez dessus pour le
-   choisir). Dans la fenêtre de l'application (Windows, Mac), le fichier est lu directement
+   choisir). Vous pouvez en glisser **plusieurs d'un coup** : voir « Plusieurs fichiers à la
+   suite », plus bas. Dans la fenêtre de l'application (Windows, Mac), le fichier est lu directement
    là où il est, sans copie : la transcription pourra être rouverte plus tard avec sa vidéo,
    tant que le fichier n'a pas été déplacé.
 3. Choisissez la **langue** (ou laissez « Détection automatique »). Si vos fichiers
    contiennent des noms propres rares, ajoutez-les au **Lexique** (voir la partie 5).
+   Pour obtenir le texte **en anglais** (une interview en espagnol, par exemple), activez
+   **« Traduire en anglais »** : Whisper traduit pendant la transcription, et le texte, les
+   sous-titres et les exports sont en anglais. *Whisper Large V3 Turbo* ne sait pas traduire :
+   choisissez *Whisper Large V3* (le meilleur résultat) ou *Medium*. La traduction ne se fait
+   que vers l'anglais.
 4. Pour savoir qui parle, activez **« Distinguer les personnes qui parlent »**.
    Si vous connaissez le nombre de personnes, indiquez-le : le résultat sera bien plus fiable.
 5. Cliquez sur **Lancer la transcription** et patientez. L'écran montre l'avancement, les
@@ -126,6 +138,26 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 
 > Astuce : si deux « personnes » sont en réalité la même, donnez-leur le même nom : leurs
 > répliques seront fusionnées.
+
+**Plusieurs fichiers à la suite.** Glissez (ou choisissez) plusieurs fichiers d'un coup, puis
+cliquez sur **« Lancer les … transcriptions »** : ils sont transcrits l'un après l'autre,
+avec les mêmes réglages. La **file d'attente** s'affiche sur l'accueil, sous la zone de
+dépôt : l'avancement de chaque fichier, une croix pour annuler un fichier, et **Ouvrir** pour
+voir le résultat d'un fichier terminé (la suite de la file continue pendant ce temps). Un
+fichier lancé pendant que la file tourne y est simplement ajouté. Un son et une notification
+préviennent quand toute la file est passée. Les transcriptions terminées rejoignent les
+« Transcriptions récentes » ; **« Retirer les fichiers terminés »** vide la file.
+
+**Langue de l'interface.** Le bouton **FR / EN**, en haut de l'accueil, passe l'interface en
+anglais (ou en français). Au premier démarrage, l'application prend la langue de
+l'ordinateur. Les noms par défaut dans les fichiers exportés suivent aussi (« Personne 1 »
+ou « Speaker 1 »).
+
+**Nouvelles versions.** Quand une nouvelle version d'Auto Transcript est publiée, un bandeau
+le signale en haut de l'accueil, avec un lien vers la page de téléchargement. Pour cela,
+l'application consulte au démarrage la page publique des versions sur GitHub (rien d'autre
+n'est envoyé). Décochez **« Chercher les nouvelles versions »** (en bas des réglages) pour
+ne plus le faire.
 
 **Transcriptions récentes.** Le texte de chaque transcription est gardé sur votre ordinateur
 (les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Ouvrir une
@@ -399,15 +431,16 @@ Organisation du code (dossier `autotranscript/`) :
 | `transcript.py` | Mots, personnes, répliques et paragraphes |
 | `review.py` | Mots à vérifier, corrections, lexique et recherche dans le texte |
 | `history.py` | Historique des transcriptions (texte, sous-titres corrigés, style et emplacement du fichier, gardés sur l'ordinateur) |
-
 | `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt`, découpage en sous-titres |
 | `subtitles.py` | Style et effets des sous-titres incrustés, fichier `.ass` |
 | `fonts.py` | Polices des sous-titres et largeur du texte |
 | `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée (processeur ou carte graphique) |
 | `awake.py` | Empêche la mise en veille pendant un calcul |
-| `jobs.py` | Déroulement d'une transcription en arrière-plan |
+| `jobs.py` | Déroulement d'une transcription en arrière-plan, file d'attente (une transcription à la fois, dans l'ordre) |
 | `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `frame.js` : boutons et bords de la fenêtre) |
-
+| `static/i18n.js`, `static/i18n-en*.js` | Interface en anglais : le texte français sert de clé dans les dictionnaires anglais (`tr("…")` dans les scripts ; les textes de `index.html` sont traduits au démarrage). Un texte ajouté à l'interface doit avoir sa traduction (le test `tests/test_i18n.py` le vérifie) |
+| `i18n.py` | Langue de l'interface côté Python : textes des fichiers exportés et des fenêtres de l'ordinateur |
+| `updates.py` | Recherche d'une nouvelle version publiée sur GitHub |
 | `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtres « Ouvrir » et « Enregistrer sous », notifications, confirmation avant de fermer |
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions

@@ -49,19 +49,43 @@
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
           Tout reste sur votre ordinateur
         </span>
+        <button type="button" class="icon-btn lang-btn" id="lang-btn" aria-label="Langue de l'interface">
+          <span id="lang-code">FR</span>
+        </button>
         <button type="button" class="icon-btn" id="theme-btn" aria-label="Thème" title="Thème : automatique">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true" id="theme-icon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         </button>
       </header>
 
+      <!-- Nouvelle version publiée sur GitHub (réglage « Chercher les nouvelles versions ») -->
+      <div class="update-banner" id="update-banner" role="status" hidden>
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+        <span class="update-text"><strong>Nouvelle version disponible</strong> <span id="update-detail"></span></span>
+        <span class="spacer"></span>
+        <button type="button" class="btn small primary" id="update-open">Voir la nouvelle version</button>
+        <button type="button" class="icon-btn" id="update-dismiss" aria-label="Plus tard" title="Plus tard : ne plus l'afficher pour cette version">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
       <label class="dropzone" id="dropzone">
-        <input type="file" id="file-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac">
+        <input type="file" id="file-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac" multiple>
         <span class="dz-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span>
         <span class="dz-title" id="dz-title">Glissez une vidéo ou un fichier audio</span>
-        <span class="dz-sub" id="dz-sub">La transcription se fait sur votre ordinateur, sans Internet.</span>
-        <span class="btn raised dz-button" id="dz-button">Choisir un fichier</span>
+        <span class="dz-sub" id="dz-sub">Un fichier, ou plusieurs à la suite. Tout se fait sur votre ordinateur, sans Internet.</span>
+        <span class="btn raised dz-button" id="dz-button">Choisir des fichiers</span>
         <span class="dz-formats">MP4 · MOV · MKV · MP3 · WAV · M4A · FLAC</span>
       </label>
+      <!-- File d'attente : plusieurs fichiers transcrits l'un après l'autre -->
+      <section class="history queue" id="queue" aria-labelledby="queue-title" hidden>
+        <div class="section-head">
+          <h2 id="queue-title">File d'attente</h2>
+          <span class="mono faint" id="queue-count"></span>
+          <span class="spacer"></span>
+          <button type="button" class="btn quiet small" id="queue-clear" hidden>Retirer les fichiers terminés</button>
+        </div>
+        <ul class="history-list" id="queue-list"></ul>
+      </section>
       <!-- Transcriptions récentes (historique, gardé sur l'ordinateur) -->
       <section class="history" id="history" aria-labelledby="history-title" hidden>
         <div class="section-head">
@@ -84,6 +108,13 @@
           <label class="field">
             <span class="field-label">Langue parlée</span>
             <span class="select"><select id="language-select"><option value="">Détection automatique</option></select></span>
+          </label>
+          <label class="switch-row">
+            <span>
+              Traduire en anglais
+              <small>Le texte et les sous-titres seront en anglais, quelle que soit la langue parlée.</small>
+            </span>
+            <input type="checkbox" class="switch" id="translate">
           </label>
           <div class="field">
             <span class="field-row"><span>Lexique</span><span class="value" id="lexicon-count"></span></span>
@@ -136,6 +167,16 @@
           </div>
           <p class="hint">Un modèle se télécharge une seule fois. Ensuite, tout fonctionne sans Internet.</p>
           <ul class="model-list" id="model-list"></ul>
+        </section>
+
+        <section class="app-settings" aria-label="Application">
+          <label class="switch-row">
+            <span>
+              Chercher les nouvelles versions
+              <small>Au démarrage, sur la page GitHub de l'application. Rien d'autre n'est envoyé.</small>
+            </span>
+            <input type="checkbox" class="switch" id="check-updates" checked>
+          </label>
         </section>
 
         <footer class="foot mono" id="foot"></footer>
@@ -648,6 +689,11 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <script src="/static/i18n.js"></script>
+  <script src="/static/i18n-en.js"></script>
+  <script src="/static/i18n-en-server.js"></script>
+  <script src="/static/i18n-en-studio.js"></script>
+  <script src="/static/i18n-en-review.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/studio.js"></script>
   <script src="/static/review.js"></script>
