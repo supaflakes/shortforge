@@ -159,6 +159,23 @@ def test_stretched_word_touching_next_speech_is_trimmed():
     assert [c.text for c in cues] == ["débuté", "Oui"]
 
 
+def test_first_word_of_whisper_passage_belongs_after_the_pause():
+    # 0,8 s de silence entre « semaines » et « pour » : Whisper commence un
+    # nouveau passage à « Pour » et étire le mot en arrière jusqu'à 15,12 s.
+    # Il recouvre un peu plus la parole d'avant, mais il est dit après.
+    words = [
+        Word(14.72, 15.12, "semaines", segment=3), Word(15.12, 16.18, "Pour", segment=4),
+        Word(16.18, 16.54, "réussir", segment=4),
+    ]
+    regions = [(11.15, 15.25), (16.08, 19.99)]
+    fit_words_to_speech(words, regions)
+    assert (words[1].start, words[1].end) == (16.08, 16.18)
+    transcript = make_transcript(words)
+    transcript.speech_regions = regions
+    cues = build_cues(transcript, ExportOptions(format="srt", words_per_subtitle=3, pause_split=0.3))
+    assert [c.text for c in cues] == ["semaines", "Pour réussir"]
+
+
 def test_character_limit_keeps_long_words_apart():
     words = make_words("pour les faits anticonstitutionnellement anticonstitutionnellement")
     cues = build_cues(make_transcript(words), ExportOptions(format="srt", words_per_subtitle=3, max_chars=20))

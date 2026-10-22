@@ -143,15 +143,23 @@ def fit_words_to_speech(words: list[Word], regions: list[tuple[float, float]]) -
     """
     if not regions:
         return
-    for word in words:
+    for i, word in enumerate(words):
         inside = _overlapping(regions, word.start, word.end)
         if not inside:
             continue  # rien de détecté : on garde les horaires de Whisper
         # Un mot ne contient pas de vraie pause : s'il déborde sur plusieurs
-        # passages de parole, il appartient à celui qu'il recouvre le plus.
-        r_start, r_end = max(
-            inside, key=lambda r: min(r[1], word.end) - max(r[0], word.start)
-        )
+        # passages de parole, il n'appartient qu'à l'un d'eux. Whisper commence
+        # un nouveau passage après une pause : son premier mot, étiré vers
+        # l'arrière, est prononcé après le silence, et son dernier mot avant.
+        # Sinon, le mot appartient au passage qu'il recouvre le plus.
+        opens = i > 0 and words[i - 1].segment != word.segment
+        closes = i + 1 < len(words) and words[i + 1].segment != word.segment
+        if len(inside) > 1 and opens != closes:
+            r_start, r_end = inside[-1] if opens else inside[0]
+        else:
+            r_start, r_end = max(
+                inside, key=lambda r: min(r[1], word.end) - max(r[0], word.start)
+            )
         start = max(word.start, r_start)
         end = min(word.end, r_end)
         if end - start >= 0.05:
