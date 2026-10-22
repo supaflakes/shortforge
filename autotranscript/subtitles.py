@@ -69,11 +69,11 @@ class SubtitleStyle:
             values[f.name] = data.get(f.name, getattr(default, f.name))
         style = cls(**values)
         style.font = style.font if style.font in all_fonts() else default.font
-        style.size = _clamp(float(style.size), 0.02, 0.3)
-        style.position = _clamp(float(style.position), 0.0, 1.0)
-        style.outline = _clamp(float(style.outline), 0.0, 0.4)
-        style.box_opacity = _clamp(float(style.box_opacity), 0.0, 1.0)
-        style.usable_width = _clamp(float(style.usable_width), 0.3, 1.0)
+        style.size = clamp(float(style.size), 0.02, 0.3)
+        style.position = clamp(float(style.position), 0.0, 1.0)
+        style.outline = clamp(float(style.outline), 0.0, 0.4)
+        style.box_opacity = clamp(float(style.box_opacity), 0.0, 1.0)
+        style.usable_width = clamp(float(style.usable_width), 0.3, 1.0)
         for name in ("uppercase", "shadow", "box", "reveal"):
             setattr(style, name, bool(getattr(style, name)))
         for name in ("color", "outline_color", "box_color", "highlight_color"):
@@ -89,7 +89,8 @@ class SubtitleStyle:
         return asdict(self)
 
 
-def _clamp(value: float, low: float, high: float) -> float:
+def clamp(value: float, low: float, high: float) -> float:
+    """Ramène `value` entre `low` et `high` (une valeur qui n'est pas un nombre devient `low`)."""
     if math.isnan(value):
         return low
     return max(low, min(value, high))
@@ -107,8 +108,8 @@ def cues_from_json(items: list, duration: float) -> list[Cue]:
     """Sous-titres envoyés par la page (après corrections), remis en ordre."""
     cues: list[Cue] = []
     for item in list(items)[:MAX_CUES]:
-        start = _clamp(float(item.get("start", 0)), 0.0, duration)
-        end = _clamp(float(item.get("end", 0)), 0.0, duration)
+        start = clamp(float(item.get("start", 0)), 0.0, duration)
+        end = clamp(float(item.get("end", 0)), 0.0, duration)
         words = []
         for w in item.get("words") or []:
             text = _clean_text(str(w.get("text", "")))
@@ -119,10 +120,12 @@ def cues_from_json(items: list, duration: float) -> list[Cue]:
         if not words or end - start < 0.01:
             continue
         for w in words:
-            w.start = _clamp(w.start, start, end)
-            w.end = _clamp(w.end, w.start, end)
+            w.start = clamp(w.start, start, end)
+            w.end = clamp(w.end, w.start, end)
         words.sort(key=lambda w: w.start)
-        cues.append(Cue(start, end, " ".join(w.text for w in words), words))
+        speaker = item.get("speaker")
+        speaker = speaker if isinstance(speaker, int) and not isinstance(speaker, bool) and speaker >= 0 else None
+        cues.append(Cue(start, end, " ".join(w.text for w in words), words, speaker))
     cues.sort(key=lambda c: c.start)
     for previous, cue in zip(cues, cues[1:]):  # pas de chevauchement
         previous.end = min(previous.end, cue.start)

@@ -125,8 +125,9 @@
       <h1 class="progress-file" id="progress-file"></h1>
       <div class="progress-figure" id="progress-percent">0 %</div>
       <div class="meter big"><div id="progress-bar"></div></div>
+      <ol class="steps" id="progress-steps" aria-label="Étapes"></ol>
       <div class="progress-stage" id="progress-stage">Préparation…</div>
-      <p class="hint" id="progress-eta"></p>
+      <p class="hint progress-details"><span id="progress-elapsed"></span><span id="progress-eta"></span></p>
       <button class="btn raised" id="cancel-btn">Annuler</button>
     </div>
   </section>
@@ -173,10 +174,11 @@
           <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position dans la vidéo">
         </div>
         <div class="transport-row">
-          <button type="button" class="play" id="play-btn" aria-label="Lecture">
+          <button type="button" class="play" id="play-btn" aria-label="Lecture" title="Lecture ou pause (Espace). Flèches : avancer ou reculer d'une seconde (5 s avec Maj).">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M8 5.5v13l10.5-6.5z"/></svg>
           </button>
           <span class="time" id="time">0:00 / 0:00</span>
+          <span class="keys" aria-hidden="true" title="Raccourcis clavier : Espace pour lire ou mettre en pause, flèches pour avancer ou reculer d'une seconde (5 secondes avec Maj)"><kbd>Espace</kbd> lecture <kbd>←</kbd><kbd>→</kbd> 1 s</span>
           <span class="spacer"></span>
           <button type="button" class="btn raised small" id="exact-btn" title="Montre l'image exacte de la vidéo finale à cet instant">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg>
@@ -465,7 +467,14 @@
       </div>
 
       <div class="export-preview" id="export-preview">
-        <h3>Aperçu du fichier</h3>
+        <div class="preview-head">
+          <h3>Aperçu du fichier</h3>
+          <span class="spacer"></span>
+          <button type="button" class="btn quiet small" id="copy-btn" title="Copier tout le texte dans le presse-papiers">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
+            Copier le texte
+          </button>
+        </div>
         <p class="hint" id="preview-longest" hidden></p>
         <pre class="preview" id="preview"></pre>
       </div>
@@ -488,6 +497,18 @@
       <div class="dialog-actions">
         <button type="button" class="btn quiet" id="lexicon-cancel">Annuler</button>
         <button type="button" class="btn primary" id="lexicon-save">Enregistrer</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Question avec deux boutons (suppression d'un modèle, nouveau découpage…) -->
+  <dialog class="dialog small confirm" id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="dialog-content">
+      <h2 id="confirm-title"></h2>
+      <p class="hint" id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn quiet" id="confirm-cancel">Annuler</button>
+        <button type="button" class="btn primary" id="confirm-ok">Confirmer</button>
       </div>
     </div>
   </dialog>

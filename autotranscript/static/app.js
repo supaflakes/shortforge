@@ -6,13 +6,18 @@ const SPEAKER_COLORS = ["#1F5FAD", "#B5470F", "#2E7D32", "#8E24AA", "#C62828", "
 
 const state = {
   models: [],
+  modelSelectKey: "", // modèles proposés dans la liste déroulante (pour ne pas la reconstruire pour rien)
   file: null,
   jobId: null,
+  jobStartedAt: 0, // début de l'envoi du fichier (temps écoulé affiché pendant la transcription)
   result: null,
   names: {},
+  exportFilename: "",
+  upload: null, // envoi du fichier en cours (XMLHttpRequest)
   modelsTimer: null,
   jobTimer: null,
   previewTimer: null,
+  toastTimer: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -170,12 +175,9 @@ function formatEta(seconds) {
   return `environ ${formatDuration(Math.ceil(seconds / 60) * 60).replace(" 00 s", "")}`;
 }
 
-function clock(seconds) {
-  seconds = Math.floor(seconds);
-  const h = String(Math.floor(seconds / 3600)).padStart(2, "0");
-  const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
-  const s = String(seconds % 60).padStart(2, "0");
-  return `${h}:${m}:${s}`;
+// Nombre avec une décimale au plus, à la française (7,5 ; 7 ; 12).
+function formatNumber(value) {
+  return String(Math.round(value * 10) / 10).replace(".", ",");
 }
 
 // ---------------------------------------------------------------------------
@@ -217,8 +219,10 @@ async function saveFile({ name, url = "", body = null, text = null }) {
   if (href.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(href), 10000);
 }
 
-function showToast(message, actionLabel = "", action = null) {
+// Message en bas de la fenêtre. `kind` : "" (information) ou "error".
+function showToast(message, actionLabel = "", action = null, kind = "") {
   const toast = $("toast");
+  toast.classList.toggle("error", kind === "error");
   toast.replaceChildren(el("span", {}, message));
   if (action) {
     toast.append(el("button", { class: "btn small", type: "button", onclick: () => { action(); toast.hidden = true; } }, actionLabel));
@@ -226,7 +230,38 @@ function showToast(message, actionLabel = "", action = null) {
   toast.append(el("button", { class: "icon-btn", type: "button", "aria-label": "Fermer", onclick: () => { toast.hidden = true; } }, icon("close")));
   toast.hidden = false;
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => { toast.hidden = true; }, 12000);
+  state.toastTimer = setTimeout(() => { toast.hidden = true; }, kind === "error" ? 15000 : 12000);
+}
+
+function showError(message) {
+  showToast(message, "", null, "error");
+}
+
+// Question avec deux boutons, dans une fenêtre de l'application (plutôt que
+// la boîte « confirm » du navigateur). Renvoie true si l'utilisateur confirme.
+function askConfirm(title, text = "", okLabel = "Confirmer") {
+  const dialog = $("confirm-dialog");
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text;
+  $("confirm-text").hidden = !text;
+  $("confirm-ok").textContent = okLabel;
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      $("confirm-ok").removeEventListener("click", onOk);
+      $("confirm-cancel").removeEventListener("click", onCancel);
+      dialog.removeEventListener("close", onClose);
+      if (dialog.open) dialog.close();
+      resolve(value);
+    };
+    const onOk = () => finish(true);
+    const onCancel = () => finish(false);
+    const onClose = () => finish(false); // touche Échap
+    $("confirm-ok").addEventListener("click", onOk);
+    $("confirm-cancel").addEventListener("click", onCancel);
+    dialog.addEventListener("close", onClose);
+    dialog.showModal();
+    $("confirm-cancel").focus();
+  });
 }
 
 function el(tag, attrs = {}, ...children) {
@@ -261,43 +296,56 @@ async function refreshModels() {
   }
 }
 
+function modelItem(model) {
+  const name = el("div", { class: "model-name" }, model.name);
+  if (model.recommended) name.append(el("span", { class: "badge" }, "Recommandé"));
+
+  const actions = el("div", { class: "model-actions" });
+  const item = el("li", { class: "model", "data-model": model.id, "data-state": model.status }, name);
+
+  if (model.installed) {
+    actions.append(
+      el("span", { class: "model-state" }, icon("check"), "Installé"),
+      el("button", { class: "icon-btn danger", type: "button", title: "Supprimer ce modèle",
+        "aria-label": `Supprimer le modèle ${model.name}`, onclick: () => deleteModel(model) }, icon("trash")),
+    );
+  } else if (model.status === "en_cours") {
+    actions.append(
+      el("span", { class: "mono faint model-percent" }, `${Math.floor(model.progress * 100)} %`),
+      el("button", { class: "icon-btn", type: "button", title: "Annuler le téléchargement",
+        "aria-label": "Annuler le téléchargement", onclick: () => cancelDownload(model) }, icon("close")),
+    );
+  } else {
+    actions.append(
+      el("button", { class: "btn small" + (model.recommended ? " primary" : ""), type: "button", onclick: () => downloadModel(model) },
+        model.status === "erreur" ? "Réessayer" : "Télécharger"),
+    );
+  }
+  item.append(actions, el("div", { class: "model-desc" }, `${formatSize(model.size_mb)} · ${model.description}`));
+  if (model.status === "en_cours") {
+    const meter = el("div", { class: "meter" }, el("div"));
+    meter.firstChild.style.width = `${model.progress * 100}%`;
+    item.append(meter);
+  }
+  if (model.error) item.append(el("div", { class: "model-error" }, model.error));
+  return item;
+}
+
+// La liste est mise à jour sur place pendant un téléchargement (seule la
+// progression change), sans être reconstruite à chaque fois.
 function renderModels() {
   const list = $("model-list");
-  list.replaceChildren();
-  for (const model of state.models) {
-    const name = el("div", { class: "model-name" }, model.name);
-    if (model.recommended) name.append(el("span", { class: "badge" }, "Recommandé"));
-
-    const actions = el("div", { class: "model-actions" });
-    const item = el("li", { class: "model" }, name);
-
-    if (model.installed) {
-      actions.append(
-        el("span", { class: "model-state" }, icon("check"), "Installé"),
-        el("button", { class: "icon-btn danger", type: "button", title: "Supprimer ce modèle",
-          "aria-label": `Supprimer le modèle ${model.name}`, onclick: () => deleteModel(model) }, icon("trash")),
-      );
-    } else if (model.status === "en_cours") {
-      actions.append(
-        el("span", { class: "mono faint" }, `${Math.floor(model.progress * 100)} %`),
-        el("button", { class: "icon-btn", type: "button", title: "Annuler le téléchargement",
-          "aria-label": "Annuler le téléchargement", onclick: () => cancelDownload(model) }, icon("close")),
-      );
-    } else {
-      actions.append(
-        el("button", { class: "btn small" + (model.recommended ? " primary" : ""), type: "button", onclick: () => downloadModel(model) },
-          model.status === "erreur" ? "Réessayer" : "Télécharger"),
-      );
+  const existing = new Map([...list.children].map((item) => [item.dataset.model, item]));
+  const items = state.models.map((model) => {
+    const item = existing.get(model.id);
+    if (item && item.dataset.state === model.status && model.status === "en_cours") {
+      item.querySelector(".model-percent").textContent = `${Math.floor(model.progress * 100)} %`;
+      item.querySelector(".meter > div").style.width = `${model.progress * 100}%`;
+      return item;
     }
-    item.append(actions, el("div", { class: "model-desc" }, `${formatSize(model.size_mb)} · ${model.description}`));
-    if (model.status === "en_cours") {
-      const meter = el("div", { class: "meter" }, el("div"));
-      meter.firstChild.style.width = `${model.progress * 100}%`;
-      item.append(meter);
-    }
-    if (model.error) item.append(el("div", { class: "model-error" }, model.error));
-    list.append(item);
-  }
+    return modelItem(model);
+  });
+  list.replaceChildren(...items);
 
   const installed = state.models.filter((m) => m.installed && m.kind === "whisper").length;
   $("models-summary").textContent = installed
@@ -307,16 +355,20 @@ function renderModels() {
 
 function renderModelSelect() {
   const select = $("model-select");
-  const previous = select.value || loadPrefs().model;
   const installed = state.models.filter((m) => m.installed && m.kind === "whisper");
-  select.replaceChildren();
-  if (!installed.length) {
-    select.append(el("option", { value: "" }, "Aucun modèle : téléchargez-en un ci-dessous"));
-    select.disabled = true;
-  } else {
-    select.disabled = false;
-    for (const model of installed) select.append(el("option", { value: model.id }, model.name));
-    if (installed.some((m) => m.id === previous)) select.value = previous;
+  const key = installed.map((m) => m.id).join(",");
+  if (key !== state.modelSelectKey) { // la liste n'est reconstruite que si elle change
+    state.modelSelectKey = key;
+    const previous = select.value || loadPrefs().model;
+    select.replaceChildren();
+    if (!installed.length) {
+      select.append(el("option", { value: "" }, "Aucun modèle : téléchargez-en un ci-dessous"));
+      select.disabled = true;
+    } else {
+      select.disabled = false;
+      for (const model of installed) select.append(el("option", { value: model.id }, model.name));
+      if (installed.some((m) => m.id === previous)) select.value = previous;
+    }
   }
   updateStartButton();
 }
@@ -325,7 +377,7 @@ async function downloadModel(model) {
   try {
     await api(`/api/models/${model.id}/download`, { method: "POST" });
   } catch (error) {
-    alert(error.message);
+    showError(error.message);
   }
   refreshModels();
 }
@@ -336,11 +388,13 @@ async function cancelDownload(model) {
 }
 
 async function deleteModel(model) {
-  if (!confirm(`Supprimer le modèle « ${model.name} » ?\nIl faudra le télécharger à nouveau pour l'utiliser.`)) return;
+  const ok = await askConfirm(`Supprimer le modèle « ${model.name} » ?`,
+    "Il faudra le télécharger à nouveau pour l'utiliser.", "Supprimer");
+  if (!ok) return;
   try {
     await api(`/api/models/${model.id}`, { method: "DELETE" });
   } catch (error) {
-    alert(error.message);
+    showError(error.message);
   }
   refreshModels();
 }
@@ -348,6 +402,29 @@ async function deleteModel(model) {
 // ---------------------------------------------------------------------------
 // Choix du fichier
 // ---------------------------------------------------------------------------
+
+// Durée du fichier (et présence d'une image), lues par le navigateur avant
+// l'envoi. null si le navigateur ne sait pas lire ce format.
+function probeMedia(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const media = document.createElement("video");
+    media.preload = "metadata";
+    media.muted = true;
+    const finish = (value) => {
+      clearTimeout(timer);
+      media.onloadedmetadata = media.onerror = null;
+      media.removeAttribute("src");
+      media.load();
+      URL.revokeObjectURL(url);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), 5000);
+    media.onloadedmetadata = () => finish({ duration: media.duration, hasVideo: media.videoWidth > 0 });
+    media.onerror = () => finish(null);
+    media.src = url;
+  });
+}
 
 function setFile(file) {
   state.file = file || null;
@@ -357,6 +434,10 @@ function setFile(file) {
     $("dz-title").textContent = state.file.name;
     $("dz-sub").textContent = formatBytes(state.file.size);
     $("dz-button").textContent = "Choisir un autre fichier";
+    probeMedia(state.file).then((info) => {
+      if (state.file !== file || !info || !Number.isFinite(info.duration)) return;
+      $("dz-sub").textContent = `${formatBytes(file.size)} · ${formatDuration(info.duration)} · ${info.hasVideo ? "vidéo" : "audio"}`;
+    });
   } else {
     zone.classList.remove("has-file");
     $("dz-title").textContent = "Glissez une vidéo ou un fichier audio";
@@ -417,6 +498,29 @@ function setProgress(fraction, stage, eta = "") {
   $("progress-percent").textContent = `${percent} %`;
   $("progress-stage").textContent = stage;
   $("progress-eta").textContent = eta;
+  const elapsed = state.jobStartedAt ? Math.floor((Date.now() - state.jobStartedAt) / 1000) : 0;
+  $("progress-elapsed").textContent = elapsed >= 5 ? `Écoulé : ${formatDuration(elapsed)}` : "";
+}
+
+// Grandes étapes de la transcription : faites, en cours, à venir.
+function renderSteps(steps, current) {
+  $("progress-steps").replaceChildren(...steps.map((label, i) => {
+    const status = i < current ? "done" : i === current ? "current" : "todo";
+    const item = el("li", { class: `step ${status}` }, el("span", { class: "step-dot" }, i < current ? icon("check") : null), label);
+    if (status === "current") item.setAttribute("aria-current", "step");
+    return item;
+  }));
+}
+
+// Étapes prévues, avant que le serveur ne les confirme.
+function expectedSteps() {
+  const diarize = $("diarize").checked;
+  const separation = state.models.find((m) => m.id === "separation-voix");
+  const steps = ["Envoi"];
+  if (diarize && separation && !separation.installed) steps.push("Téléchargement");
+  steps.push("Lecture", "Modèle", "Transcription", "Pauses");
+  if (diarize && radioValue("speakers") !== "1") steps.push("Personnes");
+  return steps;
 }
 
 function startTranscription() {
@@ -432,6 +536,8 @@ function startTranscription() {
   });
 
   $("progress-file").textContent = state.file.name;
+  state.jobStartedAt = Date.now();
+  renderSteps(expectedSteps(), 0);
   setProgress(0, "Envoi du fichier à l'application…");
   $("cancel-btn").disabled = false;
   showOnly("progress-card");
@@ -442,7 +548,7 @@ function startTranscription() {
   xhr.setRequestHeader("X-Auto-Transcript", "1");
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
   xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable) setProgress(0, `Envoi du fichier à l'application… ${Math.floor((e.loaded / e.total) * 100)} %`);
+    if (e.lengthComputable) setProgress(e.loaded / e.total, "Envoi du fichier à l'application…");
   };
   xhr.onload = () => {
     state.upload = null;
@@ -458,6 +564,7 @@ function startTranscription() {
       return;
     }
     state.jobId = data.id;
+    setProgress(0, "Préparation…");
     pollJob();
   };
   xhr.onerror = () => {
@@ -498,6 +605,7 @@ async function pollJob() {
 
   const eta = job.eta_seconds ? `Temps restant estimé pour cette étape : ${formatEta(job.eta_seconds)}` : "";
   setProgress(job.progress, job.stage, eta);
+  if (job.steps && job.steps.length) renderSteps(["Envoi", ...job.steps], 1 + Math.max(job.step_index, 0));
   state.jobTimer = setTimeout(pollJob, 700);
 }
 
@@ -655,7 +763,45 @@ async function download() {
       body: exportOptions(),
     });
   } catch (error) {
-    alert(error.message);
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// Copie un texte dans le presse-papiers (avec une méthode de secours pour les
+// fenêtres qui refusent l'accès direct au presse-papiers).
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    /* méthode de secours ci-dessous */
+  }
+  const area = el("textarea", { "aria-hidden": "true" });
+  area.value = text;
+  area.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0";
+  document.body.append(area);
+  area.select();
+  const copied = document.execCommand("copy");
+  area.remove();
+  if (!copied) throw new Error("le presse-papiers n'est pas accessible.");
+}
+
+// Copie le texte de l'aperçu (le fichier complet est demandé au serveur).
+async function copyPreview() {
+  const button = $("copy-btn");
+  button.disabled = true;
+  try {
+    const response = await api(`/api/jobs/${state.jobId}/export`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(exportOptions({ format: currentFormat() === "word" ? "texte" : currentFormat() })),
+    });
+    await copyText(await response.text());
+    showToast("Texte copié dans le presse-papiers.");
+  } catch (error) {
+    showError(`Impossible de copier : ${error.message}`);
   } finally {
     button.disabled = false;
   }
@@ -667,6 +813,7 @@ function newTranscription() {
   resetReview();
   state.jobId = null;
   state.result = null;
+  state.jobStartedAt = 0;
   setFile(null);
   $("file-input").value = "";
   showOnly("setup-card");
@@ -703,6 +850,7 @@ async function init() {
   $("cancel-btn").addEventListener("click", cancelTranscription);
   $("new-btn").addEventListener("click", newTranscription);
   $("download-btn").addEventListener("click", download);
+  $("copy-btn").addEventListener("click", copyPreview);
   $("text-export-btn").addEventListener("click", () => {
     $("export-dialog").showModal();
     schedulePreview();

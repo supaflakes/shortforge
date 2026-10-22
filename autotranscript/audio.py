@@ -42,23 +42,23 @@ def decode_audio(
         chunks: list[np.ndarray] = []
         last_report = -1.0
 
-        frames = container.decode(stream)
-        while True:
+        # Paquet par paquet : un morceau abîmé est ignoré et la lecture continue
+        # (une erreur dans `container.decode()` arrêterait tout).
+        for packet in container.demux(stream):
             try:
-                frame = next(frames)
-            except StopIteration:
-                break
-            except av.error.InvalidDataError:
+                frames = packet.decode()
+            except av.FFmpegError:
                 continue  # morceau abîmé : on l'ignore et on continue
 
-            for out in resampler.resample(frame):
-                chunks.append(out.to_ndarray().reshape(-1))
+            for frame in frames:
+                for out in resampler.resample(frame):
+                    chunks.append(out.to_ndarray().reshape(-1))
 
-            if on_progress and total and frame.time is not None:
-                done = min(frame.time / total, 1.0)
-                if done - last_report >= 0.01:
-                    last_report = done
-                    on_progress(done)
+                if on_progress and total and frame.time is not None:
+                    done = min(frame.time / total, 1.0)
+                    if done - last_report >= 0.01:
+                        last_report = done
+                        on_progress(done)
 
         for out in resampler.resample(None):  # vide le tampon du convertisseur
             chunks.append(out.to_ndarray().reshape(-1))

@@ -53,9 +53,9 @@ function setMaximized(maximized) {
 
 // Renvoie l'état après le changement : { maximized, width } (largeur en pixels).
 async function toggleMaximize() {
-  const state = await frame.api.window_toggle_maximize();
-  setMaximized(state && state.maximized);
-  return state || {};
+  const result = await frame.api.window_toggle_maximize();
+  setMaximized(result && result.maximized);
+  return result || {};
 }
 
 function isDragZone(target) {
@@ -87,8 +87,8 @@ function startDrag(event) {
         // Fenêtre agrandie : elle reprend sa taille, sous la souris.
         restoring = true;
         const ratio = offsetX / window.innerWidth;
-        toggleMaximize().then((state) => {
-          offsetX = Math.round(ratio * (state.width || window.innerWidth));
+        toggleMaximize().then((result) => {
+          offsetX = Math.round(ratio * (result.width || window.innerWidth));
           restoring = false;
           sendLatest("window_move", [lastX - offsetX, lastY - offsetY]);
         });
@@ -146,13 +146,13 @@ function startResize(event) {
 }
 
 async function initFrame() {
-  const api = window.pywebview && window.pywebview.api;
-  if (frame.ready || !api || !api.window_info) return;
+  const desktop = window.pywebview && window.pywebview.api;
+  if (frame.ready || !desktop || !desktop.window_info) return;
   frame.ready = true;
-  frame.api = api;
+  frame.api = desktop;
   let info;
   try {
-    info = await api.window_info();
+    info = await desktop.window_info();
   } catch {
     return;
   }
@@ -168,9 +168,9 @@ async function initFrame() {
   for (const button of document.querySelectorAll("[data-win]")) {
     button.addEventListener("click", () => {
       const action = button.dataset.win;
-      if (action === "minimize") api.window_minimize();
+      if (action === "minimize") desktop.window_minimize();
       else if (action === "maximize") toggleMaximize();
-      else if (action === "close") api.window_close();
+      else if (action === "close") desktop.window_close();
     });
   }
   document.addEventListener("pointerdown", startDrag);

@@ -21,6 +21,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import __version__, models, review, subtitles, video
 from .exporters import (
+    FORMATS,
     SUBTITLE_PAUSE,
     ExportOptions,
     build_cues,
@@ -96,9 +97,11 @@ async def delete_model(request: Request) -> Response:
         model_id = _model_id(request)
     except KeyError:
         return _error("Modèle inconnu.", 404)
-    downloads.cancel(model_id)
+    if jobs.is_model_in_use(model_id):
+        return _error("Ce modèle est utilisé par une transcription en cours : attendez la fin "
+                      "ou annulez-la.", 409)
     jobs.whisper.unload(model_id)
-    downloads.delete(model_id)
+    await run_in_threadpool(downloads.delete, model_id)  # attend la fin d'un téléchargement annulé
     return JSONResponse({"ok": True})
 
 
@@ -111,7 +114,11 @@ async def create_job(request: Request) -> Response:
     params = request.query_params
     name = Path(params.get("name", "fichier")).name or "fichier"
     model_id = params.get("model", "")
-    if not models.is_installed(model_id):
+    try:
+        model = models.get_model(model_id)
+    except KeyError:
+        model = None
+    if model is None or model.kind != "whisper" or not models.is_installed(model_id):
         return _error("Choisissez un modèle de transcription déjà téléchargé.")
     try:
         num_speakers = max(0, min(int(params.get("speakers", "0")), 20))
@@ -178,6 +185,8 @@ async def job_status(request: Request) -> Response:
         "name": job.source_name,
         "status": job.status,
         "stage": job.stage,
+        "steps": job.steps,
+        "step_index": job.step_index,
         "progress": job.progress,
         "stage_progress": job.stage_progress,
         "eta_seconds": job.eta_seconds,
@@ -224,11 +233,13 @@ async def export_job(request: Request) -> Response:
     try:
         body = await request.json()
         options = _export_options(body)
+        if options.format not in FORMATS:
+            return _error(f"Format d'export inconnu : {options.format}")
         preview = bool(body.get("preview", False))
         filename = export_filename(job.transcript, options.format)
         if preview and options.format == "word":
             options.format = "texte"  # aperçu en texte du document Word
-        exported = export(job.transcript, options)
+        exported = await run_in_threadpool(export, job.transcript, options)
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Options d'export invalides : {exc}")
 
@@ -381,6 +392,7 @@ def _cue_json(cue) -> dict:
         "start": round(cue.start, 3),
         "end": round(cue.end, 3),
         "text": cue.text,
+        "speaker": cue.speaker,
         "words": [{"id": w.id, "start": round(w.start, 3), "end": round(w.end, 3), "text": w.text}
                   for w in cue.words],
     }
@@ -397,7 +409,9 @@ async def make_cues(request: Request) -> Response:
         style = SubtitleStyle.from_dict(body.get("style"))
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Réglages invalides : {exc}")
-    cues = build_cues(job.transcript, options, measure_for(style), max_text_width(style))
+    cues = await run_in_threadpool(
+        build_cues, job.transcript, options, measure_for(style), max_text_width(style)
+    )
     return JSONResponse({"cues": [_cue_json(c) for c in cues]})
 
 
@@ -427,7 +441,8 @@ async def video_frame(request: Request) -> Response:
     try:
         body = await request.json()
         cues, style = _edited(body, job)
-        time_s = float(body.get("time", 0))
+        time_s = subtitles.clamp(float(body.get("time", 0)), 0.0,
+                                 max(job.video.duration, job.transcript.duration, 0.0))
         image = await run_in_threadpool(
             video.render_frame, job.input_path, job.work_dir, cues, style, job.video, time_s
         )

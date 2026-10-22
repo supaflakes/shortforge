@@ -266,6 +266,7 @@ class Cue:
     end: float
     text: str
     words: list[CueWord] = field(default_factory=list)
+    speaker: Optional[int] = None  # personne qui parle (un sous-titre n'en mélange jamais deux)
 
 
 def _phrases(transcript: Transcript, options: ExportOptions) -> list[list[Word]]:
@@ -394,7 +395,7 @@ def build_cues(
         shown_words = [w for w in shown_words if w.text]
         if shown_words:
             text = " ".join(w.text for w in shown_words)
-            cues.append(Cue(words[0].start, words[-1].end, text, shown_words))
+            cues.append(Cue(words[0].start, words[-1].end, text, shown_words, speaker=words[0].speaker))
 
     # Ajuste les horaires : pas de chevauchement, pas de clignotement.
     for i, cue in enumerate(cues):

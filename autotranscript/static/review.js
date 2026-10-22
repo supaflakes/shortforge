@@ -224,7 +224,7 @@ async function sendReview(action) {
     setDoubts(data);
     showDoubt(review.current); // la vidéo se place sur le mot suivant
   } catch (error) {
-    alert(error.message);
+    showError(error.message);
     loadDoubts();
   } finally {
     setReviewBusy(false);

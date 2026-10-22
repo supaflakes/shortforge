@@ -268,18 +268,17 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .rng:focus-visible { outline-offset: 8px; }
 .range-scale { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--faint); }
 
-/* Choix côte à côte (boutons radio) */
+/* Choix côte à côte (boutons radio) : passent à la ligne s'ils manquent de place */
 .segmented {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
   border-radius: 10px;
   background: var(--raised);
 }
-.segmented.speakers { grid-template-columns: 1.8fr; }
-.segmented label { position: relative; min-width: 0; }
+.segmented label { position: relative; flex: 1 1 auto; min-width: 0; }
+.segmented.speakers label:first-child { flex-grow: 1.8; }
 .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .segmented span {
   display: flex;
@@ -292,8 +291,6 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   transition: background 0.12s, color 0.12s;
 }
 .segmented label:hover span { color: var(--text); }
@@ -386,7 +383,40 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .progress-figure { font-size: 56px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1.1; color: var(--text-strong); }
 .meter.big { width: min(520px, 100%); }
 .progress-stage { font-weight: 500; }
+.progress-details { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; min-height: 18px; }
 .progress-body .btn { margin-top: 10px; }
+
+/* Grandes étapes : faites (coche), en cours (point qui respire), à venir */
+.steps { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin: 6px 0 2px; padding: 0; list-style: none; }
+.step { display: flex; align-items: center; gap: 8px; color: var(--faint); font-size: 13px; transition: color 0.2s; }
+.step-dot {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--raised-2);
+  transition: background 0.2s;
+}
+.step-dot svg.i { width: 11px; height: 11px; stroke-width: 2.5; color: var(--on-accent); }
+.step.done { color: var(--muted); }
+.step.done .step-dot { background: var(--accent); }
+.step.current { color: var(--text-strong); font-weight: 500; }
+.step.current .step-dot::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+@keyframes breathe {
+  0%, 100% { transform: scale(0.75); opacity: 0.6; }
+  50% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .step.current .step-dot::after { animation: none; }
+}
 
 /* ---------------------------------------------------------------------------
    Résultat : vidéo à gauche, réglages à droite
@@ -448,7 +478,7 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .transport { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 8px 20px 20px; }
 .timeline { position: relative; height: 28px; border-radius: 6px; background: #121316; overflow: hidden; }
 .timeline:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.timeline-cues span { position: absolute; top: 8px; bottom: 8px; min-width: 2px; border-radius: 2px; background: #2c2e34; }
+.timeline-cues span { position: absolute; top: 8px; bottom: 8px; min-width: 2px; border-radius: 2px; background: var(--speaker, #2c2e34); }
 .timeline-cues span.playing { background: var(--accent); }
 .playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; }
 .timeline input {
@@ -479,6 +509,24 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .play:disabled { opacity: 0.4; cursor: not-allowed; }
 .play svg { width: 16px; height: 16px; fill: currentColor; }
 .time { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Rappel des raccourcis : seulement quand la vidéo est large (il y a la place) */
+.keys { display: none; align-items: center; gap: 5px; margin-left: 8px; color: var(--faint); font-size: 11px; white-space: nowrap; cursor: help; }
+.result.landscape .keys { display: flex; }
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--raised);
+  box-shadow: inset 0 -1.5px 0 rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1;
+}
+.keys kbd + kbd { margin-left: -2px; }
 
 .panel { flex: 1 1 0; min-width: 560px; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .result.is-audio .panel { flex: 0 0 420px; min-width: 0; }
@@ -555,6 +603,9 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .cue.playing, .cue:focus-within { background: var(--raised); }
 .cue-time {
   justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   padding: 4px 0;
   border: 0;
   background: none;
@@ -565,6 +616,8 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 }
 .cue-time:hover { color: var(--text); }
 .cue.playing .cue-time { color: var(--accent); }
+/* Personne qui parle : un point de couleur devant l'horaire */
+.cue-speaker { flex: none; width: 7px; height: 7px; margin-left: -14px; border-radius: 50%; background: var(--speaker); }
 .cue-main { position: relative; min-width: 0; }
 .cue-text, .cue-karaoke { font-size: 16px; line-height: 20px; }
 .cue-main .cue-text { width: 100%; height: 34px; padding: 0 8px; background: transparent; color: #e6e8ec; }
@@ -756,6 +809,8 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 
 .export-preview { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .export-preview .hint { margin-bottom: 10px; }
+.preview-head { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 6px; }
+.preview-head h3 { margin-bottom: 0; }
 .preview {
   flex: 1;
   min-height: 160px;
@@ -791,6 +846,11 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .dialog-body .export-options { min-height: 0; overflow: auto; padding-right: 6px; }
 .dialog.small { width: min(520px, calc(100vw - 48px)); height: fit-content; max-height: calc(100vh - 48px); }
 .dialog-content { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 0 24px 24px; overflow: auto; }
+.dialog.confirm { width: min(440px, calc(100vw - 48px)); }
+.dialog.confirm .dialog-content { gap: 8px; padding-top: 22px; }
+.dialog.confirm h2 { font-size: 15px; font-weight: 600; line-height: 1.4; }
+.dialog.confirm .hint { font-size: 13px; line-height: 1.5; }
+.dialog.confirm .dialog-actions { margin-top: 10px; }
 .dialog-content textarea {
   width: 100%;
   min-height: 200px;
@@ -830,6 +890,7 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 }
 .toast span { overflow-wrap: anywhere; }
 .toast .btn { flex: none; background: var(--raised-2); }
+.toast.error { box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 122, 112, 0.35); color: var(--danger); }
 
 /* ---------------------------------------------------------------------------
    Fenêtre sans bordure (application de bureau sous Windows)
@@ -869,6 +930,7 @@ html.maximized .resize-edges { display: none; }
 @media (max-width: 1099px) {
   #text-export-btn { width: 36px; padding: 0; }
   #text-export-btn .btn-label { display: none; }
+  .result.landscape .keys { display: none; }
 }
 
 /* ---------------------------------------------------------------------------

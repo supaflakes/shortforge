@@ -322,7 +322,12 @@ class DownloadManager:
             state.done.set()
 
     def delete(self, model_id: str) -> None:
+        """Supprime le modèle du disque (un téléchargement en cours est d'abord arrêté)."""
         get_model(model_id)  # vérifie que l'identifiant existe
+        state = self.state(model_id)
+        if state is not None and state.status == "en_cours":
+            state.cancel.set()
+            state.done.wait(10)  # le fichier en cours d'écriture est fermé avant la suppression
         shutil.rmtree(model_dir(model_id), ignore_errors=True)
         shutil.rmtree(MODELS_DIR / f"{model_id}.telechargement", ignore_errors=True)
         with self._lock:

@@ -195,7 +195,9 @@ def render_frame(input_path: Path, work_dir: Path, cues: list[Cue], style: Subti
                  info: VideoInfo, time_s: float, max_height: int = 1280) -> bytes:
     """Image JPEG de la vidéo au temps `time_s`, avec les sous-titres dessinés par FFmpeg."""
     prepare(work_dir, cues, style, info, PREVIEW_ASS_FILE)
-    time_s = max(0.0, min(time_s, max(info.duration - 0.05, 0.0)))
+    time_s = max(0.0, time_s)
+    if info.duration > 0:
+        time_s = min(time_s, max(info.duration - 0.05, 0.0))
     command = [
         ffmpeg_exe(), "-hide_banner", "-nostdin", "-loglevel", "error",
         "-ss", f"{time_s:.3f}", "-i", str(input_path),

@@ -156,14 +156,23 @@ def test_cues_are_cut_to_fit_the_screen():
 
 def test_cues_from_json_cleans_page_data():
     cues = cues_from_json([
-        {"start": 2, "end": 5, "text": "deux", "words": [{"start": 2, "end": 3, "text": " deux "}]},
-        {"start": 0, "end": 3, "text": "un mot"},
+        {"start": 2, "end": 5, "text": "deux", "words": [{"start": 2, "end": 3, "text": " deux "}], "speaker": 1},
+        {"start": 0, "end": 3, "text": "un mot", "speaker": "x"},
         {"start": 4, "end": 4, "text": "vide"},
         {"start": 6, "end": 7, "text": "   "},
     ], duration=10)
     assert [c.text for c in cues] == ["un mot", "deux"]
     assert cues[0].end == 2  # plus de chevauchement
     assert [w.text for w in cues[0].words] == ["un", "mot"]
+    assert [c.speaker for c in cues] == [None, 1]
+
+
+def test_cues_keep_the_speaker():
+    words = [Word(0.0, 0.4, "Bonjour", speaker=0), Word(0.5, 0.9, "Marie", speaker=0),
+             Word(1.2, 1.6, "Salut", speaker=1)]
+    transcript = Transcript("v.mp4", "fr", 2, "Test", words, has_speakers=True)
+    cues = build_cues(transcript, ExportOptions(words_per_subtitle=3))
+    assert [(c.text, c.speaker) for c in cues] == [("Bonjour Marie", 0), ("Salut", 1)]
 
 
 # --------------------------------------------------------------------------

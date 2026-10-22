@@ -13,10 +13,12 @@ const VIDEO_PREFS_KEY = "auto-transcript-video";
 
 const studio = {
   fonts: {}, // id → { name, file, line_height, widths }
+  fontsLoaded: 0, // polices chargées par le navigateur (l'aperçu est redessiné à chaque fois)
   constants: null,
   presets: {},
   defaultStyle: null,
   style: null, // mêmes champs que SubtitleStyle (subtitles.py)
+  styleVersion: 0, // change à chaque réglage : l'aperçu est redessiné
   cues: [], // [{ start, end, text, words: [{ start, end, text }] }]
   edited: false, // le texte a été corrigé à la main
   video: null, // { width, height, duration, fps, playable }
@@ -24,6 +26,9 @@ const studio = {
   virtualTime: 0, // position utilisée quand la vidéo est illisible
   raf: null,
   drawnKey: "",
+  listIndex: -1, // sous-titre surligné dans la liste
+  listWord: null, // mot en couleur dans ce sous-titre
+  timelineIndex: -1, // sous-titre surligné sur la frise
   recutTimer: null,
   renderTimer: null,
   cueRequest: 0,
@@ -350,8 +355,10 @@ function onOverlayPointerMove(event) {
   const drag = studio.drag;
   if (!drag) {
     const over = onSubtitle(event);
-    overlay.classList.toggle("on-subtitle", over);
-    overlay.title = over ? "Double-clic : modifier le texte · Glisser : changer la hauteur" : "";
+    if (over !== overlay.classList.contains("on-subtitle")) { // seulement quand ça change : l'infobulle reste stable
+      overlay.classList.toggle("on-subtitle", over);
+      overlay.title = over ? "Double-clic : modifier le texte · Glisser : changer la hauteur" : "";
+    }
     return;
   }
   if (!drag.moved && Math.abs(event.clientY - drag.startY) < 4) return; // simple clic
@@ -466,7 +473,7 @@ async function showExact() {
     $("exact-label").hidden = false;
     $("player-note").hidden = true;
   } catch (error) {
-    alert(error.message);
+    showError(error.message);
   } finally {
     button.disabled = false;
   }
@@ -516,7 +523,7 @@ function writeStyleControls(style) {
 
 function updateStyleLabels() {
   const style = studio.style;
-  $("vs-size-value").textContent = String(style.size * 100).replace(".", ",");
+  $("vs-size-value").textContent = formatNumber(style.size * 100); // 0,07 × 100 vaut 7,000000000000001 en JavaScript
   $("vs-pos-value").textContent = Math.round(style.position * 100);
   $("vs-outline-value").textContent = Math.round(style.outline * 100);
   $("vs-outline-wrap").hidden = style.box;
@@ -533,7 +540,7 @@ const WIDTH_FIELDS = ["font", "size", "uppercase", "highlight", "outline", "box"
 function setStyle(style) {
   const previous = studio.style;
   studio.style = style;
-  studio.styleVersion = (studio.styleVersion || 0) + 1;
+  studio.styleVersion += 1;
   updateStyleLabels();
   updatePresetSelection();
   saveVideoPrefs();
@@ -640,7 +647,7 @@ async function makeCues() {
     drawOverlay(true);
     updateShrinkNotice();
   } catch (error) {
-    alert(error.message);
+    showError(error.message);
   }
 }
 
@@ -694,7 +701,7 @@ function splitCue(index) {
   if (cue.words.length < 2) return;
   const k = Math.ceil(cue.words.length / 2);
   const middle = cue.words[k].start;
-  const second = { start: middle, end: cue.end, words: cue.words.slice(k) };
+  const second = { start: middle, end: cue.end, words: cue.words.slice(k), speaker: cue.speaker };
   cue.words = cue.words.slice(0, k);
   cue.end = middle;
   for (const part of [cue, second]) part.text = part.words.map((w) => w.text).join(" ");
@@ -715,11 +722,23 @@ function formatSeconds(seconds) {
   return `${seconds.toFixed(1).replace(".", ",")} s`;
 }
 
+// Couleur de la personne qui parle (la même que dans l'export), ou null.
+function speakerColor(cue) {
+  if (!state.result || !state.result.has_speakers || cue.speaker === null || cue.speaker === undefined) return null;
+  return SPEAKER_COLORS[cue.speaker % SPEAKER_COLORS.length];
+}
+
 function cueItem(cue, index) {
   const actionButton = (action, label, name, extra = "") =>
     el("button", { type: "button", class: `icon-btn ${extra}`, "data-action": action, title: label, "aria-label": label }, icon(name));
   const time = el("button", { class: "cue-time", type: "button", "data-action": "seek", title: "Aller à ce moment" },
     formatCueTime(cue.start));
+  const color = speakerColor(cue);
+  if (color) {
+    const dot = el("span", { class: "cue-speaker", title: `Personne ${cue.speaker + 1}` });
+    dot.style.setProperty("--speaker", color);
+    time.prepend(dot);
+  }
   const text = el("input", { class: "cue-text", type: "text", value: cue.text, "aria-label": `Texte du sous-titre ${index + 1}` });
   const start = el("input", { class: "cue-start", type: "number", step: "0.05", min: "0", value: cue.start.toFixed(2), "aria-label": "Début (secondes)" });
   const end = el("input", { class: "cue-end", type: "number", step: "0.05", min: "0", value: cue.end.toFixed(2), "aria-label": "Fin (secondes)" });
@@ -777,6 +796,8 @@ function renderTimeline() {
     const mark = el("span");
     mark.style.left = `${(cue.start / duration) * 100}%`;
     mark.style.width = `${(Math.max(cue.end - cue.start - 0.04, 0) / duration) * 100}%`;
+    const color = speakerColor(cue);
+    if (color) mark.style.setProperty("--speaker", hexToRgba(color, 0.7));
     return mark;
   }));
   studio.timelineIndex = -1;
@@ -858,7 +879,7 @@ function onCueListChange(event) {
   } else {
     const start = Number(item.querySelector(".cue-start").value);
     const end = Number(item.querySelector(".cue-end").value);
-    if (!setCueTimes(index, start, end)) alert("Horaires impossibles : le sous-titre doit durer au moins 0,1 seconde, sans chevaucher ses voisins.");
+    if (!setCueTimes(index, start, end)) showError("Horaires impossibles : le sous-titre doit durer au moins 0,1 seconde, sans chevaucher ses voisins.");
     item.querySelector(".cue-start").value = cue.start.toFixed(2);
     item.querySelector(".cue-end").value = cue.end.toFixed(2);
     item.querySelector(".cue-time").textContent = formatCueTime(cue.start);
@@ -892,7 +913,7 @@ async function downloadSrt(event) {
   try {
     await saveFile({ name, text });
   } catch (error) {
-    alert(error.message);
+    showError(error.message);
   }
 }
 
@@ -961,7 +982,7 @@ async function pollRender() {
       try {
         await saveFile({ name: render.filename, url: `/api/jobs/${jobId}/render/file` });
       } catch (error) {
-        alert(error.message);
+        showError(error.message);
       } finally {
         save.disabled = false;
       }
@@ -1022,7 +1043,7 @@ async function initStudio() {
         const face = new FontFace(`AT-${font.id}`, `url(/static/fonts/${font.file})`);
         document.fonts.add(face);
         face.load().then(() => {
-          studio.fontsLoaded = (studio.fontsLoaded || 0) + 1;
+          studio.fontsLoaded += 1;
           drawOverlay(true);
         }, () => {});
       } catch {
@@ -1061,10 +1082,12 @@ async function initStudio() {
   $("vc-wps-minus").addEventListener("click", () => setWordsPerSubtitle(Number($("vc-wps").value) - 1));
   $("vc-wps-plus").addEventListener("click", () => setWordsPerSubtitle(Number($("vc-wps").value) + 1));
   for (const id of ["vc-punct", "vc-sentences", "vc-pause"]) $(id).addEventListener("change", cuttingChanged);
-  $("recut-btn").addEventListener("click", () => {
-    if (studio.edited && !confirm("Recréer les sous-titres ? Vos corrections de texte seront remplacées.")) return;
+  $("recut-btn").addEventListener("click", async () => {
+    if (studio.edited && !(await askConfirm("Recréer les sous-titres ?",
+      "Vos corrections de texte et d'horaires seront remplacées par un nouveau découpage.", "Recréer"))) return;
     makeCues();
   });
+  document.addEventListener("keydown", onStudioKey);
 
   const v = videoEl();
   v.addEventListener("play", () => {
@@ -1116,6 +1139,23 @@ async function initStudio() {
   $("render-cancel").addEventListener("click", cancelRender);
   $("srt-link").addEventListener("click", downloadSrt);
   new ResizeObserver(fitPlayer).observe($("stage-body"));
+}
+
+// Raccourcis clavier du studio : Espace (lecture / pause), ← et → (1 seconde,
+// 5 secondes avec Maj). Jamais pendant la saisie d'un texte ni dans une fenêtre.
+function onStudioKey(event) {
+  if (!studio.video || $("result-card").hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target;
+  // Un bouton ou un champ qui a le focus garde ses touches (Espace active le bouton).
+  if (target.closest("input, textarea, select, button, a, summary, [contenteditable], dialog")) return;
+  if (event.key === " ") {
+    event.preventDefault();
+    togglePlay();
+  } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    event.preventDefault();
+    const step = (event.shiftKey ? 5 : 1) * (event.key === "ArrowLeft" ? -1 : 1);
+    seekTo(currentTime() + step);
+  }
 }
 
 // Nombre de mots maximum par sous-titre (boutons − et +).

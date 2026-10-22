@@ -81,7 +81,9 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
    contiennent des noms propres rares, ajoutez-les au **Lexique** (voir la partie 5).
 4. Pour savoir qui parle, activez **« Distinguer les personnes qui parlent »**.
    Si vous connaissez le nombre de personnes, indiquez-le : le résultat sera bien plus fiable.
-5. Cliquez sur **Lancer la transcription** et patientez. Une barre indique l'avancement.
+5. Cliquez sur **Lancer la transcription** et patientez. L'écran montre l'avancement, les
+   grandes étapes (envoi, lecture, modèle, transcription, pauses, personnes), le temps écoulé
+   et une estimation du temps restant.
 6. Une fois terminé :
    - pour une **vidéo**, l'éditeur de sous-titres s'affiche (voir la partie 4). Le texte
      s'exporte avec le bouton **« Exporter le texte »**, en haut ;
@@ -92,6 +94,7 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
    Pour exporter le texte : donnez un nom à chaque personne si vous le souhaitez, choisissez
    le format, regardez l'aperçu, puis cliquez sur **Enregistrer** et choisissez où ranger
    le fichier. Vous pouvez enregistrer plusieurs formats à partir de la même transcription.
+   Le bouton **« Copier le texte »** copie le texte complet pour le coller ailleurs.
 
 > Astuce : si deux « personnes » sont en réalité la même, donnez-leur le même nom : leurs
 > répliques seront fusionnées.
@@ -103,8 +106,11 @@ finale, puis transcrivez-la avec Auto Transcript. Pour une vidéo, l'écran se p
 deux : la vidéo à gauche, les réglages à droite.
 
 - **Aperçu en direct** : la vidéo avec ses sous-titres, comme dans la vidéo finale. La
-  frise sous la vidéo montre chaque sous-titre ; cliquez dessus pour vous déplacer. Le
-  bouton **« Aperçu exact »** montre l'image réellement calculée.
+  frise sous la vidéo montre chaque sous-titre (de la couleur de la personne qui parle, si
+  les personnes sont distinguées) ; cliquez dessus pour vous déplacer. Le bouton
+  **« Aperçu exact »** montre l'image réellement calculée. Au clavier : **Espace** lance ou
+  arrête la lecture, les **flèches ← →** reculent ou avancent d'une seconde (5 secondes
+  avec Maj).
 - **Directement sur la vidéo** : **double-cliquez sur le sous-titre** pour corriger son
   texte sur place (Entrée pour valider, Échap pour annuler), ou **faites-le glisser** vers
   le haut ou le bas pour changer sa hauteur à l'écran. Un clic ailleurs sur la vidéo lance
@@ -112,9 +118,11 @@ deux : la vidéo à gauche, les réglages à droite.
 - **Onglet Texte** : en haut, le découpage : le nombre de mots maximum par sous-titre
   (boutons − et + ; 2 à 4 pour un style TikTok), la ponctuation, les pauses. Les
   sous-titres sont refaits aussitôt ; après des corrections à la main, cliquez plutôt sur
-  **« Recréer »** (vos corrections seront remplacées). Dessous, la liste : le sous-titre en
-  cours est surligné, avec le mot prononcé en couleur. Cliquez sur un texte pour le
-  corriger (ses horaires apparaissent alors aussi), sur l'horaire pour aller à ce moment.
+  **« Recréer »** (vos corrections seront remplacées, l'application le demande avant).
+  Dessous, la liste : le sous-titre en cours est surligné, avec le mot prononcé en couleur,
+  et un point de couleur devant l'horaire indique la personne qui parle. Cliquez sur un
+  texte pour le corriger (ses horaires apparaissent alors aussi), sur l'horaire pour aller
+  à ce moment.
   Les icônes à droite coupent le sous-titre en deux, le fusionnent avec le suivant ou le
   suppriment. Un sous-titre ne déborde jamais de l'image.
 - **Onglet Style** : des styles prêts à l'emploi (*Hormozi*, *MrBeast*, *Surligneur*,
@@ -211,7 +219,10 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   rapides mais moins précis. Si vous avez une carte graphique NVIDIA correctement configurée,
   elle est utilisée automatiquement (beaucoup plus rapide).
 - **Où sont les modèles ?** Dans le dossier `modeles` de l'application. Vous pouvez les
-  supprimer depuis l'application pour libérer de la place.
+  supprimer depuis l'application pour libérer de la place (sauf pendant une transcription
+  qui l'utilise).
+- **Fichier abîmé** : si un morceau du fichier audio ou vidéo est illisible, il est ignoré
+  et le reste est transcrit normalement.
 - **Séparation des voix** : un petit modèle (47 Mo) est téléchargé automatiquement la première
   fois que vous activez « Distinguer les personnes ». Elle fonctionne mieux quand les voix sont
   bien distinctes et que les personnes ne parlent pas en même temps.
@@ -288,3 +299,7 @@ Lancer les tests (après un premier démarrage) :
 .venv/bin/python -m pip install -r requirements-dev.txt      (Windows : .venv\Scripts\python)
 .venv/bin/python -m pytest
 ```
+
+Les tests couvrent le découpage des sous-titres, les mots à vérifier, le fichier `.ass` et le
+rendu réel avec FFmpeg, la lecture du son (y compris un fichier abîmé), la fenêtre de
+l'application et le serveur local (protections et validation des demandes).
