@@ -257,6 +257,7 @@ class CueWord:
     start: float
     end: float
     text: str  # tel qu'affiché (après majuscules, ponctuation)
+    id: int = -1  # numéro du mot de la transcription (Word.id)
 
 
 @dataclass
@@ -389,7 +390,7 @@ def build_cues(
 
     cues: list[Cue] = []
     for words in groups:
-        shown_words = [CueWord(w.start, w.end, shown(w)) for w in words]
+        shown_words = [CueWord(w.start, w.end, shown(w), w.id) for w in words]
         shown_words = [w for w in shown_words if w.text]
         if shown_words:
             text = " ".join(w.text for w in shown_words)

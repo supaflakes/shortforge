@@ -565,16 +565,19 @@ function showResult(job) {
   const isVideo = Boolean(result.video);
   $("result-card").classList.toggle("is-video", isVideo);
   $("result-card").classList.toggle("is-audio", !isVideo);
+  // Les mots à vérifier : au-dessus des sous-titres, ou au-dessus de l'export.
   if (isVideo) {
     $("export-dialog-body").append($("export-options"), $("export-preview"));
+    $("tab-texts").insertBefore($("review-card"), $("cue-list"));
   } else {
-    $("audio-options-slot").append($("export-options"));
+    $("audio-options-slot").append($("review-card"), $("export-options"));
     $("audio-preview-slot").append($("export-preview"));
   }
 
   showOnly("result-card");
   updateExportOptions();
   setupStudio(job); // sous-titres incrustés (fichiers vidéo seulement) : studio.js
+  setupReview(); // mots à vérifier : review.js
   refreshModels(); // le modèle de séparation des voix a pu être téléchargé entre-temps
 }
 
@@ -661,6 +664,7 @@ async function download() {
 function newTranscription() {
   if ($("export-dialog").open) $("export-dialog").close();
   resetStudio();
+  resetReview();
   state.jobId = null;
   state.result = null;
   setFile(null);

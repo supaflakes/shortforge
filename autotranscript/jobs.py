@@ -36,6 +36,7 @@ class JobOptions:
     language: str = ""  # vide = détection automatique
     diarize: bool = False
     num_speakers: int = 0  # 0 = automatique
+    hotwords: str = ""  # mots du lexique, donnés à Whisper
 
 
 class Job:
@@ -202,7 +203,7 @@ class JobManager:
 
         update = job.step("Transcription", weights[2], weights[3], show_eta=True)
         words, language = self.whisper.transcribe(
-            whisper_model, audio, options.language, update, job.cancel_event
+            whisper_model, audio, options.language, update, job.cancel_event, options.hotwords
         )
 
         transcript = Transcript(

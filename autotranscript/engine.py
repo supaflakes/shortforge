@@ -86,14 +86,20 @@ class WhisperEngine:
         language: Optional[str],
         on_progress: Callable[[float], None],
         cancel: threading.Event,
+        hotwords: Optional[str] = None,
     ) -> tuple[list[Word], str]:
-        """Renvoie les mots (avec leurs horaires) et la langue détectée."""
+        """Renvoie les mots (avec leurs horaires) et la langue détectée.
+
+        `hotwords` : noms et mots rares (le lexique de l'utilisateur), que
+        Whisper écrit alors plus souvent correctement.
+        """
         segments, info = model.transcribe(
             audio,
             language=language or None,
             word_timestamps=True,
             vad_filter=True,  # ignore les silences : plus rapide et moins d'erreurs
             beam_size=5,
+            hotwords=hotwords or None,
         )
         duration = info.duration or 1.0
         raw = []
@@ -102,7 +108,7 @@ class WhisperEngine:
                 raise TranscriptionCancelled()
             if segment.words:
                 for word in segment.words:
-                    raw.append((word.start, word.end, word.word, index))
+                    raw.append((word.start, word.end, word.word, index, word.probability))
             elif segment.text.strip():
                 # Pas d'horaire par mot : on répartit la durée du passage.
                 tokens = segment.text.split()

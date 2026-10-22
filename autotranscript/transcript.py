@@ -31,6 +31,9 @@ class Word:
     text: str
     segment: int = 0
     speaker: Optional[int] = None
+    probability: float = 1.0  # confiance de Whisper, de 0 (incertain) à 1 (sûr)
+    checked: bool = False  # vérifié par l'utilisateur (juste, ou corrigé)
+    id: int = -1  # numéro du mot, qui ne change pas quand on corrige le texte
 
 
 @dataclass
@@ -44,6 +47,17 @@ class Transcript:
     warnings: list[str] = field(default_factory=list)
     # Moments où quelqu'un parle vraiment (début, fin), en secondes.
     speech_regions: list[tuple[float, float]] = field(default_factory=list)
+    next_id: int = 0
+
+    def __post_init__(self) -> None:
+        self.number_words(self.words)
+
+    def number_words(self, words: Iterable[Word]) -> None:
+        """Donne un numéro aux mots qui n'en ont pas encore (mots ajoutés)."""
+        for word in words:
+            if word.id < 0:
+                word.id = self.next_id
+                self.next_id += 1
 
     @property
     def speakers(self) -> list[int]:
@@ -83,16 +97,20 @@ def ends_sentence(word: Word) -> bool:
 # --------------------------------------------------------------------------
 
 
-def clean_words(raw_words: Iterable[tuple[float, float, str, int]]) -> list[Word]:
+def clean_words(raw_words: Iterable[tuple]) -> list[Word]:
     """Rattache la ponctuation isolée (« ! », « ? », « « »…) au mot voisin, et
     recolle les mots coupés à l'apostrophe ou au trait d'union (« s'est »).
 
     Sans cela, un « ! » seul compterait comme un mot dans les sous-titres, et
     « s'est » pourrait être coupé entre deux sous-titres.
+
+    Chaque élément : (début, fin, texte, passage) suivi, si on la connaît, de
+    la confiance de Whisper. Un mot recollé garde la plus basse des deux.
     """
     words: list[Word] = []
     prefix = ""
-    for start, end, token, segment in raw_words:
+    for start, end, token, segment, *rest in raw_words:
+        probability = float(rest[0]) if rest else 1.0
         stripped = token.strip()
         if not stripped:
             continue
@@ -110,11 +128,13 @@ def clean_words(raw_words: Iterable[tuple[float, float, str, int]]) -> list[Word
         if words and glued and not prefix:
             words[-1].text += stripped
             words[-1].end = max(words[-1].end, end)
+            words[-1].probability = min(words[-1].probability, probability)
             continue
         if prefix:
             stripped = prefix + (" " if prefix.endswith("«") else "") + stripped
             prefix = ""
-        words.append(Word(start=start, end=max(end, start), text=stripped, segment=segment))
+        words.append(Word(start=start, end=max(end, start), text=stripped, segment=segment,
+                          probability=probability))
     if prefix and words:
         words[-1].text += prefix
     return words

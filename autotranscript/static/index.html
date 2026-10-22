@@ -61,6 +61,14 @@
             <span class="field-label">Langue parlée</span>
             <span class="select"><select id="language-select"><option value="">Détection automatique</option></select></span>
           </label>
+          <div class="field">
+            <span class="field-row"><span>Lexique</span><span class="value" id="lexicon-count"></span></span>
+            <button type="button" class="btn raised lexicon-btn" id="lexicon-btn">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/></svg>
+              Noms propres et mots rares…
+            </button>
+            <small class="hint">Prénoms, lieux, marques… : Whisper les écrira plus souvent correctement.</small>
+          </div>
           <label class="switch-row">
             <span>
               Distinguer les personnes qui parlent
@@ -158,6 +166,7 @@
       <div class="transport video-only">
         <div class="timeline" id="timeline">
           <div class="timeline-cues" id="timeline-cues"></div>
+          <div class="timeline-doubts" id="timeline-doubts"></div>
           <div class="playhead" id="playhead"></div>
           <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position dans la vidéo">
         </div>
@@ -242,6 +251,49 @@
             Recréer
           </button>
         </div>
+        <!-- Mots à vérifier (déplacé dans le panneau de droite pour un fichier audio) -->
+        <section class="review" id="review-card" aria-labelledby="review-title" hidden>
+          <div class="review-head">
+            <svg class="i review-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"/></svg>
+            <h3 id="review-title">À vérifier</h3>
+            <span class="mono faint" id="review-position"></span>
+            <span class="review-done" id="review-done" hidden>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+              <span id="review-done-text">Aucun mot à vérifier.</span>
+            </span>
+            <span class="spacer"></span>
+            <button type="button" class="btn quiet small" id="review-lexicon" title="Noms propres et mots rares que l'application doit connaître">Lexique</button>
+            <button type="button" class="icon-btn" id="review-prev" aria-label="Mot à vérifier précédent" title="Précédent">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="review-next" aria-label="Mot à vérifier suivant" title="Suivant">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+          <div class="review-body" id="review-body">
+            <p class="review-context" id="review-context"></p>
+            <p class="review-reason" id="review-reason"></p>
+            <div class="review-edit">
+              <input type="text" id="review-input" aria-label="Texte corrigé" spellcheck="false" autocomplete="off">
+              <button type="button" class="btn primary small" id="review-fix">Corriger</button>
+              <button type="button" class="btn raised small" id="review-ok" title="Le texte est juste : il ne sera plus signalé">C'est juste</button>
+              <button type="button" class="btn quiet small video-only" id="review-listen" title="Réécouter ce passage">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+                Écouter
+              </button>
+            </div>
+            <div class="review-options">
+              <label class="chip-check" id="review-everywhere-wrap" title="Faire la même chose partout où ces mots apparaissent">
+                <input type="checkbox" id="review-everywhere">
+                <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span id="review-everywhere-label">Partout</span></span>
+              </label>
+              <label class="chip-check" id="review-remember-wrap" title="Retenir ce mot pour les prochaines transcriptions">
+                <input type="checkbox" id="review-remember">
+                <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>Ajouter au lexique</span>
+              </label>
+            </div>
+          </div>
+        </section>
         <ol class="cue-list" id="cue-list" aria-label="Sous-titres"></ol>
         <div class="list-foot">
           <span class="mono faint" id="cue-count"></span>
@@ -413,10 +465,31 @@
     </div>
   </dialog>
 
+  <!-- Lexique : noms propres et mots rares de l'utilisateur -->
+  <dialog class="dialog small" id="lexicon-dialog" aria-labelledby="lexicon-dialog-title">
+    <div class="dialog-head">
+      <h2 id="lexicon-dialog-title">Lexique</h2>
+      <button type="button" class="icon-btn" id="lexicon-close" aria-label="Fermer" title="Fermer">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="dialog-content">
+      <p class="hint">Écrivez ici les noms propres et les mots rares de vos vidéos (prénoms, lieux, marques…), <strong>un par ligne</strong>, avec la bonne orthographe.</p>
+      <textarea id="lexicon-text" rows="12" spellcheck="false" aria-label="Mots du lexique, un par ligne" placeholder="Hotuarii&#10;Papeete&#10;Fare Ute"></textarea>
+      <p class="hint">Whisper les écrira plus souvent correctement, et les passages qui leur ressemblent (« Hotu Ali » pour « Hotuarii ») seront signalés dans « À vérifier », avec la bonne orthographe proposée. Mettez seulement les mots rares : une liste trop longue peut gêner Whisper.</p>
+      <p class="notice error" id="lexicon-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn quiet" id="lexicon-cancel">Annuler</button>
+        <button type="button" class="btn primary" id="lexicon-save">Enregistrer</button>
+      </div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="/static/app.js"></script>
   <script src="/static/studio.js"></script>
+  <script src="/static/review.js"></script>
   <script src="/static/frame.js"></script>
 </body>
 </html>

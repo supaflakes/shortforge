@@ -13,6 +13,10 @@ Ce que l'application sait faire :
   vidéo finale, en qualité identique à l'original ;
 - **distinguer les personnes** qui parlent (Personne 1, Personne 2…), et vous laisser
   les renommer (« Marie », « Paul »…) ;
+- **signaler les mots douteux** (mal entendus, noms propres incertains, mots répétés) :
+  vous les validez ou les corrigez en un clic, partout à la fois si besoin ;
+- retenir vos **noms propres et mots rares** (lexique), pour que Whisper les écrive
+  correctement (« Hotuarii » plutôt que « Hotu Ali ») ;
 - exporter le texte en :
   - **Texte** (`.txt`) ;
   - **Word** (`.docx`) ;
@@ -72,7 +76,8 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 1. **Téléchargez un modèle** dans la partie « Modèles de transcription ».
    *Whisper Large V3 Turbo* (1,6 Go) est recommandé. Le téléchargement ne se fait qu'une fois.
 2. **Glissez votre fichier** audio ou vidéo dans la zone prévue.
-3. Choisissez la **langue** (ou laissez « Détection automatique »).
+3. Choisissez la **langue** (ou laissez « Détection automatique »). Si vos fichiers
+   contiennent des noms propres rares, ajoutez-les au **Lexique** (voir la partie 5).
 4. Pour savoir qui parle, activez **« Distinguer les personnes qui parlent »**.
    Si vous connaissez le nombre de personnes, indiquez-le : le résultat sera bien plus fiable.
 5. Cliquez sur **Lancer la transcription** et patientez. Une barre indique l'avancement.
@@ -80,6 +85,8 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
    - pour une **vidéo**, l'éditeur de sous-titres s'affiche (voir la partie 4). Le texte
      s'exporte avec le bouton **« Exporter le texte »**, en haut ;
    - pour un **fichier audio**, l'export du texte s'affiche directement.
+
+   Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 5).
 
    Pour exporter le texte : donnez un nom à chaque personne si vous le souhaitez, choisissez
    le format, regardez l'aperçu, puis cliquez sur **Enregistrer** et choisissez où ranger
@@ -117,7 +124,52 @@ réencodée en très haute qualité (H.264, ou ProRes si votre vidéo est en Pro
 différence avec l'original ne se voit pas. Comptez de quelques secondes à quelques minutes
 selon la durée de la vidéo et votre ordinateur.
 
-## 5. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
+## 5. Mots à vérifier et lexique
+
+Whisper se trompe parfois, surtout sur les noms propres qu'il ne connaît pas :
+« Hotuarii » peut devenir « Hotu Ali ». L'application repère les mots douteux et les
+montre un par un dans la carte **« À vérifier »**, au-dessus des sous-titres (au-dessus de
+l'export pour un fichier audio). Ils sont aussi soulignés en orange dans la liste des
+sous-titres, et marqués d'un point orange sur la frise sous la vidéo.
+
+Sont signalés :
+
+- les mots dont Whisper n'est pas sûr (il donne à chaque mot une note de confiance) ;
+- les noms propres un peu incertains (« Hotu Ali » est montré en entier) ;
+- les mots répétés (« le le ») ;
+- les passages qui ressemblent à un mot de votre lexique, avec la bonne orthographe
+  proposée (« Hotu Ali » → « Hotuarii »).
+
+Pour chaque mot :
+
+- **Écouter** réécoute le passage (avec une seconde avant) ;
+- **C'est juste** garde le texte : il ne sera plus signalé ;
+- ou corrigez le texte, puis **Corriger** (ou touche Entrée). Videz-le pour supprimer le mot.
+- **Partout (4 fois)** fait la même chose partout où ces mots apparaissent (coché d'office
+  pour un nom propre) ;
+- **Ajouter au lexique** retient le mot pour les prochaines transcriptions.
+
+Les flèches passent d'un mot à l'autre ; cliquer sur un sous-titre souligné montre son mot
+dans la carte. Les corrections s'appliquent aux sous-titres **et** au texte exporté, et
+sont gardées si vous cliquez sur « Recréer ». Corriger un sous-titre à la main fonctionne
+toujours : ses mots ne sont alors plus signalés.
+
+> Tous les mots faux ne sont pas forcément signalés : Whisper se trompe parfois en étant
+> sûr de lui. Une relecture rapide reste utile.
+
+**Le lexique** est votre liste de noms propres et de mots rares (prénoms, lieux,
+marques…), écrits correctement, un par ligne. Ouvrez-le depuis l'accueil (« Lexique ») ou
+depuis la carte « À vérifier ». Il sert de deux façons :
+
+- pendant la transcription, Whisper reçoit la liste et écrit ces mots plus souvent
+  correctement ;
+- après, les passages qui leur ressemblent sont signalés avec la bonne orthographe.
+
+Mettez seulement des mots rares : une liste trop longue peut gêner Whisper. Le lexique est
+enregistré sur votre ordinateur, dans le fichier `lexique.json` du dossier des données de
+l'application (`%LOCALAPPDATA%\Auto Transcript` sous Windows).
+
+## 6. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
 
 1. Dans l'application, choisissez **Sous-titres** dans l'export du texte, réglez le nombre
    de mots par sous-titre (3 par exemple), puis enregistrez le fichier `.srt`. Après des
@@ -141,7 +193,7 @@ finir par un petit mot qui annonce la suite (« de », « la », « et », « po
 de préférence après une virgule. Les mots avec une apostrophe ou un trait d'union
 (« s'est », « aujourd'hui », « peut-être ») ne sont jamais coupés.
 
-## 6. Bon à savoir
+## 7. Bon à savoir
 
 - **La fenêtre** (Windows) n'a pas de barre de titre : pour la déplacer, faites glisser
   le haut de la fenêtre ; double-cliquez dessus pour l'agrandir. Les boutons réduire,
@@ -157,7 +209,7 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   fois que vous activez « Distinguer les personnes ». Elle fonctionne mieux quand les voix sont
   bien distinctes et que les personnes ne parlent pas en même temps.
 
-## 7. En cas de problème
+## 8. En cas de problème
 
 - **« Python est introuvable »** : installez Python 3.12 (voir plus haut). Sur Windows,
   pensez à cocher « Add python.exe to PATH ».
@@ -205,12 +257,13 @@ Organisation du code (dossier `autotranscript/`) :
 | `engine.py` | Transcription avec Whisper |
 | `diarize.py` | Séparation des voix |
 | `transcript.py` | Mots, personnes, répliques et paragraphes |
+| `review.py` | Mots à vérifier, corrections et lexique |
 | `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt`, découpage en sous-titres |
 | `subtitles.py` | Style et effets des sous-titres incrustés, fichier `.ass` |
 | `fonts.py` | Polices des sous-titres et largeur du texte |
 | `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan |
-| `server.py`, `static/` | Serveur local et interface (`studio.js` : éditeur de sous-titres ; `frame.js` : boutons et bords de la fenêtre) |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : éditeur de sous-titres ; `review.js` : mots à vérifier et lexique ; `frame.js` : boutons et bords de la fenêtre) |
 | `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtre « Enregistrer sous » |
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions

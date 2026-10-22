@@ -19,8 +19,15 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, models, subtitles, video
-from .exporters import SUBTITLE_PAUSE, ExportOptions, build_cues, export, export_filename
+from . import __version__, models, review, subtitles, video
+from .exporters import (
+    SUBTITLE_PAUSE,
+    ExportOptions,
+    build_cues,
+    clean_subtitle_text,
+    export,
+    export_filename,
+)
 from .fonts import DEFAULT_WIDTH, all_fonts
 from .jobs import Job, JobManager, JobOptions
 from .languages import LANGUAGES, language_name
@@ -118,6 +125,7 @@ async def create_job(request: Request) -> Response:
         language=language,
         diarize=params.get("diarize") == "1",
         num_speakers=num_speakers,
+        hotwords=review.hotwords(review.load_lexicon()),
     )
 
     job = jobs.create(name, options)
@@ -254,6 +262,80 @@ def _attachment(content: bytes, filename: str, media_type: str) -> Response:
 
 
 # --------------------------------------------------------------------------
+# Relecture : lexique et mots à vérifier
+# --------------------------------------------------------------------------
+
+
+async def get_lexicon(request: Request) -> Response:
+    return JSONResponse({"words": review.load_lexicon()})
+
+
+async def set_lexicon(request: Request) -> Response:
+    try:
+        body = await request.json()
+        words = review.save_lexicon(body.get("words") or [])
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Lexique invalide : {exc}")
+    except OSError as exc:
+        return _error(f"Le lexique n'a pas pu être enregistré : {exc}", 500)
+    return JSONResponse({"words": words})
+
+
+async def _doubts(job: Job) -> dict:
+    words = list(job.transcript.words)  # copie : le calcul se fait à côté
+    lexicon = review.load_lexicon()
+    return {"doubts": await run_in_threadpool(review.describe, words, lexicon), "lexicon": lexicon}
+
+
+async def job_doubts(request: Request) -> Response:
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    return JSONResponse(await _doubts(job))
+
+
+async def review_doubt(request: Request) -> Response:
+    """Un mot à vérifier est juste (« check ») ou corrigé (« fix »)."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    try:
+        body = await request.json()
+        action = body.get("action")
+        ids = [int(i) for i in body.get("ids") or []]
+        everywhere = bool(body.get("everywhere", False))
+        changes = []
+        if action == "fix":
+            changes = review.fix(job.transcript, ids, str(body.get("text", "")), everywhere)
+        elif action == "check":
+            review.check(job.transcript, ids, everywhere)
+        else:
+            return _error("Action inconnue.")
+        remember = str(body.get("remember") or "")
+        if remember:
+            review.add_to_lexicon(remember)
+    except review.PassageChanged as exc:
+        return _error(f"{exc} La liste des mots à vérifier a été mise à jour.", 409)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Demande invalide : {exc}")
+    except OSError as exc:
+        return _error(f"Le lexique n'a pas pu être enregistré : {exc}", 500)
+
+    # Nouveaux mots tels qu'affichés dans les sous-titres (avec ou sans ponctuation).
+    no_punctuation = bool(body.get("remove_punctuation", False))
+    data = await _doubts(job)
+    data["changes"] = [
+        {"ids": old, "words": [
+            {"id": w.id, "start": round(w.start, 3), "end": round(w.end, 3),
+             "text": clean_subtitle_text(w.text, False, no_punctuation)}
+            for w in new
+        ]}
+        for old, new in changes
+    ]
+    return JSONResponse(data)
+
+
+# --------------------------------------------------------------------------
 # Sous-titres incrustés dans la vidéo
 # --------------------------------------------------------------------------
 
@@ -296,7 +378,8 @@ def _cue_json(cue) -> dict:
         "start": round(cue.start, 3),
         "end": round(cue.end, 3),
         "text": cue.text,
-        "words": [{"start": round(w.start, 3), "end": round(w.end, 3), "text": w.text} for w in cue.words],
+        "words": [{"id": w.id, "start": round(w.start, 3), "end": round(w.end, 3), "text": w.text}
+                  for w in cue.words],
     }
 
 
@@ -439,6 +522,10 @@ routes = [
     Route("/api/jobs/{job_id}", job_status),
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
     Route("/api/jobs/{job_id}/export", export_job, methods=["POST"]),
+    Route("/api/lexicon", get_lexicon, methods=["GET"]),
+    Route("/api/lexicon", set_lexicon, methods=["POST"]),
+    Route("/api/jobs/{job_id}/review", job_doubts, methods=["GET"]),
+    Route("/api/jobs/{job_id}/review", review_doubt, methods=["POST"]),
     Route("/api/fonts", list_fonts),
     Route("/api/jobs/{job_id}/cues", make_cues, methods=["POST"]),
     Route("/api/jobs/{job_id}/video", video_file),

@@ -556,8 +556,30 @@ function cueItem(cue, index) {
       actionButton("merge", "Fusionner avec le sous-titre suivant", "merge"),
       actionButton("delete", "Supprimer ce sous-titre", "trash", "danger")),
     el("span", { class: "cue-dur" }, formatSeconds(cue.end - cue.start)));
-  return el("li", { class: "cue", "data-index": String(index) },
-    time, el("div", { class: "cue-main" }, text, el("div", { class: "cue-karaoke", "aria-hidden": "true" }), times), side);
+  const karaoke = el("div", { class: "cue-karaoke", "aria-hidden": "true" });
+  const item = el("li", { class: "cue", "data-index": String(index) },
+    time, el("div", { class: "cue-main" }, text, karaoke, times), side);
+  if (cue.words.some((w) => doubtOfWord(w.id) >= 0)) { // mots à vérifier, soulignés (review.js)
+    item.classList.add("marked");
+    karaoke.replaceChildren(...cueWordSpans(cue, -1));
+  }
+  return item;
+}
+
+// Texte d'un sous-titre mot par mot : le mot prononcé (indice `active`) en
+// couleur, les mots à vérifier soulignés.
+function cueWordSpans(cue, active) {
+  const words = cue.words.length ? cue.words : [{ text: cue.text }];
+  const parts = [];
+  words.forEach((word, i) => {
+    if (i) parts.push(" ");
+    const doubt = doubtOfWord(word.id);
+    const classes = [];
+    if (i === active) classes.push("now");
+    if (doubt >= 0) classes.push(doubt === review.current ? "doubt current" : "doubt");
+    parts.push(el("span", classes.length ? { class: classes.join(" ") } : {}, word.text));
+  });
+  return parts;
 }
 
 function renderCueList() {
@@ -591,7 +613,11 @@ function renderTimeline() {
 function highlightCueInList(index, t) {
   const list = $("cue-list");
   if (index !== studio.listIndex) {
-    for (const old of list.querySelectorAll(".cue.playing")) old.classList.remove("playing", "karaoke");
+    for (const old of list.querySelectorAll(".cue.playing")) {
+      old.classList.remove("playing", "karaoke");
+      const oldCue = studio.cues[Number(old.dataset.index)];
+      if (oldCue && old.classList.contains("marked")) old.querySelector(".cue-karaoke").replaceChildren(...cueWordSpans(oldCue, -1));
+    }
     studio.listIndex = index;
     studio.listWord = null;
     const item = list.children[index];
@@ -617,13 +643,7 @@ function highlightCueInList(index, t) {
   const word = spokenWord(cue, t);
   if (word === studio.listWord) return;
   studio.listWord = word;
-  const words = cue.words.length ? cue.words.map((w) => w.text) : [cue.text];
-  const parts = [];
-  words.forEach((text, i) => {
-    if (i) parts.push(" ");
-    parts.push(el("span", i === word ? { class: "now" } : {}, text));
-  });
-  item.querySelector(".cue-karaoke").replaceChildren(...parts);
+  item.querySelector(".cue-karaoke").replaceChildren(...cueWordSpans(cue, word));
   item.classList.add("karaoke");
 }
 
@@ -639,7 +659,7 @@ function onCueListClick(event) {
   }
   if (action === "split") splitCue(index);
   else if (action === "merge") mergeCue(index);
-  else if (action === "delete") studio.cues.splice(index, 1);
+  else if (action === "delete") reviewCueEdited(cueWordIds(studio.cues.splice(index, 1)[0]));
   const scroll = $("cue-list").scrollTop;
   renderCueList();
   $("cue-list").scrollTop = scroll;
@@ -652,6 +672,7 @@ function onCueListChange(event) {
   const index = Number(item.dataset.index);
   const cue = studio.cues[index];
   if (event.target.classList.contains("cue-text")) {
+    const ids = cueWordIds(cue);
     if (!event.target.value.trim()) {
       studio.cues.splice(index, 1);
       renderCueList();
@@ -659,6 +680,7 @@ function onCueListChange(event) {
       setCueText(cue, event.target.value);
       event.target.value = cue.text;
     }
+    reviewCueEdited(ids); // les mots à vérifier de ce sous-titre ont été vus
   } else {
     const start = Number(item.querySelector(".cue-start").value);
     const end = Number(item.querySelector(".cue-end").value);
@@ -675,6 +697,12 @@ function onCueListFocus(event) {
   if (!event.target.classList.contains("cue-text")) return;
   const cue = studio.cues[Number(event.target.closest(".cue").dataset.index)];
   if (cue && videoEl().paused) seekTo(cue.start + 0.01);
+  const doubt = cue ? cue.words.map((w) => doubtOfWord(w.id)).find((d) => d >= 0) : undefined;
+  if (doubt !== undefined) showDoubt(doubt, false); // la carte « À vérifier » montre ce mot
+}
+
+function cueWordIds(cue) {
+  return cue ? cue.words.map((w) => w.id).filter((id) => id !== undefined) : [];
 }
 
 // Fichier .srt des sous-titres corrigés (fabriqué dans la page).

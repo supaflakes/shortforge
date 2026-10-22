@@ -581,6 +581,67 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .cue-dur { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .cue:hover .cue-dur, .cue:focus-within .cue-dur, .cue.playing .cue-dur { display: none; }
 
+/* Mots signalés dans la liste : soulignés en orange (le mot affiché dans la
+   carte « À vérifier » est en plus surligné). */
+.cue.marked:not(:focus-within) .cue-karaoke { display: block; line-height: 34px; }
+.cue.marked:not(:focus-within) .cue-text { color: transparent; }
+.cue-karaoke .doubt {
+  text-decoration: underline wavy var(--warn);
+  text-decoration-thickness: 1.5px;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 5px;
+}
+.cue-karaoke .doubt.current { border-radius: 3px; background: var(--warn-soft); }
+.timeline-doubts span {
+  position: absolute;
+  top: 2px;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--warn);
+  pointer-events: none;
+}
+
+/* Carte « À vérifier » */
+.review {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 24px 12px;
+  padding: 8px 10px 12px 14px;
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+.review.done { padding-bottom: 8px; box-shadow: none; }
+.result.is-audio .review { margin: 0 0 24px; }
+.review-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.review-head h3 { font-size: 13px; font-weight: 600; }
+.review-icon { width: 16px; height: 16px; color: var(--warn); }
+.review.done .review-icon, .review.done h3 { display: none; }
+.review-done { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.review-done svg.i { width: 16px; height: 16px; color: var(--accent); }
+.review-body { display: flex; flex-direction: column; gap: 8px; }
+.review-context { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.review-context mark {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--warn-soft);
+  color: var(--text-strong);
+  box-shadow: inset 0 -1.5px 0 var(--warn);
+}
+.review-reason { margin: 0; color: var(--faint); font-size: 12px; }
+.review-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.review-edit input[type="text"] { flex: 1 1 160px; height: 32px; background: var(--well); font-size: 14px; }
+.review-edit .btn.primary { height: 32px; border-radius: 8px; }
+.review-edit .btn.raised { background: var(--raised-2); }
+.review-edit .btn.raised:hover:not(:disabled) { background: var(--active); }
+.review-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-options .chip-check > span { height: 28px; padding: 0 10px 0 8px; background: var(--well); font-size: 12px; }
+.chip-check span span { display: inline; height: auto; padding: 0; background: none; color: inherit; }
+
 .list-foot { flex: none; display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 4px 16px 8px 24px; }
 .list-foot .hint { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list-foot .mono { white-space: nowrap; }
@@ -713,6 +774,26 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .dialog-head h2 { font-size: 15px; font-weight: 600; }
 .dialog-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; padding: 0 24px 24px; }
 .dialog-body .export-options { min-height: 0; overflow: auto; padding-right: 6px; }
+.dialog.small { width: min(520px, calc(100vw - 48px)); height: fit-content; max-height: calc(100vh - 48px); }
+.dialog-content { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 0 24px 24px; overflow: auto; }
+.dialog-content textarea {
+  width: 100%;
+  min-height: 200px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--text);
+  font: 14px/1.6 var(--font);
+  resize: vertical;
+}
+.dialog-content textarea:focus { outline: 1.5px solid var(--active); outline-offset: 0; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Lexique, sur l'accueil */
+.lexicon-btn { justify-content: flex-start; width: 100%; height: 40px; padding: 0 12px; color: var(--muted); font-weight: 400; }
+.lexicon-btn svg.i { width: 16px; height: 16px; }
+.lexicon-btn:hover:not(:disabled) { color: var(--text); }
 
 /* Message après un enregistrement */
 .toast {

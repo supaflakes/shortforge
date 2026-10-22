@@ -1,7 +1,8 @@
 """Test complet, sur une vraie machine, avant de publier l'installateur.
 
 - télécharge de vrais modèles (Whisper et séparation des voix) ;
-- transcrit un vrai fichier audio, avec séparation des voix ;
+- transcrit un vrai fichier audio, avec séparation des voix et un lexique ;
+- cherche les mots à vérifier ;
 - crée les quatre exports ;
 - transcrit une vidéo faite avec ce son et y incruste les sous-titres ;
 - démarre le serveur et interroge l'interface ;
@@ -21,7 +22,7 @@ import urllib.request
 
 
 def check_transcription(audio_path: str, model_id: str) -> None:
-    from autotranscript import models
+    from autotranscript import models, review
     from autotranscript.exporters import FORMATS, ExportOptions, export
     from autotranscript.jobs import JobManager, JobOptions
 
@@ -32,7 +33,9 @@ def check_transcription(audio_path: str, model_id: str) -> None:
         print(f"[ok] modèle {needed} téléchargé ({time.monotonic() - started:.0f} s)")
 
     jobs = JobManager(downloads)
-    job = jobs.create("jfk.flac", JobOptions(model_id=model_id, diarize=True))
+    lexicon = ["Kennedy", "Hotuarii"]  # le lexique est donné à Whisper
+    job = jobs.create("jfk.flac", JobOptions(model_id=model_id, diarize=True,
+                                             hotwords=review.hotwords(lexicon)))
     shutil.copy(audio_path, job.input_path)
     started = time.monotonic()
     jobs._run(job)  # exécution directe (sans fil d'exécution séparé)
@@ -44,6 +47,10 @@ def check_transcription(audio_path: str, model_id: str) -> None:
     print("     " + text)
     assert "country" in text.lower(), "le texte attendu n'a pas été reconnu"
     assert transcript.has_speakers, f"séparation des voix absente : {transcript.warnings}"
+    assert any(w.probability < 1 for w in transcript.words), "confiance de Whisper absente"
+    doubts = review.describe(transcript.words, lexicon)
+    print(f"[ok] {len(doubts)} mot(s) à vérifier : "
+          + ", ".join(f"{d['text']} ({d['reason']})" for d in doubts))
 
     for name in FORMATS:
         exported = export(transcript, ExportOptions(format=name, words_per_subtitle=3))
