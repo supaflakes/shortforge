@@ -6,7 +6,18 @@
   <title>Auto Transcript</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%23c6f03d'/%3E%3Cpath d='M7 9v6M10 7v10M13 10v4M16 8v8' stroke='%230b0c0e' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
+  <script>
+    // Thème (clair ou sombre) appliqué avant l'affichage, pour éviter un éclair de couleur.
+    (function () {
+      var choice = "auto";
+      try { choice = localStorage.getItem("auto-transcript-theme") || "auto"; } catch (e) { /* stockage indisponible */ }
+      var light = choice === "light" || (choice === "auto" && window.matchMedia("(prefers-color-scheme: light)").matches);
+      document.documentElement.dataset.theme = light ? "light" : "dark";
+      document.documentElement.dataset.themeChoice = choice;
+    })();
+  </script>
 </head>
+
 <body>
   <!-- Boutons et bords de la fenêtre (application de bureau seulement : frame.js) -->
   <div class="win-controls" id="win-controls" hidden>
@@ -38,7 +49,11 @@
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
           Tout reste sur votre ordinateur
         </span>
+        <button type="button" class="icon-btn" id="theme-btn" aria-label="Thème" title="Thème : automatique">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true" id="theme-icon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
       </header>
+
       <label class="dropzone" id="dropzone">
         <input type="file" id="file-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac">
         <span class="dz-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span>
@@ -47,7 +62,16 @@
         <span class="btn raised dz-button" id="dz-button">Choisir un fichier</span>
         <span class="dz-formats">MP4 · MOV · MKV · MP3 · WAV · M4A · FLAC</span>
       </label>
+      <!-- Transcriptions récentes (historique, gardé sur l'ordinateur) -->
+      <section class="history" id="history" aria-labelledby="history-title" hidden>
+        <div class="section-head">
+          <h2 id="history-title">Transcriptions récentes</h2>
+          <span class="mono faint" id="history-count"></span>
+        </div>
+        <ul class="history-list" id="history-list"></ul>
+      </section>
     </main>
+
 
     <aside class="side">
       <header class="topbar drag edge-right"><h2 class="side-title">Réglages</h2></header>
@@ -143,7 +167,30 @@
           <div class="file-name" id="result-file"></div>
           <div class="file-meta" id="result-meta"></div>
         </div>
+        <span class="spacer"></span>
+        <button type="button" class="icon-btn raised" id="search-btn" aria-label="Rechercher dans le texte" title="Rechercher dans le texte (Ctrl+F)">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+        </button>
       </header>
+      <!-- Recherche dans le texte : les passages trouvés, avec leur horaire -->
+      <div class="search" id="search-box" hidden>
+        <div class="search-row">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+          <input type="search" id="search-input" placeholder="Un mot ou une phrase…" aria-label="Texte à rechercher" spellcheck="false" autocomplete="off">
+          <span class="mono faint" id="search-count"></span>
+          <button type="button" class="icon-btn" id="search-prev" aria-label="Résultat précédent" title="Précédent (Maj+Entrée)">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="search-next" aria-label="Résultat suivant" title="Suivant (Entrée)">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="search-close" aria-label="Fermer la recherche" title="Fermer (Échap)">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <ol class="search-results" id="search-results"></ol>
+      </div>
+
 
       <div class="stage-body" id="stage-body">
         <div class="player video-only" id="player">
@@ -166,13 +213,17 @@
         <div class="audio-only slot" id="audio-preview-slot"></div>
       </div>
 
-      <div class="transport video-only">
+      <div class="transport">
+        <p class="notice" id="audio-note" hidden>Ce format audio ne peut pas être lu dans l'application. Le texte reste disponible.</p>
         <div class="timeline" id="timeline">
+          <canvas class="wave" id="wave" aria-hidden="true"></canvas>
+          <canvas class="wave played" id="wave-played" aria-hidden="true"></canvas>
           <div class="timeline-cues" id="timeline-cues"></div>
           <div class="timeline-doubts" id="timeline-doubts"></div>
           <div class="playhead" id="playhead"></div>
-          <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position dans la vidéo">
+          <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position dans le fichier">
         </div>
+
         <div class="transport-row">
           <button type="button" class="play" id="play-btn" aria-label="Lecture" title="Lecture ou pause (Espace). Flèches : avancer ou reculer d'une seconde (5 s avec Maj).">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M8 5.5v13l10.5-6.5z"/></svg>
@@ -180,7 +231,8 @@
           <span class="time" id="time">0:00 / 0:00</span>
           <span class="keys" aria-hidden="true" title="Raccourcis clavier : Espace pour lire ou mettre en pause, flèches pour avancer ou reculer d'une seconde (5 secondes avec Maj)"><kbd>Espace</kbd> lecture <kbd>←</kbd><kbd>→</kbd> 1 s</span>
           <span class="spacer"></span>
-          <button type="button" class="btn raised small" id="exact-btn" title="Montre l'image exacte de la vidéo finale à cet instant">
+          <button type="button" class="btn raised small video-only" id="exact-btn" title="Montre l'image exacte de la vidéo finale à cet instant">
+
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg>
             Aperçu exact
           </button>
@@ -255,6 +307,9 @@
             Recréer
           </button>
         </div>
+        <!-- Personnes qui parlent : couleur et nom (le nom sert aussi à l'export) -->
+        <div class="speakers-bar" id="speakers-bar" hidden></div>
+
         <!-- Mots à vérifier (déplacé dans le panneau de droite pour un fichier audio) -->
         <section class="review" id="review-card" aria-labelledby="review-title" hidden>
           <div class="review-head">
@@ -281,7 +336,7 @@
               <input type="text" id="review-input" aria-label="Texte corrigé" spellcheck="false" autocomplete="off">
               <button type="button" class="btn primary small" id="review-fix">Corriger</button>
               <button type="button" class="btn raised small" id="review-ok" title="Le texte est juste : il ne sera plus signalé">C'est juste</button>
-              <button type="button" class="btn quiet small video-only" id="review-listen" title="Réécouter ce passage">
+              <button type="button" class="btn quiet small" id="review-listen" title="Réécouter ce passage">
                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
                 Écouter
               </button>
@@ -303,6 +358,14 @@
           <span class="mono faint" id="cue-count"></span>
           <span class="hint">Cliquez sur un texte pour le corriger, sur l'horaire pour y aller.</span>
           <span class="spacer"></span>
+          <span class="undo-group">
+            <button type="button" class="icon-btn" id="undo-btn" aria-label="Annuler la dernière modification" title="Annuler (Ctrl+Z)" disabled>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="redo-btn" aria-label="Rétablir la modification annulée" title="Rétablir (Ctrl+Maj+Z)" disabled>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+            </button>
+          </span>
           <button type="button" class="btn quiet small" id="srt-link">Enregistrer ces sous-titres (.srt)</button>
         </div>
       </div>
@@ -369,8 +432,16 @@
             </label>
             <label class="switch-row" id="vs-shadow-wrap"><span>Ombre portée</span><input type="checkbox" class="switch" id="vs-shadow"></label>
             <label class="switch-row"><span>Fond derrière le texte</span><input type="checkbox" class="switch" id="vs-box"></label>
+            <div class="field" id="vs-speakers-wrap" hidden>
+              <label class="switch-row">
+                <span>Une couleur de texte par personne <small>Le texte prend la couleur de la personne qui parle.</small></span>
+                <input type="checkbox" class="switch" id="vs-by-speaker">
+              </label>
+              <div class="colors" id="vs-speaker-colors" hidden></div>
+            </div>
             <p class="notice" id="shrink-notice" hidden></p>
           </section>
+
         </div>
       </div>
 

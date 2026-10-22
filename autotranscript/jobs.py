@@ -13,17 +13,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import models
-from .audio import SAMPLE_RATE, AudioError, decode_audio
+from . import history, models
+from .audio import SAMPLE_RATE, AudioError, decode_audio, peaks
 from .diarize import DiarizationCancelled, DiarizationError, diarize
 from .engine import TranscriptionCancelled, WhisperEngine, detect_speech
 from .transcript import Transcript, assign_speakers, fit_words_to_speech
-from .video import Render, VideoInfo, probe
+from .video import AudioInfo, Render, VideoInfo, probe, probe_audio
 
 MAX_JOBS_KEPT = 10
-# Les vidéos (plusieurs centaines de Mo) ne sont gardées que pour les dernières
-# transcriptions, le temps d'y incruster les sous-titres.
-MAX_VIDEOS_KEPT = 3
+# Les fichiers audio et vidéo (plusieurs centaines de Mo pour une vidéo) ne sont
+# gardés que pour les dernières transcriptions : le temps de les réécouter et
+# d'y incruster les sous-titres.
+MAX_MEDIA_KEPT = 3
+
 
 
 class JobCancelled(Exception):
@@ -56,7 +58,10 @@ class Job:
         self.error = ""
         self.transcript: Optional[Transcript] = None
         self.video: Optional[VideoInfo] = None  # None : fichier audio (ou vidéo supprimée)
+        self.audio: Optional[AudioInfo] = None  # fichier audio gardé pour le lecteur de la page
+        self.names: dict[int, str] = {}  # noms donnés aux personnes (Personne 1 → « Marie »)
         self.render: Optional[Render] = None  # export de la vidéo avec les sous-titres
+
         self.cancel_event = threading.Event()
         self.created_at = time.time()
         self.started_at: Optional[float] = None
@@ -103,17 +108,17 @@ class JobManager:
             while len(self._jobs) > MAX_JOBS_KEPT:
                 _, old = self._jobs.popitem(last=False)
                 old.cancel_event.set()
-                self._forget_video(old)
-            for old in list(self._jobs.values())[:-MAX_VIDEOS_KEPT]:
+                self._forget_media(old)
+            for old in list(self._jobs.values())[:-MAX_MEDIA_KEPT]:
                 if old.status in ("termine", "erreur", "annule"):  # pas pendant la transcription
-                    self._forget_video(old)
+                    self._forget_media(old)
         return job
 
     @staticmethod
-    def _forget_video(job: Job) -> None:
+    def _forget_media(job: Job) -> None:
+        """Supprime le fichier audio ou vidéo et les fichiers de travail (le texte reste)."""
         if job.render is not None:
             job.render.cancel_event.set()
-        job.video = None
         shutil.rmtree(job.work_dir, ignore_errors=True)
 
     def cleanup(self) -> None:
@@ -121,7 +126,41 @@ class JobManager:
         with self._lock:
             for job in self._jobs.values():
                 job.cancel_event.set()
-                self._forget_video(job)
+                self._forget_media(job)
+
+    def restore(self, job_id: str) -> Optional[Job]:
+        """Rouvre une transcription de l'historique (texte seulement : le fichier
+        audio ou vidéo n'est plus là)."""
+        data = history.load(job_id)
+        if data is None:
+            return None
+        try:
+            transcript = history.transcript_from_dict(data["transcript"])
+            job = Job(str(data.get("name") or transcript.source_name), JobOptions(model_id=str(data.get("model_id", ""))))
+            job.id = job_id
+            job.transcript = transcript
+            job.video = VideoInfo(**data["video"]) if data.get("video") else None
+            job.audio = AudioInfo(**data["audio"]) if data.get("audio") else None
+            job.names = {int(k): str(v) for k, v in (data.get("names") or {}).items()}
+        except (KeyError, TypeError, ValueError):
+            traceback.print_exc()
+            return None
+        job.status, job.stage, job.progress = "termine", "Terminé", 1.0
+        job.created_at = float(data.get("created_at") or job.created_at)
+        job.started_at = data.get("started_at")
+        job.finished_at = data.get("finished_at")
+        with self._lock:
+            existing = self._jobs.get(job_id)
+            if existing is not None:
+                shutil.rmtree(job.work_dir, ignore_errors=True)
+                return existing
+            self._jobs[job.id] = job
+            while len(self._jobs) > MAX_JOBS_KEPT:
+                _, old = self._jobs.popitem(last=False)
+                old.cancel_event.set()
+                self._forget_media(old)
+        return job
+
 
     def get(self, job_id: str) -> Optional[Job]:
         with self._lock:
@@ -155,7 +194,14 @@ class JobManager:
                 job.status = "termine"
                 job.stage = "Terminé"
                 job.progress = 1.0
+                job.finished_at = time.time()
+                try:
+                    history.save(job)  # pour rouvrir le texte plus tard, sans recalcul
+                except Exception:  # disque plein, dossier en lecture seule… : le texte reste en mémoire
+                    traceback.print_exc()
+
             except (JobCancelled, TranscriptionCancelled, DiarizationCancelled,
+
                     models.DownloadCancelled):
                 job.status = "annule"
                 job.stage = "Annulé"
@@ -165,10 +211,11 @@ class JobManager:
                 traceback.print_exc()
             finally:
                 job.eta_seconds = None
-                job.finished_at = time.time()
-                if job.video is None or job.status != "termine":
-                    job.video = None
+                job.finished_at = job.finished_at or time.time()
+                if (job.video is None and job.audio is None) or job.status != "termine":
+                    job.video = job.audio = None
                     shutil.rmtree(job.work_dir, ignore_errors=True)
+
 
     def _pipeline(self, job: Job) -> Transcript:
         options = job.options
@@ -209,10 +256,14 @@ class JobManager:
         job.video = probe(job.input_path)
         audio = decode_audio(str(job.input_path), update)
         duration = len(audio) / SAMPLE_RATE
-        if job.video is None:
-            job.input_path.unlink(missing_ok=True)  # libère de la place sur le disque
+        if job.video is None:  # fichier audio : gardé pour le lecteur de la page
+            job.audio = probe_audio(job.input_path) or AudioInfo(duration, "", job.input_path.suffix)
+            if job.audio.duration <= 0:
+                job.audio.duration = duration
         elif job.video.duration <= 0:  # durée absente du fichier : celle du son
             job.video.duration = duration
+        waveform = peaks(audio)
+
 
         job.step(f"Chargement du modèle {model.name}", weights[1], weights[2], name="Modèle")
         try:
@@ -238,7 +289,9 @@ class JobManager:
             duration=duration,
             model_name=model.name,
             words=words,
+            peaks=waveform,
         )
+
 
         update = job.step("Détection des pauses", weights[3], weights[4], name="Pauses")
         try:

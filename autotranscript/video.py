@@ -33,6 +33,10 @@ PREVIEW_ASS_FILE = "apercu.ass"  # fichier à part : un aperçu ne gêne pas un 
 FONTS_SUBDIR = "polices"
 # Codecs vidéo que les navigateurs savent lire (pour l'aperçu dans la page).
 BROWSER_CODECS = {"h264", "vp8", "vp9", "av1", "hevc"}
+# Sons que la page sait lire (lecteur des fichiers audio).
+BROWSER_AUDIO_CODECS = {"mp3", "aac", "flac", "vorbis", "opus", "pcm_s16le", "pcm_s24le", "pcm_s32le",
+                        "pcm_f32le", "pcm_u8"}
+
 # Sons que l'on peut copier sans les réencoder, selon le format du fichier
 # (ceux que tous les lecteurs savent lire dans ce format). Les autres sont
 # convertis en AAC de très haute qualité.
@@ -81,10 +85,45 @@ class VideoInfo:
         }
 
 
+@dataclass
+class AudioInfo:
+    """Un fichier audio (sans image), gardé pour le lecteur de la page."""
+
+    duration: float
+    codec: str
+    extension: str  # extension du fichier d'origine (« .mp3 »…)
+
+    @property
+    def browser_playable(self) -> bool:
+        return self.codec in BROWSER_AUDIO_CODECS
+
+    def to_dict(self) -> dict:
+        return {"duration": self.duration, "codec": self.codec, "playable": self.browser_playable}
+
+
+def probe_audio(path: Path) -> Optional[AudioInfo]:
+    """Caractéristiques de la piste audio d'un fichier, ou None s'il n'en a pas."""
+    try:
+        container = av.open(str(path))
+    except Exception:
+        return None
+    with container:
+        if not container.streams.audio:
+            return None
+        stream = container.streams.audio[0]
+        duration = 0.0
+        if stream.duration and stream.time_base:
+            duration = float(stream.duration * stream.time_base)
+        elif container.duration:
+            duration = container.duration / av.time_base
+        return AudioInfo(duration=duration, codec=stream.codec_context.name, extension=path.suffix.lower())
+
+
 def ffmpeg_exe() -> str:
     import imageio_ffmpeg
 
     return imageio_ffmpeg.get_ffmpeg_exe()
+
 
 
 def probe(path: Path) -> Optional[VideoInfo]:

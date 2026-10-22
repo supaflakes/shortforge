@@ -94,3 +94,50 @@ def test_model_in_use_cannot_be_deleted(client):
     finally:
         server.jobs.discard(job)
     assert client.delete("/api/models/inconnu", headers=HEADERS).status_code == 404
+
+
+def test_names_are_kept_with_the_transcription(client, finished_job):
+    finished_job.transcript.has_speakers = True
+    for i, word in enumerate(finished_job.transcript.words):
+        word.speaker = i % 2
+    response = client.post(f"/api/jobs/{finished_job.id}/names", json={"names": {"0": " Marie ", "1": "", "x": "y"}},
+                           headers=HEADERS)
+    assert response.status_code == 400  # « x » n'est pas un numéro de personne
+    response = client.post(f"/api/jobs/{finished_job.id}/names", json={"names": {"0": " Marie ", "1": ""}},
+                           headers=HEADERS)
+    assert response.json() == {"names": {"0": "Marie"}}
+    assert finished_job.names == {0: "Marie"}
+    assert client.get(f"/api/jobs/{finished_job.id}").json()["result"]["names"] == {"0": "Marie"}
+    # Gardé dans l'historique, avec le texte.
+    from autotranscript import history
+    assert history.load(finished_job.id)["names"] == {"0": "Marie"}
+
+
+def test_search_endpoint(client, finished_job):
+    data = client.get(f"/api/jobs/{finished_job.id}/search?q=TOUS").json()
+    assert [m["text"] for m in data["matches"]] == ["tous"]
+    assert data["matches"][0]["start"] == 1.0 and data["matches"][0]["ids"] == [2]
+    assert client.get(f"/api/jobs/{finished_job.id}/search?q=").json() == {"matches": []}
+
+
+def test_media_file_is_served_or_clearly_missing(client, finished_job):
+    assert client.get(f"/api/jobs/{finished_job.id}/media").status_code == 404
+    finished_job.input_path.write_bytes(b"RIFF" + b"\0" * 40)
+    response = client.get(f"/api/jobs/{finished_job.id}/media")
+    assert response.status_code == 200 and response.headers["content-type"].startswith("audio/wav")
+    assert response.content.startswith(b"RIFF")
+
+
+def test_history_endpoints(client, finished_job):
+    from autotranscript import history
+    history.save(finished_job)
+    entries = client.get("/api/history").json()["entries"]
+    assert [e["id"] for e in entries] == [finished_job.id]
+    assert entries[0]["word_count"] == 5 and entries[0]["has_file"] is False
+    # Une transcription absente de la mémoire est rouverte depuis l'historique.
+    server.jobs.discard(finished_job)
+    data = client.get(f"/api/jobs/{finished_job.id}").json()
+    assert data["status"] == "termine" and data["result"]["word_count"] == 5 and data["result"]["has_file"] is False
+    assert client.delete(f"/api/history/{finished_job.id}", headers=HEADERS).json() == {"ok": True}
+    assert client.get("/api/history").json()["entries"] == []
+    assert client.get(f"/api/jobs/{finished_job.id}").status_code == 404

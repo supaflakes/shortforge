@@ -11,8 +11,11 @@ const state = {
   jobId: null,
   jobStartedAt: 0, // début de l'envoi du fichier (temps écoulé affiché pendant la transcription)
   result: null,
-  names: {},
+  names: {}, // noms donnés aux personnes : numéro → nom
+  namesTimer: null, // enregistrement des noms (un peu après la frappe)
+  history: [], // transcriptions récentes (gardées sur l'ordinateur)
   exportFilename: "",
+
   upload: null, // envoi du fichier en cours (XMLHttpRequest)
   modelsTimer: null,
   jobTimer: null,
@@ -70,8 +73,54 @@ function icon(name) {
 }
 
 // ---------------------------------------------------------------------------
+// Thème : automatique (réglage de l'ordinateur), clair ou sombre
+// ---------------------------------------------------------------------------
+
+const THEME_KEY = "auto-transcript-theme";
+const THEME_CHOICES = ["auto", "light", "dark"];
+const THEME_LABELS = { auto: "automatique (réglage de l'ordinateur)", light: "clair", dark: "sombre" };
+const THEME_ICONS = {
+  auto: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  dark: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+};
+const lightScheme = window.matchMedia("(prefers-color-scheme: light)");
+
+function themeChoice() {
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    return THEME_CHOICES.includes(stored) ? stored : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+function applyTheme(choice) {
+  const light = choice === "light" || (choice === "auto" && lightScheme.matches);
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  document.documentElement.dataset.themeChoice = choice;
+  const button = $("theme-btn");
+  button.title = `Thème : ${THEME_LABELS[choice]}. Cliquez pour changer.`;
+  button.setAttribute("aria-label", `Thème : ${THEME_LABELS[choice]}`);
+  $("theme-icon").innerHTML = THEME_ICONS[choice];
+  if (typeof drawWave === "function") drawWave(); // la forme d'onde change de couleur avec le thème
+}
+
+function cycleTheme() {
+  const next = THEME_CHOICES[(THEME_CHOICES.indexOf(themeChoice()) + 1) % THEME_CHOICES.length];
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch {
+    /* stockage indisponible : le choix vaut pour cette fois */
+  }
+  applyTheme(next);
+  showToast(`Thème ${THEME_LABELS[next]}.`);
+}
+
+// ---------------------------------------------------------------------------
 // Préférences mémorisées dans le navigateur (facultatif)
 // ---------------------------------------------------------------------------
+
 
 const PREFS_KEY = "auto-transcript-prefs";
 
@@ -400,8 +449,141 @@ async function deleteModel(model) {
 }
 
 // ---------------------------------------------------------------------------
+// Transcriptions récentes (historique)
+// ---------------------------------------------------------------------------
+
+const KIND_ICONS = {
+  video: "M3 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3",
+  audio: "M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+};
+
+function formatDate(seconds) {
+  const date = new Date(seconds * 1000);
+  const today = new Date();
+  const sameDay = date.toDateString() === today.toDateString();
+  const time = date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return `aujourd'hui à ${time}`;
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return `hier à ${time}`;
+  return date.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}
+
+async function refreshHistory() {
+  try {
+    state.history = (await (await api("/api/history")).json()).entries;
+  } catch (error) {
+    console.error(error);
+    return;
+  }
+  renderHistory();
+}
+
+function renderHistory() {
+  const section = $("history");
+  const entries = state.history;
+  section.hidden = !entries.length;
+  $("history-count").textContent = entries.length > 1 ? `${entries.length} transcriptions` : "";
+  $("history-list").replaceChildren(...entries.map((entry) => {
+    const facts = [formatDate(entry.created_at), formatDuration(entry.duration), `${entry.word_count.toLocaleString("fr-FR")} mots`];
+    if (entry.has_speakers) facts.push(`${entry.speakers} personne${entry.speakers > 1 ? "s" : ""}`);
+    if (!entry.has_file) facts.push(entry.kind === "video" ? "texte seul" : "texte seul");
+    const kind = el("span", { class: "history-kind", title: entry.kind === "video" ? "Vidéo" : "Fichier audio" });
+    const svg = icon("close");
+    svg.firstChild.setAttribute("d", KIND_ICONS[entry.kind] || KIND_ICONS.audio);
+    kind.append(svg);
+    const open = el("button", { class: "btn small", type: "button" }, "Ouvrir");
+    const remove = el("button", { class: "icon-btn danger", type: "button", title: "Retirer de la liste",
+      "aria-label": `Retirer « ${entry.name} » de la liste` }, icon("trash"));
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
+      deleteHistoryEntry(entry);
+    });
+    const item = el("li", { class: "history-item", tabindex: "0", role: "button" },
+      kind,
+      el("div", { class: "history-text" }, el("div", { class: "history-name", title: entry.name }, entry.name),
+        el("div", { class: "history-meta" }, facts.join(" · "))),
+      el("div", { class: "history-actions" }, remove, open));
+    item.addEventListener("click", () => openHistoryEntry(entry));
+    item.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openHistoryEntry(entry);
+      }
+    });
+    return item;
+  }));
+}
+
+function openHistoryEntry(entry) {
+  state.jobId = entry.id;
+  state.jobStartedAt = 0;
+  pollJob(); // la transcription est terminée : le résultat s'affiche directement
+}
+
+async function deleteHistoryEntry(entry) {
+  const ok = await askConfirm(`Retirer « ${entry.name} » des transcriptions récentes ?`,
+    "Le texte transcrit sera supprimé de l'ordinateur. Les fichiers déjà exportés ne sont pas touchés.", "Retirer");
+  if (!ok) return;
+  try {
+    await api(`/api/history/${entry.id}`, { method: "DELETE" });
+  } catch (error) {
+    showError(error.message);
+  }
+  refreshHistory();
+}
+
+// ---------------------------------------------------------------------------
+// Noms des personnes (studio, export) : partagés et gardés avec la transcription
+// ---------------------------------------------------------------------------
+
+function speakerName(speaker) {
+  const custom = (state.names[speaker] || "").trim();
+  return custom || `Personne ${speaker + 1}`;
+}
+
+// Un nom a changé dans un champ : les autres champs suivent, l'aperçu de
+// l'export est refait et le nom est enregistré avec la transcription.
+function setSpeakerName(speaker, value, source = null) {
+  state.names[speaker] = value;
+  for (const input of document.querySelectorAll(`input[data-speaker="${speaker}"]`)) {
+    if (input !== source && input.value !== value) input.value = value;
+  }
+  if (typeof speakerNamesChanged === "function") speakerNamesChanged();
+  schedulePreview();
+  clearTimeout(state.namesTimer);
+  state.namesTimer = setTimeout(saveNames, 600);
+}
+
+async function saveNames() {
+  if (!state.jobId) return;
+  const names = {};
+  for (const [speaker, name] of Object.entries(state.names)) {
+    if (name.trim()) names[speaker] = name.trim();
+  }
+  try {
+    await api(`/api/jobs/${state.jobId}/names`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ names }),
+    });
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function nameInput(speaker, extra = {}) {
+  const input = el("input", { type: "text", placeholder: `Personne ${speaker + 1}`, "data-speaker": String(speaker),
+    "aria-label": `Nom de la personne ${speaker + 1}`, spellcheck: "false", autocomplete: "off", ...extra });
+  input.value = state.names[speaker] || "";
+  input.addEventListener("input", () => setSpeakerName(speaker, input.value, input));
+  return input;
+}
+
+// ---------------------------------------------------------------------------
 // Choix du fichier
 // ---------------------------------------------------------------------------
+
 
 // Durée du fichier (et présence d'une image), lues par le navigateur avant
 // l'envoi. null si le navigateur ne sait pas lire ce format.
@@ -633,6 +815,8 @@ function showResult(job) {
   const result = job.result;
   state.result = result;
   state.names = {};
+  for (const [speaker, name] of Object.entries(result.names || {})) state.names[Number(speaker)] = name;
+
 
   $("result-file").textContent = job.name;
   $("result-file").title = job.name;
@@ -649,24 +833,26 @@ function showResult(job) {
   const details = [`Modèle : ${result.model_name}`];
   if (job.elapsed) details.push(`Calculé en ${formatDuration(job.elapsed)}${job.device === "cuda" ? " (carte graphique)" : ""}`);
   $("result-meta").title = details.join("\n");
-  $("result-warnings").replaceChildren(...result.warnings.map((w) => el("p", { class: "notice" }, w)));
+  const warnings = result.warnings.map((w) => el("p", { class: "notice" }, w));
+  if (!result.has_file) {
+    warnings.push(el("p", { class: "notice" }, result.video
+      ? "Transcription rouverte : la vidéo n'est plus disponible. Le texte, les sous-titres et les exports restent utilisables ; pour créer la vidéo sous-titrée, relancez la transcription du fichier."
+      : "Transcription rouverte : le fichier audio n'est plus disponible. Le texte et les exports restent utilisables."));
+  }
+  $("result-warnings").replaceChildren(...warnings);
 
   const names = $("names");
   names.replaceChildren();
   $("names-section").hidden = !result.has_speakers;
   if (result.has_speakers) {
     for (const speaker of result.speakers) {
-      const input = el("input", { type: "text", placeholder: `Personne ${speaker + 1}`, "aria-label": `Nom de la personne ${speaker + 1}` });
-      input.addEventListener("input", () => {
-        state.names[speaker] = input.value;
-        schedulePreview();
-      });
       const dot = el("span", { class: "dot" });
       dot.style.background = SPEAKER_COLORS[speaker % SPEAKER_COLORS.length];
-      names.append(el("label", {}, dot, input));
+      names.append(el("label", {}, dot, nameInput(speaker)));
     }
   }
   $("opt-speakers-wrap").hidden = !result.has_speakers;
+
 
   // Vidéo : l'export du texte est secondaire, dans une fenêtre (bouton
   // « Exporter le texte ») ; fichier audio : réglages à droite, aperçu à gauche.
@@ -684,10 +870,12 @@ function showResult(job) {
 
   showOnly("result-card");
   updateExportOptions();
-  setupStudio(job); // sous-titres incrustés (fichiers vidéo seulement) : studio.js
+  setupStudio(job); // lecteur, sous-titres incrustés (fichiers vidéo) : studio.js
   setupReview(); // mots à vérifier : review.js
   refreshModels(); // le modèle de séparation des voix a pu être téléchargé entre-temps
+  refreshHistory(); // la transcription vient d'y être ajoutée
 }
+
 
 function updateExportOptions() {
   const format = currentFormat();
@@ -851,6 +1039,10 @@ async function init() {
   $("new-btn").addEventListener("click", newTranscription);
   $("download-btn").addEventListener("click", download);
   $("copy-btn").addEventListener("click", copyPreview);
+  $("theme-btn").addEventListener("click", cycleTheme);
+  lightScheme.addEventListener("change", () => applyTheme(themeChoice()));
+  applyTheme(themeChoice());
+
   $("text-export-btn").addEventListener("click", () => {
     $("export-dialog").showModal();
     schedulePreview();
@@ -871,6 +1063,8 @@ async function init() {
   initStudio();
 
   await refreshModels();
+  refreshHistory();
 }
+
 
 init();

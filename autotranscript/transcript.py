@@ -47,7 +47,10 @@ class Transcript:
     warnings: list[str] = field(default_factory=list)
     # Moments où quelqu'un parle vraiment (début, fin), en secondes.
     speech_regions: list[tuple[float, float]] = field(default_factory=list)
+    # Forme d'onde résumée (volume de 0 à 100 par tranche), pour la frise de la page.
+    peaks: list[int] = field(default_factory=list)
     next_id: int = 0
+
 
     def __post_init__(self) -> None:
         self.number_words(self.words)

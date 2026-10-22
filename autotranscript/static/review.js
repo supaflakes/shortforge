@@ -111,8 +111,9 @@ function renderReview() {
   $("review-everywhere-label").textContent = `Partout (${doubt.count} fois)`;
   $("review-everywhere").checked = doubt.reason === "lexique" || doubt.reason === "nom";
   $("review-remember").checked = doubt.reason === "nom";
-  $("review-listen").hidden = !studio.video || studio.broken;
+  $("review-listen").hidden = !studio.player || studio.broken;
   updateReviewButtons();
+
 }
 
 // Le bouton mis en avant (et la touche Entrée) : « Corriger » si le texte a
@@ -140,9 +141,10 @@ function showDoubt(index, seek = true) {
   review.current = ((index % n) + n) % n;
   renderReview();
   refreshCueMarks();
-  if (seek && studio.video) {
+  if (seek && studio.player) {
     const doubt = review.doubts[review.current];
     const found = findDoubtInCues(doubt);
+
     review.listening = null;
     videoEl().pause();
     seekTo((found ? found.word.start : doubt.start) + 0.01);
@@ -186,7 +188,8 @@ function refreshCueMarks() {
 
 // Petits points orange sur la frise, sous la vidéo.
 function renderDoubtMarks() {
-  const duration = studio.video ? studio.video.duration : 0;
+  const duration = studio.player ? studio.player.duration : 0;
+
   $("timeline-doubts").replaceChildren(...(duration ? review.doubts.map((doubt) => {
     const mark = el("span");
     mark.style.left = `${Math.min(100, (doubt.start / duration) * 100)}%`;
@@ -248,7 +251,9 @@ async function applyChanges(changes) {
     await makeCues();
     return;
   }
+  pushUndo(); // les sous-titres corrigés à la main changent : on pourra revenir en arrière
   for (const change of changes) {
+
     const old = new Set(change.ids);
     let placed = false;
     for (const cue of studio.cues) {
@@ -299,7 +304,8 @@ function reviewCueEdited(ids) {
 // Réécoute le passage, avec une seconde avant pour comprendre la phrase.
 function listen() {
   const doubt = review.doubts[review.current];
-  if (!doubt || !studio.video || studio.broken) return;
+  if (!doubt || !studio.player || studio.broken) return;
+
   const start = Math.max(0, doubt.start - 1);
   seekTo(start);
   review.listening = { start, end: doubt.end + 0.5 };
@@ -405,8 +411,9 @@ function initReview() {
   });
   videoEl().addEventListener("timeupdate", stopListening);
   videoEl().addEventListener("error", () => {
-    if (studio.video) $("review-listen").hidden = true; // vidéo illisible dans l'aperçu
+    if (studio.player) $("review-listen").hidden = true; // fichier illisible dans la page
   });
+
   loadLexicon();
 }
 

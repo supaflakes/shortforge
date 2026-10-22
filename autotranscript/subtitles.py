@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
+
 
 from .exporters import Cue, CueWord
 from .fonts import all_fonts, get_font, text_width
@@ -38,6 +39,9 @@ WORD_BOX_SPACE_SHARE = 0.45  # sur les côtés, au plus cette part d'une espace 
 WORD_BOX_RADIUS = 0.2  # arrondi des coins du surligneur, idem
 
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+# Une couleur de texte par personne (claires : lisibles sur une vidéo).
+SPEAKER_COLORS = ("#FFFFFF", "#FFE14D", "#4DE1FF", "#9BFF4D", "#FF8AD8", "#FFB347", "#B39DFF", "#7DFFC8")
+
 
 
 @dataclass
@@ -58,6 +62,9 @@ class SubtitleStyle:
     animation: str = "pop"
     reveal: bool = False  # les mots apparaissent un par un, quand ils sont prononcés
     usable_width: float = 0.86  # part de la largeur que le texte peut occuper
+    by_speaker: bool = False  # une couleur de texte par personne qui parle
+    speaker_colors: list = field(default_factory=lambda: list(SPEAKER_COLORS))
+
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "SubtitleStyle":
@@ -74,11 +81,17 @@ class SubtitleStyle:
         style.outline = clamp(float(style.outline), 0.0, 0.4)
         style.box_opacity = clamp(float(style.box_opacity), 0.0, 1.0)
         style.usable_width = clamp(float(style.usable_width), 0.3, 1.0)
-        for name in ("uppercase", "shadow", "box", "reveal"):
+        for name in ("uppercase", "shadow", "box", "reveal", "by_speaker"):
             setattr(style, name, bool(getattr(style, name)))
         for name in ("color", "outline_color", "box_color", "highlight_color"):
             if not COLOR.match(str(getattr(style, name))):
                 setattr(style, name, getattr(default, name))
+        given = style.speaker_colors if isinstance(style.speaker_colors, (list, tuple)) else []
+        style.speaker_colors = [
+            str(given[i]) if i < len(given) and COLOR.match(str(given[i])) else SPEAKER_COLORS[i]
+            for i in range(len(SPEAKER_COLORS))
+        ]
+
         if style.highlight not in HIGHLIGHTS:
             style.highlight = default.highlight
         if style.animation not in ANIMATIONS:
@@ -144,6 +157,14 @@ def _clean_text(text: str) -> str:
 
 def shown_text(text: str, style: SubtitleStyle) -> str:
     return text.upper() if style.uppercase else text
+
+
+def cue_color(cue: Cue, style: SubtitleStyle) -> str:
+    """Couleur du texte d'un sous-titre : celle de la personne qui parle, si demandé."""
+    if style.by_speaker and cue.speaker is not None:
+        return style.speaker_colors[cue.speaker % len(style.speaker_colors)]
+    return style.color
+
 
 
 def _side_margin(style: SubtitleStyle) -> float:
@@ -266,13 +287,16 @@ def _box_alpha(style: SubtitleStyle) -> int:
     return round((1 - style.box_opacity) * 255)
 
 
-def _event_text(words: list[str], spoken: int, style: SubtitleStyle, elapsed_ms: int) -> str:
+def _event_text(words: list[str], spoken: int, style: SubtitleStyle, elapsed_ms: int,
+                color: str | None = None) -> str:
     """Texte d'un moment du sous-titre, pendant que le mot n° `spoken` est
     prononcé (-1 = aucun) : ce mot est mis en couleur (et agrandi) ; avec
     « mots un par un », les mots suivants sont cachés, mais gardent leur place.
-    `elapsed_ms` : temps écoulé depuis l'apparition du sous-titre."""
+    `elapsed_ms` : temps écoulé depuis l'apparition du sous-titre ; `color` :
+    couleur du texte (celle du style par défaut)."""
     pop_ms = elapsed_ms if style.animation == "pop" else None
-    base = ass_color(style.color)
+    base = ass_color(color or style.color)
+
     parts = []
     for i, word in enumerate(words):
         is_active = i == spoken and style.highlight in ("color", "scale")
@@ -334,8 +358,10 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
         head = (f"\\an5\\pos({x:.1f},{y:.1f})\\fs{em * font.line_height:.2f}"
                 f"\\bord{border:.2f}\\shad{shadow:.2f}")
         words = [shown_text(w.text, style) for w in cue.words] or [shown_text(cue.text, style)]
+        color = cue_color(cue, style)
 
         # Un moment par mot (du début du mot au début du suivant) pour mettre
+
         # en valeur le mot prononcé ou faire apparaître les mots un par un,
         # sinon un seul moment.
         if (style.highlight == "none" and not style.reveal) or not cue.words:
@@ -351,17 +377,18 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
                 continue  # mot trop court pour être affiché seul
             elapsed = (start - appear) * 10
             tags = head + (_fade_tags(style, elapsed) if style.animation == "fade" else "")
-            text = _event_text(words, spoken, style, elapsed)
+            text = _event_text(words, spoken, style, elapsed, color)
             lines.append(f"Dialogue: 0,{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,,"
                          f"{{{tags}}}{text}")
             if style.highlight == "box" and spoken >= 0:
                 lines.extend(_word_box_events(words, spoken, style, em, x, y, head,
-                                              max(start, appear + intro_ms(style) // 10), end, appear))
+                                              max(start, appear + intro_ms(style) // 10), end, appear, color))
     return "\n".join(lines) + "\n"
 
 
 def _word_box_events(words: list[str], spoken: int, style: SubtitleStyle, em: float, x: float, y: float,
-                     head: str, start: int, end: int, appear: int) -> list[str]:
+                     head: str, start: int, end: int, appear: int, color: str | None = None) -> list[str]:
+
     """Surligneur derrière le mot prononcé, de `start` à `end` (centièmes de
     seconde) : le fond arrondi (calque 1), puis le texte de la ligne redessiné
     par-dessus, mais seulement dans le fond, sans contour ni ombre : c'est le
@@ -374,7 +401,8 @@ def _word_box_events(words: list[str], spoken: int, style: SubtitleStyle, em: fl
     shape = _rounded_rect(x0, y0, x1, y1, WORD_BOX_RADIUS * em)
     clip = f"\\clip({math.floor(x0)},{math.floor(y0)},{math.ceil(x1)},{math.ceil(y1)})"
     no_line_box = "\\4a&HFF&" if style.box else ""  # le fond de toute la ligne est déjà dessous
-    text = _event_text(words, spoken, style, (start - appear) * 10)
+    text = _event_text(words, spoken, style, (start - appear) * 10, color)
+
     return [
         f"Dialogue: 1,{when},{{\\an7\\pos(0,0)\\bord0\\shad0\\1c{ass_color(style.highlight_color)}\\p1}}{shape}",
         f"Dialogue: 2,{when},{{{head}\\bord0\\shad0{clip}{no_line_box}}}{text}",

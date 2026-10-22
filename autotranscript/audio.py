@@ -70,3 +70,16 @@ def decode_audio(
     if on_progress:
         on_progress(1.0)
     return audio
+
+
+def peaks(audio: np.ndarray, columns: int = 1200) -> list[int]:
+    """Forme d'onde résumée : le volume le plus fort de chaque tranche du son,
+    de 0 à 100 (100 = le passage le plus fort du fichier), pour la frise de la page."""
+    total = len(audio)
+    if total == 0:
+        return []
+    columns = max(1, min(columns, total))
+    size = -(-total // columns)  # taille d'une tranche, arrondie au-dessus
+    maxima = [float(np.abs(audio[i * size:(i + 1) * size]).max(initial=0.0)) for i in range(columns)]
+    loudest = max(maxima) or 1.0
+    return [int(round(min(value / loudest, 1.0) * 100)) for value in maxima]

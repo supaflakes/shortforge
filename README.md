@@ -18,6 +18,10 @@ Ce que l'application sait faire :
   vous les validez ou les corrigez en un clic, partout à la fois si besoin ;
 - retenir vos **noms propres et mots rares** (lexique), pour que Whisper les écrive
   correctement (« Hotuarii » plutôt que « Hotu Ali ») ;
+- **réécouter** le fichier dans l'application (forme d'onde, lecture au clavier), **rechercher**
+  un mot ou une phrase et aller directement à ce moment ;
+- garder un **historique** des transcriptions, pour rouvrir un texte sans refaire le calcul ;
+
 - exporter le texte en :
   - **Texte** (`.txt`) ;
   - **Word** (`.docx`) ;
@@ -87,9 +91,14 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 6. Une fois terminé :
    - pour une **vidéo**, l'éditeur de sous-titres s'affiche (voir la partie 4). Le texte
      s'exporte avec le bouton **« Exporter le texte »**, en haut ;
-   - pour un **fichier audio**, l'export du texte s'affiche directement.
+   - pour un **fichier audio**, le lecteur (la forme d'onde du son, avec un trait de couleur
+     par personne) s'affiche au-dessus du texte, et l'export du texte à droite.
 
-   Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 5).
+   Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 5),
+   et la loupe en haut à gauche (ou **Ctrl+F**) cherche un mot ou une phrase dans le texte :
+   chaque passage trouvé est affiché avec son horaire, cliquez dessus (ou Entrée) pour y
+   aller.
+
 
    Pour exporter le texte : donnez un nom à chaque personne si vous le souhaitez, choisissez
    le format, regardez l'aperçu, puis cliquez sur **Enregistrer** et choisissez où ranger
@@ -98,6 +107,18 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 
 > Astuce : si deux « personnes » sont en réalité la même, donnez-leur le même nom : leurs
 > répliques seront fusionnées.
+
+**Transcriptions récentes.** Le texte de chaque transcription est gardé sur votre ordinateur
+(les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Ouvrir une
+transcription affiche à nouveau le texte, les mots à vérifier, les noms des personnes et les
+exports, sans refaire le calcul. Le fichier audio ou vidéo, lui, n'est gardé que pour les
+trois dernières transcriptions et jusqu'à la fermeture de l'application : une transcription
+plus ancienne s'ouvre « texte seul » (pas de lecture, pas de création de vidéo). La croix
+retire une transcription de la liste et de l'ordinateur.
+
+**Thème.** L'application suit le réglage clair ou sombre de votre ordinateur. Le bouton en
+haut à droite de l'accueil permet de forcer le thème clair ou sombre.
+
 
 ## 4. Sous-titres incrustés dans la vidéo
 
@@ -119,19 +140,26 @@ deux : la vidéo à gauche, les réglages à droite.
   (boutons − et + ; 2 à 4 pour un style TikTok), la ponctuation, les pauses. Les
   sous-titres sont refaits aussitôt ; après des corrections à la main, cliquez plutôt sur
   **« Recréer »** (vos corrections seront remplacées, l'application le demande avant).
-  Dessous, la liste : le sous-titre en cours est surligné, avec le mot prononcé en couleur,
-  et un point de couleur devant l'horaire indique la personne qui parle. Cliquez sur un
-  texte pour le corriger (ses horaires apparaissent alors aussi), sur l'horaire pour aller
-  à ce moment.
-  Les icônes à droite coupent le sous-titre en deux, le fusionnent avec le suivant ou le
-  suppriment. Un sous-titre ne déborde jamais de l'image.
+  Dessous, la ligne **Personnes** (si les personnes sont distinguées) : une couleur et un
+  nom par personne ; le nom sert aussi aux exports du texte. Puis la liste : le sous-titre
+  en cours est surligné, avec le mot prononcé en couleur ; un point de couleur devant
+  l'horaire indique la personne qui parle, et son nom apparaît quand la personne change.
+  Cliquez sur un texte pour le corriger (ses horaires apparaissent alors aussi), sur
+  l'horaire pour aller à ce moment. Les icônes à droite coupent le sous-titre en deux, le
+  fusionnent avec le suivant ou le suppriment. Un sous-titre ne déborde jamais de l'image.
+  Les flèches en bas (ou **Ctrl+Z** / **Ctrl+Maj+Z**) annulent et rétablissent chaque
+  modification des sous-titres, y compris un nouveau découpage.
+
 - **Onglet Style** : des styles prêts à l'emploi (*Hormozi*, *MrBeast*, *Surligneur*,
   *Mot à mot*, *Néon*, *Marqueur*, *Fond noir*, *Impact*), puis la police (8 au choix), la
   taille, la hauteur à l'écran, les couleurs, le contour, l'ombre ou un fond derrière le
   texte. Le **mot prononcé** peut s'afficher en couleur, en couleur et un peu plus gros,
   ou sur un fond de couleur arrondi (**« Surligneur »**). Avec **« Mots un par un »**,
   chaque mot apparaît au moment où il est prononcé. Chaque sous-titre peut apparaître en
-  **« pop »** ou en fondu. Le style est mémorisé pour la prochaine fois.
+  **« pop »** ou en fondu. Avec **« Une couleur de texte par personne »** (quand les
+  personnes sont distinguées), le texte prend la couleur de la personne qui parle, réglable
+  pour chacune : pratique pour une interview. Le style est mémorisé pour la prochaine fois.
+
 
 Cliquez ensuite sur **« Créer la vidéo »** (en haut à droite), puis sur **« Enregistrer la vidéo »**. La vidéo
 garde la même taille, le même nombre d'images par seconde et le son d'origine. Elle est
@@ -221,6 +249,10 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
 - **Où sont les modèles ?** Dans le dossier `modeles` de l'application. Vous pouvez les
   supprimer depuis l'application pour libérer de la place (sauf pendant une transcription
   qui l'utilise).
+- **Où est l'historique ?** Dans le dossier `historique` des données de l'application
+  (`%LOCALAPPDATA%\Auto Transcript` sous Windows), un fichier par transcription. Il ne
+  contient que le texte, pas le son ni la vidéo.
+
 - **Fichier abîmé** : si un morceau du fichier audio ou vidéo est illisible, il est ignoré
   et le reste est transcrit normalement.
 - **Séparation des voix** : un petit modèle (47 Mo) est téléchargé automatiquement la première
@@ -277,13 +309,16 @@ Organisation du code (dossier `autotranscript/`) :
 | `engine.py` | Transcription avec Whisper |
 | `diarize.py` | Séparation des voix |
 | `transcript.py` | Mots, personnes, répliques et paragraphes |
-| `review.py` | Mots à vérifier, corrections et lexique |
+| `review.py` | Mots à vérifier, corrections, lexique et recherche dans le texte |
+| `history.py` | Historique des transcriptions (texte gardé sur l'ordinateur) |
+
 | `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt`, découpage en sous-titres |
 | `subtitles.py` | Style et effets des sous-titres incrustés, fichier `.ass` |
 | `fonts.py` | Polices des sous-titres et largeur du texte |
 | `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan |
-| `server.py`, `static/` | Serveur local et interface (`studio.js` : éditeur de sous-titres ; `review.js` : mots à vérifier et lexique ; `frame.js` : boutons et bords de la fenêtre) |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, recherche ; `review.js` : mots à vérifier et lexique ; `frame.js` : boutons et bords de la fenêtre) |
+
 | `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtre « Enregistrer sous » |
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions

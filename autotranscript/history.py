@@ -1,0 +1,179 @@
+"""Historique des transcriptions : le texte de chaque transcription est gardé sur
+l'ordinateur pour pouvoir le rouvrir plus tard, sans refaire le calcul.
+
+Le fichier audio ou vidéo, lui, n'est pas gardé (il peut peser plusieurs Go) :
+une transcription rouverte permet d'exporter et de corriger le texte, et de
+préparer les sous-titres, mais pas de créer la vidéo sous-titrée.
+
+Chaque transcription est rangée dans le dossier « historique » des données de
+l'application (« <id>.json »), et le fichier « index.json » en garde la liste.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Optional
+
+from .desktop import data_dir
+from .transcript import Transcript, Word
+
+MAX_ENTRIES = 30
+VERSION = 1
+
+_lock = threading.Lock()
+
+
+def history_dir() -> Path:
+    folder = data_dir() / "historique"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def entry_path(job_id: str) -> Path:
+    return history_dir() / f"{job_id}.json"
+
+
+# --------------------------------------------------------------------------
+# Transcription ↔ JSON
+# --------------------------------------------------------------------------
+
+
+def transcript_to_dict(transcript: Transcript) -> dict:
+    return {
+        "source_name": transcript.source_name,
+        "language": transcript.language,
+        "duration": transcript.duration,
+        "model_name": transcript.model_name,
+        "has_speakers": transcript.has_speakers,
+        "warnings": list(transcript.warnings),
+        "speech_regions": [[round(a, 3), round(b, 3)] for a, b in transcript.speech_regions],
+        "peaks": list(transcript.peaks),
+        "next_id": transcript.next_id,
+        # Un mot : début, fin, texte, passage, personne, confiance, vérifié, numéro.
+        "words": [
+            [round(w.start, 3), round(w.end, 3), w.text, w.segment, w.speaker, round(w.probability, 3),
+             w.checked, w.id]
+            for w in transcript.words
+        ],
+    }
+
+
+def transcript_from_dict(data: dict) -> Transcript:
+    words = [
+        Word(start=float(w[0]), end=float(w[1]), text=str(w[2]), segment=int(w[3]),
+             speaker=None if w[4] is None else int(w[4]), probability=float(w[5]),
+             checked=bool(w[6]), id=int(w[7]))
+        for w in data.get("words", [])
+    ]
+    transcript = Transcript(
+        source_name=str(data.get("source_name", "transcription")),
+        language=str(data.get("language", "")),
+        duration=float(data.get("duration", 0.0)),
+        model_name=str(data.get("model_name", "")),
+        words=words,
+        has_speakers=bool(data.get("has_speakers", False)),
+        warnings=[str(w) for w in data.get("warnings", [])],
+        speech_regions=[(float(a), float(b)) for a, b in data.get("speech_regions", [])],
+        peaks=[int(p) for p in data.get("peaks", [])],
+    )
+    transcript.next_id = max(int(data.get("next_id", 0)), *(w.id + 1 for w in words), 0)
+    return transcript
+
+
+# --------------------------------------------------------------------------
+# Enregistrement et liste
+# --------------------------------------------------------------------------
+
+
+def _write_json(path: Path, data: dict) -> None:
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _read_index() -> list[dict]:
+    try:
+        data = json.loads((history_dir() / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [e for e in data if isinstance(e, dict) and e.get("id")] if isinstance(data, list) else []
+
+
+def _write_index(entries: list[dict]) -> None:
+    _write_json(history_dir() / "index.json", entries)
+
+
+def summary(job) -> dict:
+    """Ce que la page affiche dans la liste des transcriptions récentes."""
+    transcript = job.transcript
+    return {
+        "id": job.id,
+        "name": job.source_name,
+        "created_at": job.created_at,
+        "duration": transcript.duration,
+        "word_count": len(transcript.words),
+        "language": transcript.language,
+        "has_speakers": transcript.has_speakers,
+        "speakers": len(transcript.speakers),
+        "kind": "video" if job.video is not None else "audio",
+        "model_name": transcript.model_name,
+    }
+
+
+def save(job) -> None:
+    """Enregistre (ou met à jour) une transcription terminée."""
+    if job.transcript is None:
+        return
+    entry = {
+        "version": VERSION,
+        "id": job.id,
+        "name": job.source_name,
+        "created_at": job.created_at,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
+        "model_id": job.options.model_id,
+        "video": asdict(job.video) if job.video is not None else None,
+        "audio": asdict(job.audio) if job.audio is not None else None,
+        "names": {str(k): v for k, v in job.names.items()},
+        "transcript": transcript_to_dict(job.transcript),
+    }
+    with _lock:
+        _write_json(entry_path(job.id), entry)
+        entries = [e for e in _read_index() if e["id"] != job.id]
+        entries.insert(0, summary(job))
+        entries.sort(key=lambda e: -float(e.get("created_at", 0)))
+        for old in entries[MAX_ENTRIES:]:
+            entry_path(old["id"]).unlink(missing_ok=True)
+        _write_index(entries[:MAX_ENTRIES])
+
+
+def list_entries() -> list[dict]:
+    """Les transcriptions enregistrées, la plus récente d'abord."""
+    with _lock:
+        entries = [e for e in _read_index() if entry_path(e["id"]).exists()]
+    return entries
+
+
+def load(job_id: str) -> Optional[dict]:
+    if not job_id or not all(ch.isalnum() for ch in job_id):
+        return None
+    try:
+        data = json.loads(entry_path(job_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("transcript") else None
+
+
+def delete(job_id: str) -> None:
+    with _lock:
+        entry_path(job_id).unlink(missing_ok=True)
+        _write_index([e for e in _read_index() if e["id"] != job_id])
+
+
+def stamp() -> float:
+    return time.time()

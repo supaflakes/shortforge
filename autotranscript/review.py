@@ -347,8 +347,54 @@ def describe(words: list[Word], lexicon: list[str]) -> list[dict]:
 
 
 # --------------------------------------------------------------------------
+# Recherche dans le texte
+# --------------------------------------------------------------------------
+
+SEARCH_CONTEXT = 5  # mots montrés avant et après un passage trouvé
+SEARCH_LIMIT = 200
+
+
+def search(words: list[Word], query: str, limit: int = SEARCH_LIMIT) -> list[dict]:
+    """Passages qui correspondent à `query` (majuscules, accents et ponctuation
+    ignorés), dans l'ordre du texte.
+
+    Un seul mot cherché est trouvé aussi à l'intérieur d'un mot (« papeet »
+    trouve « Papeete »). Plusieurs mots doivent se suivre ; le dernier peut être
+    incomplet (« fare u » trouve « Fare Ute »).
+    """
+    wanted = [normalize(t) for t in query.split()]
+    wanted = [t for t in wanted if t]
+    if not wanted:
+        return []
+    keys = [normalize(w.text) for w in words]
+    size = len(wanted)
+    found: list[dict] = []
+    for first in range(len(words) - size + 1):
+        if size == 1:
+            ok = wanted[0] in keys[first]
+        else:
+            ok = all(keys[first + k] == wanted[k] for k in range(size - 1)) and \
+                keys[first + size - 1].startswith(wanted[-1])
+        if not ok:
+            continue
+        last = first + size
+        found.append({
+            "ids": [w.id for w in words[first:last]],
+            "start": round(words[first].start, 3),
+            "end": round(words[last - 1].end, 3),
+            "before": join_words(words[max(0, first - SEARCH_CONTEXT):first]),
+            "text": join_words(words[first:last]),
+            "after": join_words(words[last:last + SEARCH_CONTEXT]),
+        })
+        if len(found) >= limit:
+            break
+    return found
+
+
+# --------------------------------------------------------------------------
 # Corrections
 # --------------------------------------------------------------------------
+
 
 
 class PassageChanged(ValueError):

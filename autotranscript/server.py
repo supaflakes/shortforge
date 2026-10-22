@@ -7,6 +7,7 @@ depuis Internet ou depuis le réseau local.
 from __future__ import annotations
 
 import contextlib
+import traceback
 import urllib.parse
 from pathlib import Path
 
@@ -19,7 +20,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, models, review, subtitles, video
+from . import __version__, history, models, review, subtitles, video
+
 from .exporters import (
     FORMATS,
     SUBTITLE_PAUSE,
@@ -154,12 +156,20 @@ async def create_job(request: Request) -> Response:
 
 
 def _job_or_404(request: Request) -> Job | None:
-    return jobs.get(request.path_params["job_id"])
+    job_id = request.path_params["job_id"]
+    return jobs.get(job_id) or jobs.restore(job_id)  # ou rouverte depuis l'historique
 
 
 def _result(job: Job) -> dict:
     transcript = job.transcript
     blocks = speaker_blocks(transcript.words, lambda s: str(s))
+    has_file = job.input_path.exists()  # le fichier audio ou vidéo est-il encore là ?
+    media = None
+    if job.video is not None:
+        media = {**job.video.to_dict(), "playable": job.video.browser_playable and has_file}
+    audio = None
+    if job.audio is not None:
+        audio = {**job.audio.to_dict(), "playable": job.audio.browser_playable and has_file}
     return {
         "language": transcript.language,
         "language_name": language_name(transcript.language),
@@ -167,13 +177,18 @@ def _result(job: Job) -> dict:
         "model_name": transcript.model_name,
         "has_speakers": transcript.has_speakers,
         "speakers": transcript.speakers,
+        "names": {str(k): v for k, v in job.names.items()},
         "word_count": len(transcript.words),
         "warnings": transcript.warnings,
         "blocks": [
-            {"speaker": b.speaker, "start": b.start, "text": b.text} for b in blocks
+            {"speaker": b.speaker, "start": b.start, "end": b.end, "text": b.text} for b in blocks
         ],
-        "video": job.video.to_dict() if job.video else None,
+        "peaks": transcript.peaks,
+        "video": media,
+        "audio": audio,
+        "has_file": has_file,
     }
+
 
 
 async def job_status(request: Request) -> Response:
@@ -209,6 +224,65 @@ async def cancel_job(request: Request) -> Response:
         return _error("Transcription introuvable.", 404)
     job.cancel_event.set()
     return JSONResponse({"ok": True})
+
+
+async def set_names(request: Request) -> Response:
+    """Noms donnés aux personnes (« Personne 1 » → « Marie »), gardés avec la transcription."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    try:
+        body = await request.json()
+        names = {int(k): str(v).strip()[:60] for k, v in (body.get("names") or {}).items()}
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Noms invalides : {exc}")
+    job.names = {k: v for k, v in names.items() if v}
+    await run_in_threadpool(_remember, job)
+    return JSONResponse({"names": {str(k): v for k, v in job.names.items()}})
+
+
+def _remember(job: Job) -> None:
+    """Met à jour l'historique (corrections, noms des personnes)."""
+    if job.status == "termine":
+        try:
+            history.save(job)
+        except Exception:  # disque plein, dossier en lecture seule… : le texte reste en mémoire
+            traceback.print_exc()
+
+
+
+async def search_job(request: Request) -> Response:
+    """Passages du texte qui correspondent à « q », avec leurs horaires."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    query = request.query_params.get("q", "")[:200]
+    words = list(job.transcript.words)
+    matches = await run_in_threadpool(review.search, words, query)
+    return JSONResponse({"matches": matches})
+
+
+# --------------------------------------------------------------------------
+# Historique des transcriptions
+# --------------------------------------------------------------------------
+
+
+async def list_history(request: Request) -> Response:
+    entries = await run_in_threadpool(history.list_entries)
+    for entry in entries:
+        job = jobs.get(entry["id"])
+        entry["has_file"] = job is not None and job.input_path.exists()
+    return JSONResponse({"entries": entries})
+
+
+async def delete_history(request: Request) -> Response:
+    job_id = request.path_params["job_id"]
+    await run_in_threadpool(history.delete, job_id)
+    job = jobs.get(job_id)
+    if job is not None and job.status in ("termine", "erreur", "annule"):
+        jobs.discard(job)
+    return JSONResponse({"ok": True})
+
 
 
 def _export_options(body: dict) -> ExportOptions:
@@ -332,9 +406,11 @@ async def review_doubt(request: Request) -> Response:
     except OSError as exc:
         return _error(f"Le lexique n'a pas pu être enregistré : {exc}", 500)
 
+    await run_in_threadpool(_remember, job)
     # Nouveaux mots tels qu'affichés dans les sous-titres (avec ou sans ponctuation).
     no_punctuation = bool(body.get("remove_punctuation", False))
     data = await _doubts(job)
+
     data["changes"] = [
         {"ids": old, "words": [
             {"id": w.id, "start": round(w.start, 3), "end": round(w.end, 3),
@@ -361,7 +437,9 @@ async def list_fonts(request: Request) -> Response:
         ],
         "default_style": SubtitleStyle().to_dict(),
         "presets": subtitles.PRESETS,
+        "speaker_colors": list(subtitles.SPEAKER_COLORS),
         "constants": {
+
             "highlight_scale": subtitles.HIGHLIGHT_SCALE,
             "pop_scales": subtitles.POP_SCALES,
             "pop_step_ms": subtitles.POP_STEP_MS,
@@ -428,9 +506,24 @@ async def video_file(request: Request) -> Response:
     return FileResponse(job.input_path, media_type=_video_type(job.input_path))
 
 
+async def media_file(request: Request) -> Response:
+    """Le fichier audio ou vidéo d'origine, pour le lecteur de la page."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None or not job.input_path.exists():
+        return _error("Le fichier n'est plus disponible : relancez la transcription.", 404)
+    return FileResponse(job.input_path, media_type=_video_type(job.input_path))
+
+
+MEDIA_TYPES = {
+    ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska", ".mp4": "video/mp4",
+    ".m4v": "video/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac",
+    ".flac": "audio/flac", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".weba": "audio/webm",
+}
+
+
 def _video_type(path: Path) -> str:
-    return {".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska"}.get(
-        path.suffix.lower(), "video/mp4")
+    return MEDIA_TYPES.get(path.suffix.lower(), "video/mp4")
+
 
 
 async def video_frame(request: Request) -> Response:
@@ -539,7 +632,13 @@ routes = [
     Route("/api/jobs", create_job, methods=["POST"]),
     Route("/api/jobs/{job_id}", job_status),
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
+    Route("/api/jobs/{job_id}/names", set_names, methods=["POST"]),
+    Route("/api/jobs/{job_id}/search", search_job),
+    Route("/api/jobs/{job_id}/media", media_file),
+    Route("/api/history", list_history),
+    Route("/api/history/{job_id}", delete_history, methods=["DELETE"]),
     Route("/api/jobs/{job_id}/export", export_job, methods=["POST"]),
+
     Route("/api/lexicon", get_lexicon, methods=["GET"]),
     Route("/api/lexicon", set_lexicon, methods=["POST"]),
     Route("/api/jobs/{job_id}/review", job_doubts, methods=["GET"]),
