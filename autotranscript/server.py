@@ -34,8 +34,8 @@ from .exporters import (
 from .fonts import DEFAULT_WIDTH, all_fonts
 from .jobs import Job, JobManager, JobOptions
 from .languages import LANGUAGES, language_name
-from .subtitles import SubtitleStyle, cues_from_json, max_text_width, measure_for
-from .transcript import speaker_blocks
+from .subtitles import SubtitleStyle, cue_to_json, cues_from_json, max_text_width, measure_for
+from .transcript import Word, speaker_blocks
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 API_HEADER = "x-auto-transcript"
@@ -137,6 +137,16 @@ async def create_job(request: Request) -> Response:
         hotwords=review.hotwords(review.load_lexicon()),
     )
 
+    # Fenêtre de l'application : le fichier est lu directement là où il est
+    # (pas de copie, et la transcription rouverte plus tard retrouvera sa vidéo).
+    source = _source_path(params.get("path", ""))
+    if params.get("path") and source is None:
+        return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
+    if source is not None:
+        job = jobs.create(source.name, options, source)
+        jobs.start(job)
+        return JSONResponse({"id": job.id})
+
     job = jobs.create(name, options)
     job.stage = "Réception du fichier…"
     try:
@@ -153,6 +163,37 @@ async def create_job(request: Request) -> Response:
 
     jobs.start(job)
     return JSONResponse({"id": job.id})
+
+
+def _source_path(value: str) -> Path | None:
+    """Chemin d'un fichier de l'ordinateur donné par la fenêtre de l'application
+    (None s'il est vide, introuvable ou si ce n'est pas un fichier)."""
+    if not value:
+        return None
+    try:
+        path = Path(value).expanduser()
+        if not path.is_absolute() or not path.is_file() or path.stat().st_size == 0:
+            return None
+        return path.resolve()
+    except (OSError, ValueError):
+        return None
+
+
+async def file_info(request: Request) -> Response:
+    """Durée et nature (audio ou vidéo) d'un fichier de l'ordinateur, avant de
+    lancer la transcription (fenêtre de l'application)."""
+    source = _source_path(request.query_params.get("path", ""))
+    if source is None:
+        return _error("Fichier introuvable.", 404)
+
+    def describe() -> dict:
+        info = video.probe(source)
+        audio = None if info is not None else video.probe_audio(source)
+        duration = info.duration if info is not None else (audio.duration if audio is not None else 0.0)
+        return {"name": source.name, "size": source.stat().st_size, "duration": duration,
+                "kind": "video" if info is not None else "audio", "readable": info is not None or audio is not None}
+
+    return JSONResponse(await run_in_threadpool(describe))
 
 
 def _job_or_404(request: Request) -> Job | None:
@@ -187,6 +228,10 @@ def _result(job: Job) -> dict:
         "video": media,
         "audio": audio,
         "has_file": has_file,
+        "source_path": str(job.source_path) if job.source_path is not None else None,
+        # Sous-titres corrigés à la main et style, gardés avec la transcription.
+        "cues": [cue_to_json(c) for c in job.cues] if job.cues is not None else None,
+        "style": job.style,
     }
 
 
@@ -241,8 +286,34 @@ async def set_names(request: Request) -> Response:
     return JSONResponse({"names": {str(k): v for k, v in job.names.items()}})
 
 
+async def set_cues(request: Request) -> Response:
+    """Sous-titres corrigés à la main et style, gardés avec la transcription
+    (« cues » : liste, ou null quand il n'y a plus de correction ; « style »)."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise TypeError("corps invalide")
+        if "cues" in body:
+            cues = body["cues"]
+            if cues is None:
+                job.cues = None
+            else:
+                duration = max(job.video.duration if job.video else 0.0, job.transcript.duration)
+                job.cues = cues_from_json(list(cues), duration)
+        if "style" in body:
+            style = body["style"]
+            job.style = SubtitleStyle.from_dict(style).to_dict() if isinstance(style, dict) else None
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Sous-titres invalides : {exc}")
+    await run_in_threadpool(_remember, job)
+    return JSONResponse({"ok": True, "edited": job.cues is not None})
+
+
 def _remember(job: Job) -> None:
-    """Met à jour l'historique (corrections, noms des personnes)."""
+    """Met à jour l'historique (corrections, noms des personnes, sous-titres)."""
     if job.status == "termine":
         try:
             history.save(job)
@@ -271,7 +342,10 @@ async def list_history(request: Request) -> Response:
     entries = await run_in_threadpool(history.list_entries)
     for entry in entries:
         job = jobs.get(entry["id"])
-        entry["has_file"] = job is not None and job.input_path.exists()
+        source = entry.get("source_path")
+        entry["has_file"] = (job is not None and job.input_path.exists()) or (
+            isinstance(source, str) and _source_path(source) is not None  # fichier lu là où il est, toujours là
+        )
     return JSONResponse({"entries": entries})
 
 
@@ -380,7 +454,9 @@ async def job_doubts(request: Request) -> Response:
 
 
 async def review_doubt(request: Request) -> Response:
-    """Un mot à vérifier est juste (« check ») ou corrigé (« fix »)."""
+    """Un mot à vérifier est juste (« check ») ou corrigé (« fix ») ; un
+    sous-titre a été corrigé à la main (« edit », reporté dans le texte) ; une
+    correction est annulée ou rétablie (« restore »)."""
     job = _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
@@ -389,11 +465,20 @@ async def review_doubt(request: Request) -> Response:
         action = body.get("action")
         ids = [int(i) for i in body.get("ids") or []]
         everywhere = bool(body.get("everywhere", False))
+        no_punctuation = bool(body.get("remove_punctuation", False))
         changes = []
         if action == "fix":
             changes = review.fix(job.transcript, ids, str(body.get("text", "")), everywhere)
         elif action == "check":
             review.check(job.transcript, ids, everywhere)
+        elif action == "edit":
+            changes = review.edit(job.transcript, ids, str(body.get("text", "")), no_punctuation)
+        elif action == "restore":
+            for item in body.get("items") or []:
+                anchor = item.get("after")
+                review.restore(job.transcript, [int(i) for i in item.get("ids") or []],
+                               [dict(w) for w in item.get("words") or []],
+                               None if anchor is None else int(anchor))
         else:
             return _error("Action inconnue.")
         remember = str(body.get("remember") or "")
@@ -407,19 +492,27 @@ async def review_doubt(request: Request) -> Response:
         return _error(f"Le lexique n'a pas pu être enregistré : {exc}", 500)
 
     await run_in_threadpool(_remember, job)
-    # Nouveaux mots tels qu'affichés dans les sous-titres (avec ou sans ponctuation).
-    no_punctuation = bool(body.get("remove_punctuation", False))
     data = await _doubts(job)
-
-    data["changes"] = [
-        {"ids": old, "words": [
-            {"id": w.id, "start": round(w.start, 3), "end": round(w.end, 3),
-             "text": clean_subtitle_text(w.text, False, no_punctuation)}
-            for w in new
-        ]}
-        for old, new in changes
-    ]
+    data["changes"] = [_change_json(change, no_punctuation) for change in changes]
     return JSONResponse(data)
+
+
+def _change_json(change: review.Change, no_punctuation: bool) -> dict:
+    """Un passage remplacé, pour la page : les nouveaux mots tels qu'affichés
+    dans les sous-titres (avec ou sans ponctuation), et de quoi annuler ou
+    rétablir (les mots complets d'avant et d'après)."""
+    def shown(w: Word) -> dict:
+        return {"id": w.id, "start": round(w.start, 3), "end": round(w.end, 3),
+                "text": clean_subtitle_text(w.text, False, no_punctuation)}
+
+    return {
+        "ids": change.ids,
+        "words": [shown(w) for w in change.after],
+        "undo": {"ids": [w.id for w in change.after], "words": [review.word_record(w) for w in change.before],
+                 "after": change.anchor},
+        "redo": {"ids": change.ids, "words": [review.word_record(w) for w in change.after],
+                 "after": change.anchor},
+    }
 
 
 # --------------------------------------------------------------------------
@@ -465,17 +558,6 @@ def _video_job(request: Request) -> Job | None:
 NO_VIDEO = "La vidéo n'est plus disponible : relancez la transcription du fichier."
 
 
-def _cue_json(cue) -> dict:
-    return {
-        "start": round(cue.start, 3),
-        "end": round(cue.end, 3),
-        "text": cue.text,
-        "speaker": cue.speaker,
-        "words": [{"id": w.id, "start": round(w.start, 3), "end": round(w.end, 3), "text": w.text}
-                  for w in cue.words],
-    }
-
-
 async def make_cues(request: Request) -> Response:
     """Découpe la transcription en sous-titres, selon les réglages et le style."""
     job = _job_or_404(request)
@@ -490,7 +572,7 @@ async def make_cues(request: Request) -> Response:
     cues = await run_in_threadpool(
         build_cues, job.transcript, options, measure_for(style), max_text_width(style)
     )
-    return JSONResponse({"cues": [_cue_json(c) for c in cues]})
+    return JSONResponse({"cues": [cue_to_json(c) for c in cues]})
 
 
 def _edited(body: dict, job: Job):
@@ -546,6 +628,13 @@ async def video_frame(request: Request) -> Response:
     return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
+async def list_encoders(request: Request) -> Response:
+    """Encodeur de la carte graphique utilisable sur cet ordinateur (détecté
+    une fois, par un essai réel), pour l'option « Utiliser la carte graphique »."""
+    profile = await run_in_threadpool(video.hardware_encoder)
+    return JSONResponse({"hardware": profile, "name": video.hardware_name(profile)})
+
+
 async def start_render(request: Request) -> Response:
     job = _video_job(request)
     if job is None:
@@ -553,15 +642,17 @@ async def start_render(request: Request) -> Response:
     try:
         body = await request.json()
         cues, style = _edited(body, job)
+        hardware = bool(body.get("hardware", False))
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Réglages invalides : {exc}")
     if not cues:
         return _error("Il n'y a aucun sous-titre à incruster.")
+    profile = await run_in_threadpool(video.hardware_encoder) if hardware else None
     if job.render is not None:
         job.render.cancel_event.set()
         job.render.output_path.unlink(missing_ok=True)
     job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video))
-    job.render.start(job.input_path, job.work_dir, cues, style, job.video)
+    job.render.start(job.input_path, job.work_dir, cues, style, job.video, profile)
     return JSONResponse(job.render.to_dict())
 
 
@@ -633,6 +724,8 @@ routes = [
     Route("/api/jobs/{job_id}", job_status),
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
     Route("/api/jobs/{job_id}/names", set_names, methods=["POST"]),
+    Route("/api/jobs/{job_id}/cues", set_cues, methods=["PUT"]),
+    Route("/api/file-info", file_info),
     Route("/api/jobs/{job_id}/search", search_job),
     Route("/api/jobs/{job_id}/media", media_file),
     Route("/api/history", list_history),
@@ -644,6 +737,7 @@ routes = [
     Route("/api/jobs/{job_id}/review", job_doubts, methods=["GET"]),
     Route("/api/jobs/{job_id}/review", review_doubt, methods=["POST"]),
     Route("/api/fonts", list_fonts),
+    Route("/api/encoders", list_encoders),
     Route("/api/jobs/{job_id}/cues", make_cues, methods=["POST"]),
     Route("/api/jobs/{job_id}/video", video_file),
     Route("/api/jobs/{job_id}/frame", video_frame, methods=["POST"]),

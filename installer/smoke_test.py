@@ -81,6 +81,8 @@ def check_video(audio_path: str, model_id: str) -> None:
     assert job.status == "termine", f"échec : {job.status} {job.error}"
     assert job.video is not None and job.input_path.exists(), "la vidéo n'a pas été gardée"
     print(f"[ok] vidéo transcrite : {job.video}")
+    hardware = video.hardware_encoder()
+    print(f"[ok] carte graphique pour l'encodage : {video.hardware_name(hardware) or 'aucune (processeur)'}")
 
     for name, preset in PRESETS.items():
         style = SubtitleStyle.from_dict({k: v for k, v in preset.items() if k != "name"})

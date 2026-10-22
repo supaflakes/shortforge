@@ -19,10 +19,18 @@ const studio = {
   defaultStyle: null,
   style: null, // mêmes champs que SubtitleStyle (subtitles.py)
   styleVersion: 0, // change à chaque réglage : l'aperçu est redessiné
-  cues: [], // [{ start, end, text, speaker, words: [{ start, end, text }] }]
+  cues: [], // [{ start, end, text, speaker, words: [{ id, start, end, text, color }] }]
   edited: false, // le texte a été corrigé à la main
-  undo: [], // états précédents des sous-titres : [{ cues, edited }]
+  undo: [], // états précédents des sous-titres : [{ cues, edited, transcript }]
   redo: [], // états annulés, pour « Rétablir »
+  cuesDirty: false, // les sous-titres corrigés doivent être enregistrés avec la transcription
+  saveTimer: null,
+  saveFor: null, // transcription pour laquelle l'enregistrement est en attente
+  colorsIndex: -1, // sous-titre dont le panneau « mots en couleur » est ouvert
+  wordColor: "#FFE14D", // couleur choisie pour les mots (gardée d'une fois sur l'autre)
+  hardware: undefined, // encodeur de la carte graphique : { profile, name }, null si aucun, undefined avant la détection
+  useHardware: true, // réglage « Utiliser la carte graphique »
+  rendering: false, // une vidéo est en cours de création
   video: null, // { width, height, duration, fps, playable } (fichiers vidéo seulement)
   player: null, // { duration, playable, kind: "video" | "audio" } : le lecteur, pour tout fichier
   broken: false, // fichier illisible par le navigateur
@@ -171,14 +179,16 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // `active` : mot mis en couleur ; `spoken` : mot prononcé (avec « mots un par
 // un », les suivants sont cachés mais gardent leur place) ; `boxed` : mot sur
 // le surligneur, sans contour ni ombre (-1 = aucun).
-function fillText(textEl, words, active, spoken, boxed, em, style, shadow) {
+function fillText(textEl, words, active, spoken, boxed, em, style, shadow, colors = []) {
   const C = studio.constants;
   textEl.replaceChildren();
   words.forEach((word, i) => {
     const tspan = document.createElementNS(SVG_NS, "tspan");
     tspan.textContent = word + (i + 1 < words.length ? " " : "");
+    // Un mot mis en couleur à la main garde sa couleur, même prononcé (word_color de subtitles.py).
+    if (!shadow && colors[i]) tspan.setAttribute("fill", colors[i]);
     if (i === active) {
-      if (!shadow) tspan.setAttribute("fill", style.highlight_color);
+      if (!shadow && !colors[i]) tspan.setAttribute("fill", style.highlight_color);
       if (style.highlight === "scale") tspan.setAttribute("font-size", (em * C.highlight_scale).toFixed(2));
     }
     if (style.reveal && spoken >= 0 && i > spoken) tspan.setAttribute("visibility", "hidden");
@@ -216,6 +226,7 @@ function drawOverlay(force = false) {
   if (force || key !== studio.drawnKey) {
     studio.drawnKey = key;
     const words = cueWords(cue, style);
+    const colors = cue.words.map((w) => w.color || "");
     const baseline = cy - fs / 2 + font.ascent * em;
     const text = $("sub-text");
     const shadowText = $("sub-shadow-text");
@@ -226,7 +237,7 @@ function drawOverlay(force = false) {
       node.setAttribute("font-size", em.toFixed(2));
     }
     const boxedWord = boxed ? spoken : -1;
-    fillText(text, words, active, spoken, boxedWord, em, style, false);
+    fillText(text, words, active, spoken, boxedWord, em, style, false, colors);
     text.setAttribute("fill", cueColor(cue, style));
 
     // Surligneur : fond arrondi derrière le mot prononcé.
@@ -265,7 +276,7 @@ function drawOverlay(force = false) {
         node.setAttribute("stroke-width", (2 * outline).toFixed(2));
       }
       if (style.shadow) {
-        fillText(shadowText, words, active, spoken, boxedWord, em, style, true);
+        fillText(shadowText, words, active, spoken, boxedWord, em, style, true, colors);
         shadowText.setAttribute("fill", "#000");
         const offset = C.shadow_offset * em;
         shadowGroup.setAttribute("transform", `translate(${offset.toFixed(2)} ${offset.toFixed(2)})`);
@@ -479,15 +490,7 @@ function closeSubtitleEditor(save) {
   studio.editing = -1;
   const text = input.value.trim();
   if (!save || !cue || text === cue.text) return;
-  const ids = cueWordIds(cue);
-  pushUndo();
-  if (text) setCueText(cue, text);
-  else studio.cues.splice(index, 1); // texte vidé : sous-titre supprimé, comme dans la liste
-  const scroll = $("cue-list").scrollTop;
-  renderCueList();
-  $("cue-list").scrollTop = scroll;
-  reviewCueEdited(ids);
-  markEdited();
+  applyCueText(index, text); // texte vidé : sous-titre supprimé, comme dans la liste
 }
 
 // ---------------------------------------------------------------------------
@@ -634,6 +637,7 @@ function setStyle(style) {
   updateStyleLabels();
   updatePresetSelection();
   saveVideoPrefs();
+  scheduleCueSave(); // le style est aussi gardé avec la transcription
   hideExact();
   drawOverlay(true);
   updateShrinkNotice();
@@ -731,12 +735,17 @@ async function makeCues() {
     });
     const data = await response.json();
     if (request !== studio.cueRequest) return; // une demande plus récente est en cours
-    if (studio.edited) pushUndo(); // un nouveau découpage remplace des corrections : on pourra revenir
+    if (studio.edited) {
+      pushUndo(); // un nouveau découpage remplace des corrections : on pourra revenir
+      studio.cuesDirty = true; // plus de corrections : l'application le note
+    }
     studio.cues = data.cues;
     studio.edited = false;
+    studio.colorsIndex = -1;
     renderCueList();
     drawOverlay(true);
     updateShrinkNotice();
+    if (studio.cuesDirty) scheduleCueSave();
   } catch (error) {
     showError(error.message);
   }
@@ -744,11 +753,131 @@ async function makeCues() {
 
 function markEdited() {
   studio.edited = true;
+  studio.cuesDirty = true;
   studio.listWord = null; // le texte affiché dans la liste a pu changer
   hideExact();
   renderTimeline();
   drawOverlay(true);
   updateShrinkNotice();
+  scheduleCueSave();
+}
+
+// ---------------------------------------------------------------------------
+// Sous-titres corrigés et style, gardés avec la transcription (serveur et
+// historique) : à la réouverture, on retrouve son travail.
+// ---------------------------------------------------------------------------
+
+function scheduleCueSave() {
+  if (!state.jobId || !studio.video) return;
+  studio.saveFor = state.jobId;
+  clearTimeout(studio.saveTimer);
+  studio.saveTimer = setTimeout(saveCues, 700);
+}
+
+async function saveCues() {
+  clearTimeout(studio.saveTimer);
+  studio.saveTimer = null;
+  const jobId = studio.saveFor;
+  if (!jobId) return;
+  const body = { style: studio.style };
+  const wasDirty = studio.cuesDirty;
+  if (wasDirty) body.cues = studio.edited ? studio.cues : null; // null : plus de corrections
+  studio.cuesDirty = false;
+  try {
+    await api(`/api/jobs/${jobId}/cues`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    console.error(error);
+    if (wasDirty && jobId === state.jobId) studio.cuesDirty = true; // on réessaiera au prochain changement
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Texte d'un sous-titre corrigé à la main : reporté dans la transcription
+// (texte exporté), avec de quoi annuler (review.py : edit, restore).
+// ---------------------------------------------------------------------------
+
+// Nouveau texte tapé pour un sous-titre (dans la liste ou directement sur la
+// vidéo). Vide : le sous-titre est supprimé (ses mots restent dans le texte).
+function applyCueText(index, text) {
+  const cue = studio.cues[index];
+  if (!cue) return;
+  const ids = cueWordIds(cue);
+  const entry = pushUndo();
+  if (!text.trim()) {
+    studio.cues.splice(index, 1);
+    studio.colorsIndex = -1;
+    reviewCueEdited(ids); // les mots à vérifier de ce sous-titre ont été vus
+  } else {
+    setCueText(cue, text);
+    syncCueText(cue, ids, cue.text, entry);
+  }
+  const scroll = $("cue-list").scrollTop;
+  renderCueList();
+  $("cue-list").scrollTop = scroll;
+  markEdited();
+}
+
+async function syncCueText(cue, ids, text, entry) {
+  if (!ids.length || !state.jobId) return;
+  const jobId = state.jobId;
+  try {
+    const response = await api(`/api/jobs/${jobId}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "edit", ids, text, remove_punctuation: $("vc-punct").checked }),
+    });
+    const data = await response.json();
+    if (jobId !== state.jobId) return;
+    for (const change of data.changes) {
+      const sameIds = change.words.length === cue.words.length && change.words.every((w, i) => w.id === cue.words[i].id);
+      if (sameIds) continue; // corrigé mot pour mot : les mots gardent leur numéro
+      // Le nombre de mots a changé : les nouveaux mots (et leurs numéros) prennent la place.
+      cue.words = change.words.filter((w) => w.text).map((w) => {
+        const start = Math.min(Math.max(w.start, cue.start), cue.end);
+        return { id: w.id, start, end: Math.min(Math.max(w.end, start), cue.end), text: w.text };
+      });
+      cue.text = cue.words.map((w) => w.text).join(" ");
+      const index = studio.cues.indexOf(cue);
+      const item = $("cue-list").children[index];
+      if (item) item.replaceWith(cueItem(cue, index));
+      studio.cuesDirty = true;
+      scheduleCueSave();
+    }
+    attachTranscriptOps(entry, data.changes);
+    setDoubts(data);
+  } catch (error) {
+    showError(`La correction n'a pas pu être reportée dans le texte : ${error.message}`);
+    loadDoubts();
+  }
+}
+
+// Un état « annuler » retient aussi comment remettre le texte de la
+// transcription comme avant (undo) ou comme après (redo).
+function attachTranscriptOps(entry, changes) {
+  if (!entry || !changes || !changes.length) return;
+  const ops = entry.transcript || { undo: [], redo: [] };
+  ops.undo = [...changes].reverse().map((c) => c.undo).concat(ops.undo);
+  ops.redo = ops.redo.concat(changes.map((c) => c.redo));
+  entry.transcript = ops;
+}
+
+async function applyTranscriptOps(items) {
+  if (!items || !items.length || !state.jobId) return;
+  try {
+    const response = await api(`/api/jobs/${state.jobId}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "restore", items }),
+    });
+    setDoubts(await response.json());
+  } catch (error) {
+    showError(`Le texte n'a pas pu être remis comme avant : ${error.message}`);
+    loadDoubts();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -763,17 +892,23 @@ function snapshot() {
   return { cues: structuredClone(studio.cues), edited: studio.edited };
 }
 
+// Renvoie l'état enregistré : on peut y attacher ensuite de quoi annuler
+// dans la transcription (attachTranscriptOps).
 function pushUndo() {
-  studio.undo.push(snapshot());
+  const entry = snapshot();
+  studio.undo.push(entry);
   if (studio.undo.length > UNDO_LIMIT) studio.undo.shift();
   studio.redo = [];
   updateUndoButtons();
+  return entry;
 }
 
 function restoreSnapshot(saved) {
   studio.cues = saved.cues;
   studio.edited = saved.edited;
+  studio.cuesDirty = true;
   studio.listWord = null;
+  studio.colorsIndex = -1;
   closeSubtitleEditor(false);
   hideExact();
   const scroll = $("cue-list").scrollTop;
@@ -783,18 +918,23 @@ function restoreSnapshot(saved) {
   drawOverlay(true);
   updateShrinkNotice();
   updateUndoButtons();
+  scheduleCueSave();
 }
 
 function undoEdit() {
   if (!studio.undo.length) return;
-  studio.redo.push(snapshot());
-  restoreSnapshot(studio.undo.pop());
+  const entry = studio.undo.pop();
+  studio.redo.push({ ...snapshot(), transcript: entry.transcript });
+  restoreSnapshot(entry);
+  if (entry.transcript) applyTranscriptOps(entry.transcript.undo);
 }
 
 function redoEdit() {
   if (!studio.redo.length) return;
-  studio.undo.push(snapshot());
-  restoreSnapshot(studio.redo.pop());
+  const entry = studio.redo.pop();
+  studio.undo.push({ ...snapshot(), transcript: entry.transcript });
+  restoreSnapshot(entry);
+  if (entry.transcript) applyTranscriptOps(entry.transcript.redo);
 }
 
 function updateUndoButtons() {
@@ -980,6 +1120,7 @@ function cueItem(cue, index) {
   const times = el("div", { class: "cue-times" }, "De ", start, " à ", end, " s");
   const side = el("div", { class: "cue-side" },
     el("span", { class: "cue-actions" },
+      actionButton("colors", "Mettre un mot en couleur", "brush"),
       actionButton("split", "Couper en deux sous-titres", "split"),
       actionButton("merge", "Fusionner avec le sous-titre suivant", "merge"),
       actionButton("delete", "Supprimer ce sous-titre", "trash", "danger")),
@@ -987,11 +1128,68 @@ function cueItem(cue, index) {
   const karaoke = el("div", { class: "cue-karaoke", "aria-hidden": "true" });
   const item = el("li", { class: "cue", "data-index": String(index) },
     time, el("div", { class: "cue-main" }, text, karaoke, times), side);
-  if (cue.words.some((w) => doubtOfWord(w.id) >= 0)) { // mots à vérifier, soulignés (review.js)
-    item.classList.add("marked");
-    karaoke.replaceChildren(...cueWordSpans(cue, -1));
+  const colored = cue.words.some((w) => w.color);
+  if (colored) item.classList.add("colored"); // mots en couleur : montrés dans leur couleur
+  if (cue.words.some((w) => doubtOfWord(w.id) >= 0)) item.classList.add("marked"); // mots à vérifier, soulignés (review.js)
+  if (colored || item.classList.contains("marked")) karaoke.replaceChildren(...cueWordSpans(cue, -1));
+  if (index === studio.colorsIndex) {
+    item.classList.add("coloring");
+    item.append(colorPanel(cue));
   }
   return item;
+}
+
+// Couleurs proposées pour un mot (celles des styles prêts à l'emploi, et blanc).
+const WORD_PALETTE = ["#FFE14D", "#2EE86B", "#39FF14", "#4DE1FF", "#00E5FF", "#FF5E5E", "#FF8AD8", "#8B3DFF", "#FFB347", "#FFFFFF"];
+
+// Panneau sous un sous-titre : une couleur à choisir, puis les mots à cliquer.
+function colorPanel(cue) {
+  const selected = studio.wordColor;
+  const row = el("div", { class: "cue-colors-row" }, el("span", { class: "cue-colors-label" }, "Couleur"));
+  for (const color of WORD_PALETTE) {
+    const swatch = el("button", { type: "button", class: "swatch", "data-swatch": color, title: color,
+      "aria-label": `Couleur ${color}`, "aria-pressed": String(color === selected) });
+    swatch.style.setProperty("--swatch", color);
+    row.append(swatch);
+  }
+  const custom = el("label", { class: "swatch custom", title: "Autre couleur…",
+    "aria-pressed": String(Boolean(selected) && !WORD_PALETTE.includes(selected)) });
+  const input = el("input", { type: "color", "aria-label": "Autre couleur" });
+  input.value = (selected && !WORD_PALETTE.includes(selected) ? selected : "#ffe14d").toLowerCase();
+  input.addEventListener("input", () => {
+    studio.wordColor = input.value.toUpperCase();
+    saveVideoPrefs();
+    for (const node of row.querySelectorAll("[data-swatch]")) node.setAttribute("aria-pressed", "false");
+    custom.setAttribute("aria-pressed", "true");
+  });
+  custom.append(input);
+  row.append(custom, el("button", { type: "button", class: "swatch none", "data-swatch": "", title: "Retirer la couleur",
+    "aria-label": "Retirer la couleur", "aria-pressed": String(selected === "") }, icon("close")));
+  const chips = el("div", { class: "word-chips" }, ...cue.words.map((word, i) => {
+    const chip = el("button", { type: "button", class: `word-chip${word.color ? " colored" : ""}`, "data-chip": String(i),
+      title: word.color ? `${word.text} : ${word.color}. Cliquez pour changer ou retirer la couleur.` : `Mettre « ${word.text} » en couleur` },
+      shownText(word.text, studio.style));
+    if (word.color) chip.style.setProperty("--chip", word.color);
+    return chip;
+  }));
+  return el("div", { class: "cue-colors" }, row, chips,
+    el("span", { class: "hint" }, "Choisissez une couleur, puis cliquez sur les mots : ils gardent cette couleur dans la vidéo, même pendant qu'ils sont prononcés. Un second clic la retire."));
+}
+
+// Clic sur un mot du panneau : il prend la couleur choisie (ou la perd).
+function paintWord(index, wordIndex) {
+  const cue = studio.cues[index];
+  const word = cue && cue.words[wordIndex];
+  if (!word) return;
+  const color = studio.wordColor && word.color !== studio.wordColor ? studio.wordColor : "";
+  if ((word.color || "") === color) return;
+  pushUndo();
+  if (color) word.color = color;
+  else delete word.color;
+  const scroll = $("cue-list").scrollTop;
+  renderCueList();
+  $("cue-list").scrollTop = scroll;
+  markEdited();
 }
 
 // Texte d'un sous-titre mot par mot : le mot prononcé (indice `active`) en
@@ -1005,7 +1203,9 @@ function cueWordSpans(cue, active) {
     const classes = [];
     if (i === active) classes.push("now");
     if (doubt >= 0) classes.push(doubt === review.current ? "doubt current" : "doubt");
-    parts.push(el("span", classes.length ? { class: classes.join(" ") } : {}, word.text));
+    const span = el("span", classes.length ? { class: classes.join(" ") } : {}, word.text);
+    if (word.color) span.style.color = word.color; // mot mis en couleur à la main
+    parts.push(span);
   });
   return parts;
 }
@@ -1064,7 +1264,9 @@ function highlightCueInList(index, t) {
     for (const old of list.querySelectorAll(".cue.playing")) {
       old.classList.remove("playing", "karaoke");
       const oldCue = studio.cues[Number(old.dataset.index)];
-      if (oldCue && old.classList.contains("marked")) old.querySelector(".cue-karaoke").replaceChildren(...cueWordSpans(oldCue, -1));
+      if (oldCue && (old.classList.contains("marked") || old.classList.contains("colored"))) {
+        old.querySelector(".cue-karaoke").replaceChildren(...cueWordSpans(oldCue, -1));
+      }
     }
     studio.listIndex = index;
     studio.listWord = null;
@@ -1096,6 +1298,20 @@ function highlightCueInList(index, t) {
 }
 
 function onCueListClick(event) {
+  const swatch = event.target.closest("[data-swatch]");
+  if (swatch) { // couleur choisie pour les mots
+    studio.wordColor = swatch.dataset.swatch;
+    saveVideoPrefs();
+    for (const node of swatch.parentElement.querySelectorAll("[aria-pressed]")) {
+      node.setAttribute("aria-pressed", String(node === swatch));
+    }
+    return;
+  }
+  const chip = event.target.closest("[data-chip]");
+  if (chip) {
+    paintWord(Number(chip.closest(".cue").dataset.index), Number(chip.dataset.chip));
+    return;
+  }
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const index = Number(button.closest(".cue").dataset.index);
@@ -1105,7 +1321,15 @@ function onCueListClick(event) {
     seekTo(studio.cues[index].start + 0.01);
     return;
   }
+  if (action === "colors") { // ouvre ou ferme le panneau « mots en couleur »
+    studio.colorsIndex = studio.colorsIndex === index ? -1 : index;
+    const scroll = $("cue-list").scrollTop;
+    renderCueList();
+    $("cue-list").scrollTop = scroll;
+    return;
+  }
   pushUndo();
+  studio.colorsIndex = -1;
   if (action === "split") splitCue(index);
   else if (action === "merge") mergeCue(index);
   else if (action === "delete") reviewCueEdited(cueWordIds(studio.cues.splice(index, 1)[0]));
@@ -1120,26 +1344,20 @@ function onCueListChange(event) {
   if (!item) return;
   const index = Number(item.dataset.index);
   const cue = studio.cues[index];
-  pushUndo();
   if (event.target.classList.contains("cue-text")) {
-    const ids = cueWordIds(cue);
-    if (!event.target.value.trim()) {
-      studio.cues.splice(index, 1);
-      renderCueList();
-    } else {
-      setCueText(cue, event.target.value);
-      event.target.value = cue.text;
-    }
-    reviewCueEdited(ids); // les mots à vérifier de ce sous-titre ont été vus
-  } else {
-    const start = Number(item.querySelector(".cue-start").value);
-    const end = Number(item.querySelector(".cue-end").value);
-    if (!setCueTimes(index, start, end)) showError("Horaires impossibles : le sous-titre doit durer au moins 0,1 seconde, sans chevaucher ses voisins.");
-    item.querySelector(".cue-start").value = cue.start.toFixed(2);
-    item.querySelector(".cue-end").value = cue.end.toFixed(2);
-    item.querySelector(".cue-time").textContent = formatCueTime(cue.start);
-    item.querySelector(".cue-dur").textContent = formatSeconds(cue.end - cue.start);
+    if (event.target.value.trim() === cue.text) return; // rien n'a changé
+    applyCueText(index, event.target.value); // reporté dans le texte exporté
+    return;
   }
+  // Horaires modifiés
+  pushUndo();
+  const start = Number(item.querySelector(".cue-start").value);
+  const end = Number(item.querySelector(".cue-end").value);
+  if (!setCueTimes(index, start, end)) showError("Horaires impossibles : le sous-titre doit durer au moins 0,1 seconde, sans chevaucher ses voisins.");
+  item.querySelector(".cue-start").value = cue.start.toFixed(2);
+  item.querySelector(".cue-end").value = cue.end.toFixed(2);
+  item.querySelector(".cue-time").textContent = formatCueTime(cue.start);
+  item.querySelector(".cue-dur").textContent = formatSeconds(cue.end - cue.start);
   markEdited();
 }
 
@@ -1186,17 +1404,20 @@ function showRenderNotice(content, kind = "") {
 async function startRender() {
   if (!studio.cues.length) return;
   videoEl().pause();
+  prepareNotifications();
   $("render-btn").disabled = true;
   $("render-notice").hidden = true;
+  const hardware = Boolean(studio.hardware && studio.useHardware);
   try {
     await api(`/api/jobs/${state.jobId}/render`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cues: studio.cues, style: studio.style }),
+      body: JSON.stringify({ cues: studio.cues, style: studio.style, hardware }),
     });
+    studio.rendering = true;
     $("render-progress").hidden = false;
     $("render-cancel").disabled = false;
-    setRenderProgress(0, "Création de la vidéo…");
+    setRenderProgress(0, hardware ? "Création de la vidéo (carte graphique)…" : "Création de la vidéo…");
     pollRender();
   } catch (error) {
     $("render-btn").disabled = false;
@@ -1228,6 +1449,7 @@ async function pollRender() {
     studio.renderTimer = setTimeout(pollRender, 700);
     return;
   }
+  studio.rendering = false;
   $("render-progress").hidden = true;
   $("render-btn").disabled = false;
   if (render.status === "termine") {
@@ -1242,9 +1464,43 @@ async function pollRender() {
         save.disabled = false;
       }
     });
-    showRenderNotice([icon("check"), el("span", {}, `Vidéo prête : « ${render.filename} »`), save], "success");
+    const how = render.hardware_used ? " (carte graphique)" : "";
+    const parts = [icon("check"), el("span", {}, `Vidéo prête${how} : « ${render.filename} »`), save];
+    if (render.note) parts.push(el("span", { class: "hint" }, render.note));
+    showRenderNotice(parts, "success");
+    notifyDone("Vidéo prête", render.filename);
   } else if (render.status === "erreur") {
     showRenderNotice(render.error || "La vidéo n'a pas pu être créée.", "error");
+    notifyDone("La vidéo n'a pas pu être créée", render.error || "");
+  }
+}
+
+// Carte graphique utilisable pour créer la vidéo (détectée par l'application).
+async function loadEncoders() {
+  try {
+    const data = await (await api("/api/encoders")).json();
+    studio.hardware = data.hardware ? { profile: data.hardware, name: data.name } : null;
+  } catch (error) {
+    console.error(error);
+    studio.hardware = null;
+  }
+  renderHardwareOption();
+}
+
+function renderHardwareOption() {
+  const input = $("vs-hardware");
+  const hint = $("hw-hint");
+  if (studio.hardware === undefined) {
+    hint.textContent = "Recherche d'une carte graphique compatible…";
+    input.disabled = true;
+  } else if (!studio.hardware) {
+    hint.textContent = "Aucune carte graphique compatible : la vidéo est créée par le processeur.";
+    input.disabled = true;
+    input.checked = false;
+  } else {
+    hint.textContent = `${studio.hardware.name} : création bien plus rapide, qualité équivalente.`;
+    input.disabled = false;
+    input.checked = studio.useHardware;
   }
 }
 
@@ -1259,7 +1515,9 @@ async function cancelRender() {
 
 function saveVideoPrefs() {
   try {
-    localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify({ style: studio.style, cutting: cuttingOptions() }));
+    localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify({
+      style: studio.style, cutting: cuttingOptions(), hardware: studio.useHardware, word_color: studio.wordColor,
+    }));
   } catch {
     /* stockage indisponible : sans importance */
   }
@@ -1321,9 +1579,17 @@ async function initStudio() {
     $("vc-pause").value = String(cutting.pause_split);
   }
   showWordsPerSubtitle();
+  if (prefs.hardware !== undefined) studio.useHardware = Boolean(prefs.hardware);
+  if (typeof prefs.word_color === "string" && /^#[0-9A-Fa-f]{6}$|^$/.test(prefs.word_color)) studio.wordColor = prefs.word_color.toUpperCase();
   studio.style = style;
   writeStyleControls(style);
   renderPresets();
+  renderHardwareOption();
+  loadEncoders();
+  $("vs-hardware").addEventListener("change", () => {
+    studio.useHardware = $("vs-hardware").checked;
+    saveVideoPrefs();
+  });
 
   for (const button of document.querySelectorAll(".tab-btn")) {
     button.addEventListener("click", () => selectTab(button.dataset.tab));
@@ -1408,6 +1674,12 @@ async function initStudio() {
   list.addEventListener("click", onCueListClick);
   list.addEventListener("change", onCueListChange);
   list.addEventListener("focusin", onCueListFocus);
+  // Les boutons d'un sous-titre (couper, couleurs, pastilles, mots…) ne prennent
+  // pas le focus à la souris : sinon la ligne des horaires apparaît sous le
+  // texte, tout se décale entre l'appui et le relâchement, et le clic est perdu.
+  list.addEventListener("mousedown", (event) => {
+    if (event.target.closest(".cue-actions button, .cue-colors button")) event.preventDefault();
+  });
 
   $("render-btn").addEventListener("click", startRender);
   $("render-cancel").addEventListener("click", cancelRender);
@@ -1511,9 +1783,26 @@ function setupStudio(job) {
     $("render-btn").disabled = !job.result.has_file; // sans le fichier, pas de vidéo à créer
     $("exact-btn").disabled = !job.result.has_file;
     selectTab("texts");
+    // Style gardé avec cette transcription (sinon : le dernier style utilisé).
+    if (job.result.style && studio.defaultStyle) {
+      const style = { ...studio.defaultStyle, ...job.result.style };
+      if (!studio.fonts[style.font]) style.font = studio.defaultStyle.font;
+      studio.style = style;
+      studio.styleVersion += 1;
+      writeStyleControls(style);
+      updatePresetSelection();
+    }
     renderSpeakersBar();
     renderSpeakerColorControls();
-    makeCues();
+    if (Array.isArray(job.result.cues)) { // sous-titres corrigés à la main, gardés avec la transcription
+      studio.cues = job.result.cues;
+      studio.edited = true;
+      renderCueList();
+      drawOverlay(true);
+      updateShrinkNotice();
+    } else {
+      makeCues();
+    }
   }
   updateTimeUi();
   renderTimeline();
@@ -1522,6 +1811,7 @@ function setupStudio(job) {
 
 function resetStudio() {
   closeSubtitleEditor(false);
+  if (studio.saveTimer) saveCues(); // corrections en attente : enregistrées avant de passer à autre chose
   closeSearch();
   const v = videoEl();
   v.pause();
@@ -1535,6 +1825,10 @@ function resetStudio() {
   studio.player = null;
   studio.cues = [];
   studio.edited = false;
+  studio.cuesDirty = false;
+  studio.saveFor = null;
+  studio.colorsIndex = -1;
+  studio.rendering = false;
   studio.undo = [];
   studio.redo = [];
   studio.search = { query: "", matches: [], current: -1, timer: null, request: studio.search.request };

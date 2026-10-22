@@ -80,14 +80,21 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 
 1. **Téléchargez un modèle** dans la partie « Modèles de transcription ».
    *Whisper Large V3 Turbo* (1,6 Go) est recommandé. Le téléchargement ne se fait qu'une fois.
-2. **Glissez votre fichier** audio ou vidéo dans la zone prévue.
+2. **Glissez votre fichier** audio ou vidéo dans la zone prévue (ou cliquez dessus pour le
+   choisir). Dans la fenêtre de l'application (Windows, Mac), le fichier est lu directement
+   là où il est, sans copie : la transcription pourra être rouverte plus tard avec sa vidéo,
+   tant que le fichier n'a pas été déplacé.
 3. Choisissez la **langue** (ou laissez « Détection automatique »). Si vos fichiers
    contiennent des noms propres rares, ajoutez-les au **Lexique** (voir la partie 5).
 4. Pour savoir qui parle, activez **« Distinguer les personnes qui parlent »**.
    Si vous connaissez le nombre de personnes, indiquez-le : le résultat sera bien plus fiable.
 5. Cliquez sur **Lancer la transcription** et patientez. L'écran montre l'avancement, les
-   grandes étapes (envoi, lecture, modèle, transcription, pauses, personnes), le temps écoulé
-   et une estimation du temps restant.
+   grandes étapes (lecture, modèle, transcription, pauses, personnes), le temps écoulé
+   et une estimation du temps restant. Vous pouvez faire autre chose pendant ce temps : un
+   son vous prévient quand c'est terminé, et une notification si la fenêtre n'est pas au
+   premier plan (réglage **« Prévenir quand c'est terminé »**). L'ordinateur ne se met pas
+   en veille pendant le calcul, et l'application demande confirmation si vous la fermez
+   avant la fin.
 6. Une fois terminé :
    - pour une **vidéo**, l'éditeur de sous-titres s'affiche (voir la partie 4). Le texte
      s'exporte avec le bouton **« Exporter le texte »**, en haut ;
@@ -110,11 +117,15 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 
 **Transcriptions récentes.** Le texte de chaque transcription est gardé sur votre ordinateur
 (les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Ouvrir une
-transcription affiche à nouveau le texte, les mots à vérifier, les noms des personnes et les
-exports, sans refaire le calcul. Le fichier audio ou vidéo, lui, n'est gardé que pour les
-trois dernières transcriptions et jusqu'à la fermeture de l'application : une transcription
-plus ancienne s'ouvre « texte seul » (pas de lecture, pas de création de vidéo). La croix
-retire une transcription de la liste et de l'ordinateur.
+transcription affiche à nouveau le texte, les mots à vérifier, les noms des personnes, les
+sous-titres corrigés (avec leurs mots en couleur et le style choisi) et les exports, sans
+refaire le calcul. Une transcription faite dans la fenêtre de l'application retrouve aussi
+son fichier audio ou vidéo, tant qu'il n'a pas été déplacé ni supprimé (l'application n'en
+fait pas de copie ; la liste indique « fichier déplacé » sinon). Un fichier envoyé depuis un
+navigateur, lui, n'est gardé que pour les trois dernières transcriptions et jusqu'à la
+fermeture de l'application : une transcription plus ancienne s'ouvre « texte seul » (pas de
+lecture, pas de création de vidéo). La croix retire une transcription de la liste et de
+l'ordinateur.
 
 **Thème.** L'application suit le réglage clair ou sombre de votre ordinateur. Le bouton en
 haut à droite de l'accueil permet de forcer le thème clair ou sombre.
@@ -145,10 +156,18 @@ deux : la vidéo à gauche, les réglages à droite.
   en cours est surligné, avec le mot prononcé en couleur ; un point de couleur devant
   l'horaire indique la personne qui parle, et son nom apparaît quand la personne change.
   Cliquez sur un texte pour le corriger (ses horaires apparaissent alors aussi), sur
-  l'horaire pour aller à ce moment. Les icônes à droite coupent le sous-titre en deux, le
-  fusionnent avec le suivant ou le suppriment. Un sous-titre ne déborde jamais de l'image.
+  l'horaire pour aller à ce moment. Une correction du texte est aussi reportée dans le texte
+  exporté (Texte, Word, Dialogue). Les icônes à droite mettent un mot en couleur, coupent le
+  sous-titre en deux, le fusionnent avec le suivant ou le suppriment (supprimer un sous-titre
+  ne retire pas ses mots du texte exporté). Un sous-titre ne déborde jamais de l'image.
   Les flèches en bas (ou **Ctrl+Z** / **Ctrl+Maj+Z**) annulent et rétablissent chaque
-  modification des sous-titres, y compris un nouveau découpage.
+  modification des sous-titres, y compris un nouveau découpage ou une correction du texte
+  (le texte exporté suit). Vos corrections, les mots en couleur et le style sont
+  **enregistrés avec la transcription** : en la rouvrant depuis l'accueil, vous les retrouvez.
+- **Mots en couleur** : le pinceau, à droite d'un sous-titre, ouvre un petit panneau.
+  Choisissez une couleur, puis cliquez sur les mots : ils gardent cette couleur dans la
+  vidéo, même pendant qu'ils sont prononcés (pratique pour un mot clé). Un second clic la
+  retire.
 
 - **Onglet Style** : des styles prêts à l'emploi (*Hormozi*, *MrBeast*, *Surligneur*,
   *Mot à mot*, *Néon*, *Marqueur*, *Fond noir*, *Impact*), puis la police (8 au choix), la
@@ -158,14 +177,22 @@ deux : la vidéo à gauche, les réglages à droite.
   chaque mot apparaît au moment où il est prononcé. Chaque sous-titre peut apparaître en
   **« pop »** ou en fondu. Avec **« Une couleur de texte par personne »** (quand les
   personnes sont distinguées), le texte prend la couleur de la personne qui parle, réglable
-  pour chacune : pratique pour une interview. Le style est mémorisé pour la prochaine fois.
+  pour chacune : pratique pour une interview. Le style est mémorisé pour la prochaine fois,
+  et avec chaque transcription.
+- **Création de la vidéo** (en bas de l'onglet Style) : si une carte graphique compatible est
+  trouvée (NVIDIA, AMD ou Intel sous Windows ; puce Apple ou Mac Intel), l'option
+  **« Utiliser la carte graphique »** la fait travailler à la place du processeur : la vidéo
+  est créée bien plus vite, pour une qualité équivalente. Si la carte graphique ne répond
+  pas, la vidéo est créée par le processeur et l'application le signale. Les vidéos ProRes
+  et 10 bits sont toujours créées par le processeur.
 
 
 Cliquez ensuite sur **« Créer la vidéo »** (en haut à droite), puis sur **« Enregistrer la vidéo »**. La vidéo
 garde la même taille, le même nombre d'images par seconde et le son d'origine. Elle est
 réencodée en très haute qualité (H.264, ou ProRes si votre vidéo est en ProRes) : la
 différence avec l'original ne se voit pas. Comptez de quelques secondes à quelques minutes
-selon la durée de la vidéo et votre ordinateur.
+selon la durée de la vidéo et votre ordinateur (beaucoup moins avec la carte graphique). Un
+son vous prévient quand la vidéo est prête.
 
 ## 5. Mots à vérifier et lexique
 
@@ -250,8 +277,13 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   supprimer depuis l'application pour libérer de la place (sauf pendant une transcription
   qui l'utilise).
 - **Où est l'historique ?** Dans le dossier `historique` des données de l'application
-  (`%LOCALAPPDATA%\Auto Transcript` sous Windows), un fichier par transcription. Il ne
-  contient que le texte, pas le son ni la vidéo.
+  (`%LOCALAPPDATA%\Auto Transcript` sous Windows), un fichier par transcription. Il contient
+  le texte, les sous-titres corrigés, le style et l'emplacement du fichier d'origine, mais
+  pas le son ni la vidéo.
+- **Mise en veille** : l'ordinateur ne se met pas en veille pendant une transcription, la
+  création d'une vidéo ou le téléchargement d'un modèle (l'écran, lui, peut s'éteindre).
+- **Fermer pendant un calcul** : l'application demande confirmation ; le calcul en cours
+  serait perdu.
 
 - **Fichier abîmé** : si un morceau du fichier audio ou vidéo est illisible, il est ignoré
   et le reste est transcrit normalement.
@@ -310,16 +342,17 @@ Organisation du code (dossier `autotranscript/`) :
 | `diarize.py` | Séparation des voix |
 | `transcript.py` | Mots, personnes, répliques et paragraphes |
 | `review.py` | Mots à vérifier, corrections, lexique et recherche dans le texte |
-| `history.py` | Historique des transcriptions (texte gardé sur l'ordinateur) |
+| `history.py` | Historique des transcriptions (texte, sous-titres corrigés, style et emplacement du fichier, gardés sur l'ordinateur) |
 
 | `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt`, découpage en sous-titres |
 | `subtitles.py` | Style et effets des sous-titres incrustés, fichier `.ass` |
 | `fonts.py` | Polices des sous-titres et largeur du texte |
-| `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée |
+| `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée (processeur ou carte graphique) |
+| `awake.py` | Empêche la mise en veille pendant un calcul |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan |
 | `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, recherche ; `review.js` : mots à vérifier et lexique ; `frame.js` : boutons et bords de la fenêtre) |
 
-| `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtre « Enregistrer sous » |
+| `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtres « Ouvrir » et « Enregistrer sous », notifications, confirmation avant de fermer |
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions
 (`.github/workflows/installateur-windows.yml`, dossier `installer/`) : il embarque une
@@ -335,6 +368,9 @@ Lancer les tests (après un premier démarrage) :
 .venv/bin/python -m pytest
 ```
 
-Les tests couvrent le découpage des sous-titres, les mots à vérifier, le fichier `.ass` et le
-rendu réel avec FFmpeg, la lecture du son (y compris un fichier abîmé), la fenêtre de
-l'application et le serveur local (protections et validation des demandes).
+Les tests couvrent le découpage des sous-titres, les mots à vérifier, les corrections
+reportées dans le texte (et leur annulation), le fichier `.ass` et le rendu réel avec FFmpeg
+(y compris les mots en couleur et le repli sur le processeur quand la carte graphique
+échoue), la lecture du son (y compris un fichier abîmé), l'historique (sous-titres, style,
+fichier retrouvé), la fenêtre de l'application et le serveur local (protections et
+validation des demandes).

@@ -15,8 +15,11 @@ from typing import Callable, Optional
 
 from . import history, models
 from .audio import SAMPLE_RATE, AudioError, decode_audio, peaks
+from .awake import keep_awake
 from .diarize import DiarizationCancelled, DiarizationError, diarize
 from .engine import TranscriptionCancelled, WhisperEngine, detect_speech
+from .exporters import Cue
+from .subtitles import SubtitleStyle, cues_from_json
 from .transcript import Transcript, assign_speakers, fit_words_to_speech
 from .video import AudioInfo, Render, VideoInfo, probe, probe_audio
 
@@ -42,12 +45,15 @@ class JobOptions:
 
 
 class Job:
-    def __init__(self, source_name: str, options: JobOptions) -> None:
+    def __init__(self, source_name: str, options: JobOptions, source_path: Optional[Path] = None) -> None:
         self.id = uuid.uuid4().hex[:12]
         self.source_name = source_name
         self.options = options
         self.work_dir = Path(tempfile.mkdtemp(prefix="autotranscript-"))
-        self.input_path = self.work_dir / ("entree" + Path(source_name).suffix.lower())
+        # Le fichier est lu directement là où il est (`source_path`, fenêtre de
+        # l'application) ou copié dans le dossier de travail (envoi par la page).
+        self.source_path = source_path
+        self.input_path = source_path or self.work_dir / ("entree" + Path(source_name).suffix.lower())
         self.status = "en_attente"  # en_attente, en_cours, termine, erreur, annule
         self.stage = "En attente…"
         self.steps: list[str] = []  # grandes étapes, affichées par la page
@@ -60,6 +66,8 @@ class Job:
         self.video: Optional[VideoInfo] = None  # None : fichier audio (ou vidéo supprimée)
         self.audio: Optional[AudioInfo] = None  # fichier audio gardé pour le lecteur de la page
         self.names: dict[int, str] = {}  # noms donnés aux personnes (Personne 1 → « Marie »)
+        self.cues: Optional[list[Cue]] = None  # sous-titres corrigés à la main (None : aucun)
+        self.style: Optional[dict] = None  # style des sous-titres choisi pour cette vidéo
         self.render: Optional[Render] = None  # export de la vidéo avec les sous-titres
 
         self.cancel_event = threading.Event()
@@ -101,8 +109,8 @@ class JobManager:
         self._lock = threading.Lock()
         self._run_lock = threading.Lock()  # une seule transcription à la fois
 
-    def create(self, source_name: str, options: JobOptions) -> Job:
-        job = Job(source_name, options)
+    def create(self, source_name: str, options: JobOptions, source_path: Optional[Path] = None) -> Job:
+        job = Job(source_name, options, source_path)
         with self._lock:
             self._jobs[job.id] = job
             while len(self._jobs) > MAX_JOBS_KEPT:
@@ -129,19 +137,30 @@ class JobManager:
                 self._forget_media(job)
 
     def restore(self, job_id: str) -> Optional[Job]:
-        """Rouvre une transcription de l'historique (texte seulement : le fichier
-        audio ou vidéo n'est plus là)."""
+        """Rouvre une transcription de l'historique : le texte, les sous-titres
+        corrigés et le style, et le fichier audio ou vidéo s'il avait été lu
+        là où il est et qu'il n'a pas bougé (sinon, texte seulement)."""
         data = history.load(job_id)
         if data is None:
             return None
         try:
             transcript = history.transcript_from_dict(data["transcript"])
-            job = Job(str(data.get("name") or transcript.source_name), JobOptions(model_id=str(data.get("model_id", ""))))
+            source = data.get("source_path")
+            source_path = Path(source) if isinstance(source, str) and source and Path(source).is_file() else None
+            job = Job(str(data.get("name") or transcript.source_name),
+                      JobOptions(model_id=str(data.get("model_id", ""))), source_path)
             job.id = job_id
             job.transcript = transcript
             job.video = VideoInfo(**data["video"]) if data.get("video") else None
             job.audio = AudioInfo(**data["audio"]) if data.get("audio") else None
             job.names = {int(k): str(v) for k, v in (data.get("names") or {}).items()}
+            cues = data.get("cues")
+            if isinstance(cues, list):
+                duration = max(job.video.duration if job.video else 0.0, transcript.duration)
+                job.cues = cues_from_json(cues, duration)
+            style = data.get("style")
+            if isinstance(style, dict):
+                job.style = SubtitleStyle.from_dict(style).to_dict()
         except (KeyError, TypeError, ValueError):
             traceback.print_exc()
             return None
@@ -174,6 +193,18 @@ class JobManager:
                 for job in self._jobs.values()
             )
 
+    def busy_with(self) -> Optional[str]:
+        """Ce qui est en cours de calcul, en une phrase (None si rien) : pour
+        demander confirmation avant de fermer l'application."""
+        with self._lock:
+            for job in self._jobs.values():
+                if job.status in ("en_attente", "en_cours"):
+                    return f"La transcription de « {job.source_name} » est en cours."
+            for job in self._jobs.values():
+                if job.render is not None and job.render.status in ("en_attente", "en_cours"):
+                    return f"La vidéo sous-titrée de « {job.source_name} » est en cours de création."
+        return None
+
     def discard(self, job: Job) -> None:
         with self._lock:
             self._jobs.pop(job.id, None)
@@ -190,7 +221,8 @@ class JobManager:
             job.status = "en_cours"
             job.started_at = time.time()
             try:
-                job.transcript = self._pipeline(job)
+                with keep_awake("transcription en cours"):  # pas de mise en veille pendant le calcul
+                    job.transcript = self._pipeline(job)
                 job.status = "termine"
                 job.stage = "Terminé"
                 job.progress = 1.0

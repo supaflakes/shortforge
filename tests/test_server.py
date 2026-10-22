@@ -1,9 +1,11 @@
 """Tests du serveur local : protections, validation des demandes, état des transcriptions."""
 
+import subprocess
+
 import pytest
 from starlette.testclient import TestClient
 
-from autotranscript import server
+from autotranscript import history, server, video
 from autotranscript.jobs import Job, JobOptions
 from autotranscript.transcript import Transcript, Word
 
@@ -141,3 +143,101 @@ def test_history_endpoints(client, finished_job):
     assert client.delete(f"/api/history/{finished_job.id}", headers=HEADERS).json() == {"ok": True}
     assert client.get("/api/history").json()["entries"] == []
     assert client.get(f"/api/jobs/{finished_job.id}").status_code == 404
+
+
+def test_edited_subtitles_are_kept_with_the_transcription(client, finished_job):
+    cues = [{"start": 0, "end": 1, "text": "Bonjour à", "words": [
+        {"id": 0, "start": 0, "end": 0.4, "text": "Bonjour", "color": "#ffe14d"},
+        {"id": 1, "start": 0.5, "end": 0.9, "text": "à"}]}]
+    response = client.put(f"/api/jobs/{finished_job.id}/cues",
+                          json={"cues": cues, "style": {"font": "anton", "size": 0.1}}, headers=HEADERS)
+    assert response.json() == {"ok": True, "edited": True}
+    result = client.get(f"/api/jobs/{finished_job.id}").json()["result"]
+    assert result["cues"][0]["words"][0] == {"id": 0, "start": 0.0, "end": 0.4, "text": "Bonjour", "color": "#FFE14D"}
+    assert result["style"]["font"] == "anton" and result["style"]["size"] == 0.1
+    saved = history.load(finished_job.id)
+    assert saved["cues"][0]["text"] == "Bonjour à" and saved["style"]["font"] == "anton"
+    # Plus de corrections (« Recréer ») : le style, lui, reste.
+    response = client.put(f"/api/jobs/{finished_job.id}/cues", json={"cues": None}, headers=HEADERS)
+    assert response.json() == {"ok": True, "edited": False}
+    result = client.get(f"/api/jobs/{finished_job.id}").json()["result"]
+    assert result["cues"] is None and result["style"]["font"] == "anton"
+    assert client.put(f"/api/jobs/{finished_job.id}/cues", json={"cues": "x"}, headers=HEADERS).status_code == 400
+    assert client.put(f"/api/jobs/{finished_job.id}/cues", json=[], headers=HEADERS).status_code == 400
+
+
+def test_subtitle_text_edits_reach_the_exported_text(client, finished_job):
+    url = f"/api/jobs/{finished_job.id}/review"
+    # Les sous-titres étaient affichés sans ponctuation : « merci » pour « merci. ».
+    data = client.post(url, json={"action": "edit", "ids": [3, 4], "text": "et MERCI", "remove_punctuation": True},
+                       headers=HEADERS).json()
+    assert [w.text for w in finished_job.transcript.words] == ["Bonjour", "à", "tous", "et", "MERCI."]
+    change = data["changes"][0]
+    assert change["ids"] == [3, 4] and [w["text"] for w in change["words"]] == ["et", "MERCI"]
+    assert change["undo"]["ids"] == [3, 4] and [w["text"] for w in change["undo"]["words"]] == ["et", "merci."]
+    assert change["redo"]["words"][1]["text"] == "MERCI." and change["undo"]["after"] == 2
+    exported = client.post(f"/api/jobs/{finished_job.id}/export", json={"format": "texte"}, headers=HEADERS)
+    assert exported.content == "Bonjour à tous et MERCI.\n".encode("utf-8")
+    assert history.load(finished_job.id)["transcript"]["words"][4][2] == "MERCI."
+    # Annuler, puis rétablir.
+    assert client.post(url, json={"action": "restore", "items": [change["undo"]]}, headers=HEADERS).status_code == 200
+    assert [w.text for w in finished_job.transcript.words][3:] == ["et", "merci."]
+    assert client.post(url, json={"action": "restore", "items": [change["redo"]]}, headers=HEADERS).status_code == 200
+    assert [w.text for w in finished_job.transcript.words][3:] == ["et", "MERCI."]
+    # Nombre de mots différent : de nouveaux numéros, pour les sous-titres de la page.
+    change = client.post(url, json={"action": "edit", "ids": [0], "text": "Bonjour bonjour", "remove_punctuation": True},
+                         headers=HEADERS).json()["changes"][0]
+    assert [w["text"] for w in change["words"]] == ["Bonjour", "bonjour"] and change["words"][0]["id"] >= 5
+    assert change["undo"]["ids"] == [w["id"] for w in change["words"]] and change["undo"]["after"] is None
+    response = client.post(url, json={"action": "restore", "items": [{"ids": [999], "words": []}]}, headers=HEADERS)
+    assert response.status_code == 409
+
+
+def test_job_can_read_a_file_where_it_is(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(server.models, "is_installed", lambda model_id: model_id == "base")
+    started = []
+    monkeypatch.setattr(server.jobs, "start", started.append)  # pas de vrai calcul
+    response = client.post("/api/jobs", params={"model": "base", "path": str(tmp_path / "absent.mp4")}, headers=HEADERS)
+    assert response.status_code == 404 and "introuvable" in response.json()["error"]
+    source = tmp_path / "Ma vidéo.mp4"
+    source.write_bytes(b"x" * 10)
+    response = client.post("/api/jobs", params={"model": "base", "name": "autre.mp4", "path": str(source)},
+                           headers=HEADERS)
+    assert response.status_code == 200
+    job = server.jobs.get(response.json()["id"])
+    try:
+        assert started == [job]
+        assert job.source_path == source.resolve() and job.input_path == source.resolve()
+        assert job.source_name == "Ma vidéo.mp4"  # le vrai nom du fichier
+        assert not (job.work_dir / "entree.mp4").exists()  # pas de copie
+    finally:
+        server.jobs.discard(job)
+    assert source.exists()
+
+
+def test_file_info_describes_a_local_file(client, tmp_path):
+    assert client.get("/api/file-info", params={"path": "/nulle/part.mp3"}).status_code == 404
+    audio = tmp_path / "son.wav"
+    subprocess.run([video.ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                    "-i", "sine=duration=1", str(audio)], check=True)
+    data = client.get("/api/file-info", params={"path": str(audio)}).json()
+    assert data["kind"] == "audio" and data["readable"] and data["duration"] == pytest.approx(1.0, abs=0.1)
+    assert data["name"] == "son.wav" and data["size"] > 0
+
+
+def test_history_shows_whether_the_file_is_still_there(client, finished_job, tmp_path):
+    source = tmp_path / "Interview.wav"
+    source.write_bytes(b"x")
+    finished_job.source_path = finished_job.input_path = source
+    history.save(finished_job)
+    server.jobs.discard(finished_job)  # plus en mémoire : seul l'historique sait où est le fichier
+    entries = client.get("/api/history").json()["entries"]
+    assert entries[0]["has_file"] is True and entries[0]["source_path"] == str(source)
+    source.unlink()
+    assert client.get("/api/history").json()["entries"][0]["has_file"] is False
+
+
+def test_encoders_endpoint(client):
+    data = client.get("/api/encoders").json()
+    assert set(data) == {"hardware", "name"}
+    assert data["hardware"] is None or data["hardware"] in video.HARDWARE_ENCODERS

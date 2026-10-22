@@ -795,14 +795,16 @@ kbd {
 .cue-times input { width: 76px; height: 26px; padding: 0 6px; font-family: var(--mono); font-size: 12px; background: var(--well); }
 .cue-side { display: flex; align-items: center; justify-content: flex-end; min-width: 56px; }
 .cue-actions { display: none; gap: 2px; }
-.cue:hover .cue-actions, .cue:focus-within .cue-actions, .cue.playing .cue-actions { display: flex; }
+.cue:hover .cue-actions, .cue:focus-within .cue-actions, .cue.playing .cue-actions, .cue.coloring .cue-actions { display: flex; }
+.cue.coloring .cue-dur { display: none; }
+.cue.coloring [data-action="colors"] { background: var(--active); color: var(--text); }
 .cue-dur { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .cue:hover .cue-dur, .cue:focus-within .cue-dur, .cue.playing .cue-dur { display: none; }
 
 /* Mots signalés dans la liste : soulignés en orange (le mot affiché dans la
    carte « À vérifier » est en plus surligné). */
-.cue.marked:not(:focus-within) .cue-karaoke { display: block; line-height: 34px; }
-.cue.marked:not(:focus-within) .cue-text { color: transparent; }
+.cue.marked:not(:focus-within) .cue-karaoke, .cue.colored:not(:focus-within) .cue-karaoke { display: block; line-height: 34px; }
+.cue.marked:not(:focus-within) .cue-text, .cue.colored:not(:focus-within) .cue-text { color: transparent; }
 .cue-karaoke .doubt {
   text-decoration: underline wavy var(--warn);
   text-decoration-thickness: 1.5px;
@@ -1096,3 +1098,57 @@ html.maximized .resize-edges { display: none; }
   .panel { height: 100vh; }
   .dialog-body { grid-template-columns: 1fr; overflow: auto; }
 }
+
+/* ---------------------------------------------------------------------------
+   Mots en couleur à la main : petit panneau sous le sous-titre (bouton pinceau)
+   --------------------------------------------------------------------------- */
+
+.cue-colors {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 6px;
+  padding: 10px 12px 12px;
+  border-radius: 10px;
+  background: var(--well);
+}
+.cue-colors-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cue-colors-label { margin-right: 2px; color: var(--faint); font-size: 12px; }
+.swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+}
+.swatch:hover { transform: scale(1.1); }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.swatch.custom { position: relative; background: conic-gradient(#ff5e5e, #ffd84d, #6cff7a, #4de1ff, #b39dff, #ff8ad8, #ff5e5e); }
+.swatch.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.swatch.none {
+  display: grid;
+  place-items: center;
+  background: var(--raised);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--track);
+}
+.swatch.none svg.i { width: 14px; height: 14px; }
+.word-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.word-chip {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--chip, var(--text));
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.word-chip:hover { background: var(--raised-2); }
+.word-chip.colored { box-shadow: inset 0 -3px 0 var(--chip); }
+.cue-colors .hint { font-size: 11px; }

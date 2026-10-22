@@ -7,7 +7,7 @@ from autotranscript import history, review, server
 from autotranscript.audio import peaks
 from autotranscript.exporters import Cue, CueWord
 from autotranscript.jobs import Job, JobOptions
-from autotranscript.subtitles import SPEAKER_COLORS, SubtitleStyle, build_ass, cue_color
+from autotranscript.subtitles import SPEAKER_COLORS, SubtitleStyle, build_ass, cue_color, cues_from_json
 from autotranscript.transcript import Transcript, Word
 from autotranscript.video import AudioInfo, VideoInfo
 
@@ -113,3 +113,53 @@ def test_speaker_colours_in_the_video():
     assert "\\1c&H000000FF" in lines[0] and "\\1c&H004DE1FF" in lines[1]  # rouge, puis jaune
     plain = SubtitleStyle.from_dict({"by_speaker": False})
     assert cue_color(second, plain) == plain.color
+
+
+def test_history_keeps_subtitles_style_and_the_source_file(tmp_path):
+    job = make_job()
+    source = tmp_path / "Interview.mp4"
+    source.write_bytes(b"video")
+    job.source_path = job.input_path = source  # fichier lu là où il est
+    job.cues = cues_from_json([{"start": 0, "end": 1, "text": "Bonjour Marie", "speaker": 0, "words": [
+        {"id": 0, "start": 0, "end": 0.4, "text": "Bonjour", "color": "#ff0000"},
+        {"id": 1, "start": 0.5, "end": 0.9, "text": "Marie"}]}], 4.0)
+    job.style = SubtitleStyle.from_dict({"font": "anton", "color": "#112233"}).to_dict()
+    history.save(job)
+    assert history.list_entries()[0]["source_path"] == str(source)
+    restored = server.jobs.restore(job.id)
+    try:
+        assert restored.source_path == source and restored.input_path == source
+        assert [(w.id, w.color) for w in restored.cues[0].words] == [(0, "#FF0000"), (1, "")]
+        assert restored.style["font"] == "anton" and restored.style["color"] == "#112233"
+        result = server._result(restored)
+        assert result["has_file"] is True and result["video"]["playable"] is True
+        assert result["cues"][0]["words"][0]["color"] == "#FF0000" and result["style"]["font"] == "anton"
+        assert result["source_path"] == str(source)
+    finally:
+        server.jobs.discard(restored)
+    assert source.exists()  # jamais supprimé par l'application
+    # Fichier déplacé : la transcription s'ouvre en texte seul, avec ses sous-titres.
+    source.unlink()
+    restored = server.jobs.restore(job.id)
+    try:
+        assert restored.source_path is None and not restored.input_path.exists()
+        assert server._result(restored)["has_file"] is False
+        assert restored.cues[0].text == "Bonjour Marie"
+    finally:
+        server.jobs.discard(restored)
+
+
+def test_busy_with_describes_the_running_work():
+    job = make_job("Film.mp4")
+    job.status = "en_cours"
+    server.jobs._jobs[job.id] = job
+    try:
+        assert server.jobs.busy_with() == "La transcription de « Film.mp4 » est en cours."
+        job.status = "termine"
+        assert server.jobs.busy_with() is None
+        from autotranscript import video as video_module
+        job.render = video_module.Render(job.work_dir / "sortie.mp4")
+        job.render.status = "en_cours"
+        assert server.jobs.busy_with() == "La vidéo sous-titrée de « Film.mp4 » est en cours de création."
+    finally:
+        server.jobs.discard(job)

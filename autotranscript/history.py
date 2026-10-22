@@ -7,6 +7,11 @@ préparer les sous-titres, mais pas de créer la vidéo sous-titrée.
 
 Chaque transcription est rangée dans le dossier « historique » des données de
 l'application (« <id>.json »), et le fichier « index.json » en garde la liste.
+
+Avec le texte sont gardés : les noms des personnes, les sous-titres corrigés à
+la main et le style choisi (pour retrouver le travail en cours), et le chemin
+du fichier d'origine quand il a été lu directement là où il est : s'il n'a pas
+bougé, la transcription rouverte retrouve sa vidéo.
 """
 
 from __future__ import annotations
@@ -20,10 +25,11 @@ from pathlib import Path
 from typing import Optional
 
 from .desktop import data_dir
+from .subtitles import cue_to_json
 from .transcript import Transcript, Word
 
 MAX_ENTRIES = 30
-VERSION = 1
+VERSION = 2  # 2 : sous-titres corrigés, style et chemin du fichier d'origine
 
 _lock = threading.Lock()
 
@@ -122,6 +128,8 @@ def summary(job) -> dict:
         "speakers": len(transcript.speakers),
         "kind": "video" if job.video is not None else "audio",
         "model_name": transcript.model_name,
+        # Fichier d'origine, lu directement là où il est (sinon None).
+        "source_path": str(job.source_path) if job.source_path is not None else None,
     }
 
 
@@ -137,9 +145,13 @@ def save(job) -> None:
         "started_at": job.started_at,
         "finished_at": job.finished_at,
         "model_id": job.options.model_id,
+        "source_path": str(job.source_path) if job.source_path is not None else None,
         "video": asdict(job.video) if job.video is not None else None,
         "audio": asdict(job.audio) if job.audio is not None else None,
         "names": {str(k): v for k, v in job.names.items()},
+        # Sous-titres corrigés à la main (None : aucun, ils sont recréés à l'ouverture).
+        "cues": [cue_to_json(c) for c in job.cues] if job.cues is not None else None,
+        "style": job.style,
         "transcript": transcript_to_dict(job.transcript),
     }
     with _lock:

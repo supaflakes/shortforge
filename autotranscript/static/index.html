@@ -115,6 +115,13 @@
             </div>
             <small class="hint">Si vous le connaissez, indiquez-le : le résultat sera bien plus fiable.</small>
           </div>
+          <label class="switch-row">
+            <span>
+              Prévenir quand c'est terminé
+              <small>Un son, et une notification si la fenêtre n'est pas au premier plan.</small>
+            </span>
+            <input type="checkbox" class="switch" id="notify" checked>
+          </label>
           <p class="notice" id="setup-notice" hidden></p>
           <div class="start">
             <button class="btn primary big" id="start-btn" disabled>Lancer la transcription</button>
@@ -356,7 +363,7 @@
         <ol class="cue-list" id="cue-list" aria-label="Sous-titres"></ol>
         <div class="list-foot">
           <span class="mono faint" id="cue-count"></span>
-          <span class="hint">Cliquez sur un texte pour le corriger, sur l'horaire pour y aller.</span>
+          <span class="hint" id="cue-hint" title="Les corrections, les mots en couleur et le style sont gardés avec la transcription, et reportés dans le texte exporté.">Cliquez sur un texte pour le corriger, sur l'horaire pour y aller. Tout est gardé.</span>
           <span class="spacer"></span>
           <span class="undo-group">
             <button type="button" class="icon-btn" id="undo-btn" aria-label="Annuler la dernière modification" title="Annuler (Ctrl+Z)" disabled>
@@ -442,6 +449,16 @@
             <p class="notice" id="shrink-notice" hidden></p>
           </section>
 
+          <section class="style-col">
+            <h3>Création de la vidéo</h3>
+            <label class="switch-row" id="vs-hardware-wrap">
+              <span>
+                Utiliser la carte graphique
+                <small id="hw-hint">Recherche d'une carte graphique compatible…</small>
+              </span>
+              <input type="checkbox" class="switch" id="vs-hardware" checked disabled>
+            </label>
+          </section>
         </div>
       </div>
 

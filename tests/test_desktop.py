@@ -19,7 +19,7 @@ class FakeWindow:
         self.answer = answer
         self.asked = []
 
-    def create_file_dialog(self, dialog_type, directory="", save_filename="", file_types=()):
+    def create_file_dialog(self, dialog_type, directory="", allow_multiple=False, save_filename="", file_types=()):
         self.asked.append((save_filename, file_types))
         return self.answer
 
@@ -136,3 +136,62 @@ def test_window_resize_keeps_the_opposite_edge_in_place():
     info = api.window_info()
     assert info["frameless"] == (sys.platform == "win32")
     assert (info["min_width"], info["min_height"]) == desktop.MIN_SIZE
+
+
+def test_choose_file_gives_the_path_name_and_size(tmp_path):
+    from webview.util import parse_file_type
+
+    api = desktop.Api("http://127.0.0.1:1")
+    source = tmp_path / "Ma vidéo.mp4"
+    source.write_bytes(b"abc")
+    api._window = FakeWindow(str(source))
+    assert api.choose_file() == {"path": str(source), "name": "Ma vidéo.mp4", "size": 3}
+    assert api._last_open_dir == str(tmp_path)
+    filters = api._window.asked[0][1]
+    assert filters[0] == desktop.MEDIA_FILTER and parse_file_type(filters[0])[1].startswith("*.mp4;")
+    assert parse_file_type(filters[1]) == ("Tous les fichiers", "*.*")
+    api._window = FakeWindow(None)
+    assert api.choose_file() is None
+    api._window = FakeWindow((str(tmp_path / "absent.mp4"),))
+    assert api.choose_file() is None
+
+
+def test_closing_guard_asks_only_during_a_calculation():
+    class Window:
+        confirm_close = False
+        localization = {"global.quitConfirmation": "?"}
+
+    window = Window()
+    busy = {"reason": "La transcription de « a.mp4 » est en cours."}
+    guard = desktop.closing_guard(window, lambda: busy["reason"])
+    assert guard() is True and window.confirm_close is True
+    assert window.localization["global.quitConfirmation"].startswith(busy["reason"])
+    busy["reason"] = None
+    assert guard() is True and window.confirm_close is False
+
+    def broken():
+        raise RuntimeError("x")
+
+    assert desktop.closing_guard(window, broken)() is True and window.confirm_close is False
+
+
+def test_dropped_paths():
+    event = {"dataTransfer": {"files": [{"name": "a.mp4", "pywebviewFullPath": "/tmp/a.mp4"}, {"name": "b.mp4"}, "x"]}}
+    assert desktop.dropped_paths(event) == ["/tmp/a.mp4"]
+    assert desktop.dropped_paths({}) == [] and desktop.dropped_paths({"dataTransfer": None}) == []
+
+
+def test_notify_never_fails(monkeypatch):
+    api = desktop.Api("http://127.0.0.1:1")  # pas de fenêtre : la notification est juste abandonnée
+    monkeypatch.setattr(desktop.shutil, "which", lambda name: None)
+    assert api.notify("Terminé", "x" * 500) in (True, False)
+
+
+def test_keep_awake_is_harmless(monkeypatch):
+    from autotranscript import awake
+
+    with awake.keep_awake("test"):
+        pass
+    monkeypatch.setattr(awake.shutil, "which", lambda name: None)
+    with awake.keep_awake("test"):
+        pass

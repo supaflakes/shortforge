@@ -251,7 +251,8 @@ async function applyChanges(changes) {
     await makeCues();
     return;
   }
-  pushUndo(); // les sous-titres corrigés à la main changent : on pourra revenir en arrière
+  const entry = pushUndo(); // les sous-titres corrigés à la main changent : on pourra revenir en arrière
+  attachTranscriptOps(entry, changes); // et le texte aussi : Ctrl+Z annule la correction partout
   for (const change of changes) {
 
     const old = new Set(change.ids);

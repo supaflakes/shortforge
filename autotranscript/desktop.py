@@ -17,6 +17,7 @@ gardent la barre de titre du système.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -25,7 +26,7 @@ import threading
 import traceback
 import urllib.request
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from .models import ROOT_DIR
 
@@ -36,6 +37,35 @@ API_HEADER = "X-Auto-Transcript"
 MIN_SIZE = (900, 640)
 BACKGROUND = "#08090A"  # couleur de fond de l'interface, pour éviter un éclair blanc
 FRAMELESS = sys.platform == "win32"  # fenêtre sans barre de titre
+# Fenêtre « Ouvrir » : les fichiers audio et vidéo d'abord.
+MEDIA_FILTER = ("Fichiers audio et vidéo (*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.mts;*.mp3;*.wav;*.m4a;*.aac;"
+                "*.flac;*.ogg;*.opus;*.wma;*.aiff;*.aif)")
+# Textes des boîtes de dialogue de pywebview, en français.
+LOCALIZATION = {
+    "global.quitConfirmation": "Voulez-vous vraiment quitter ?",
+    "global.ok": "OK",
+    "global.quit": "Fermer",
+    "global.cancel": "Annuler",
+    "global.saveFile": "Enregistrer le fichier",
+    "windows.fileFilter.allFiles": "Tous les fichiers",
+    "windows.fileFilter.otherFiles": "Autres fichiers",
+    "linux.openFile": "Ouvrir un fichier",
+    "linux.openFiles": "Ouvrir des fichiers",
+    "linux.openFolder": "Ouvrir un dossier",
+    "cocoa.menu.about": "À propos",
+    "cocoa.menu.services": "Services",
+    "cocoa.menu.view": "Présentation",
+    "cocoa.menu.edit": "Édition",
+    "cocoa.menu.hide": "Masquer",
+    "cocoa.menu.hideOthers": "Masquer les autres",
+    "cocoa.menu.showAll": "Tout afficher",
+    "cocoa.menu.quit": "Quitter",
+    "cocoa.menu.fullscreen": "Plein écran",
+    "cocoa.menu.cut": "Couper",
+    "cocoa.menu.copy": "Copier",
+    "cocoa.menu.paste": "Coller",
+    "cocoa.menu.selectAll": "Tout sélectionner",
+}
 
 
 def data_dir() -> Path:
@@ -81,10 +111,77 @@ class Api:
         self._base_url = base_url
         self._window = None
         self._last_dir = ""
+        self._last_open_dir = ""
         self._maximized = False
         self._windows_frame: Optional[_WindowsFrame] = None
+        self._tray = None  # icône de notification Windows, créée au besoin
         # Connexion directe au serveur local, sans passer par un éventuel proxy.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    # --- Fichier à transcrire : choisi avec la fenêtre « Ouvrir » de l'ordinateur ---
+
+    def choose_file(self) -> Optional[dict]:
+        """Demande un fichier audio ou vidéo et renvoie son chemin (le serveur
+        le lit directement là où il est), son nom et sa taille, ou None."""
+        import webview
+
+        directory = self._last_open_dir or str(_default_folder(".mp4"))
+        result = self._window.create_file_dialog(
+            webview.FileDialog.OPEN, directory=directory, allow_multiple=False,
+            file_types=(MEDIA_FILTER, "Tous les fichiers (*.*)"),
+        )
+        if not result:
+            return None
+        path = Path(result if isinstance(result, str) else result[0])
+        if not path.is_file():
+            return None
+        self._last_open_dir = str(path.parent)
+        return {"path": str(path), "name": path.name, "size": path.stat().st_size}
+
+    # --- Prévenir quand un calcul est terminé ---
+
+    def notify(self, title: str, message: str) -> bool:
+        """Notification du système, et la fenêtre attire l'attention (barre des
+        tâches qui clignote sous Windows, icône qui saute sur Mac)."""
+        title = str(title)[:80]
+        message = str(message)[:240]
+        try:
+            if sys.platform == "win32":
+                return self._notify_windows(title, message)
+            if sys.platform == "darwin":
+                return _notify_mac(title, message)
+            return _notify_linux(title, message)
+        except Exception:
+            traceback.print_exc()
+            return False
+
+    def _notify_windows(self, title: str, message: str) -> bool:
+        from System import Action  # bibliothèques .NET, chargées par pywebview
+        from System.Drawing import Icon, SystemIcons
+        from System.Windows.Forms import NotifyIcon, ToolTipIcon
+
+        form = self._window.native
+
+        def show() -> None:
+            if self._tray is None:
+                tray = NotifyIcon()
+                tray.Icon = Icon(str(ICON)) if ICON.exists() else SystemIcons.Application
+                tray.Text = TITLE
+                self._tray = tray
+            self._tray.Visible = True
+            self._tray.ShowBalloonTip(8000, title, message, getattr(ToolTipIcon, "None"))
+
+        def hide() -> None:
+            if self._tray is not None:
+                self._tray.Visible = False  # l'icône ne reste pas dans la barre des tâches
+
+        form.Invoke(Action(show))
+        threading.Timer(20, lambda: form.Invoke(Action(hide))).start()
+        try:
+            _flash_window(int(form.Handle.ToInt64()))
+        except Exception:
+            traceback.print_exc()
+        return True
 
     def _ask_path(self, name: str) -> Optional[Path]:
         import webview
@@ -283,6 +380,98 @@ def _default_folder(extension: str) -> Path:
     return home
 
 
+def _flash_window(hwnd: int) -> None:
+    """Fait clignoter le bouton de la fenêtre dans la barre des tâches (Windows),
+    jusqu'à ce que la fenêtre revienne au premier plan."""
+    import ctypes
+    from ctypes import wintypes
+
+    class FlashInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND), ("dwFlags", wintypes.DWORD),
+                    ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+
+    flash_all, timer_no_foreground = 0x3, 0xC
+    info = FlashInfo(ctypes.sizeof(FlashInfo), hwnd, flash_all | timer_no_foreground, 0, 0)
+    ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+
+
+def _applescript_text(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _notify_mac(title: str, message: str) -> bool:
+    script = f"display notification {_applescript_text(message)} with title {_applescript_text(title)}"
+    subprocess.Popen(["osascript", "-e", script], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+    try:  # l'icône du Dock saute une fois
+        from AppKit import NSApp, NSInformationalRequest
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(NSApp.requestUserAttention_, NSInformationalRequest)
+    except Exception:
+        pass
+    return True
+
+
+def _notify_linux(title: str, message: str) -> bool:
+    if not shutil.which("notify-send"):
+        return False
+    subprocess.Popen(["notify-send", "--app-name", TITLE, title, message], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
+def closing_guard(window, busy: Callable[[], Optional[str]]) -> Callable[[], bool]:
+    """Avant de fermer la fenêtre : si un calcul est en cours, pywebview demande
+    confirmation (réglage `confirm_close`), avec notre message. La fonction
+    renvoyée est branchée sur `window.events.closing`."""
+
+    def on_closing() -> bool:
+        try:
+            reason = busy()
+        except Exception:
+            traceback.print_exc()
+            reason = None
+        window.confirm_close = bool(reason)
+        if reason:
+            window.localization["global.quitConfirmation"] = (
+                f"{reason}\nFermer quand même ? Le calcul sera perdu."
+            )
+        return True  # la fermeture continue (pywebview pose la question si besoin)
+
+    return on_closing
+
+
+def dropped_paths(event: dict) -> list[str]:
+    """Chemins des fichiers d'un événement « drop » reçu par pywebview (Windows
+    et Mac savent les donner ; sinon la liste est vide)."""
+    files = (event.get("dataTransfer") or {}).get("files") or []
+    paths = []
+    for file in files:
+        path = file.get("pywebviewFullPath") if isinstance(file, dict) else None
+        if isinstance(path, str) and path:
+            paths.append(path)
+    return paths
+
+
+def _watch_drops(window) -> None:
+    """Fichier glissé sur la zone de dépôt : la page reçoit son chemin sur
+    l'ordinateur, pour le lire directement là où il est."""
+    try:
+        zone = window.dom.get_element("#dropzone")
+        if zone is None:
+            return
+
+        def on_drop(event) -> None:
+            paths = dropped_paths(event if isinstance(event, dict) else {})
+            payload = json.dumps(paths[0] if paths else None)
+            window.evaluate_js(f"window.desktopFileDropped && window.desktopFileDropped({payload})")
+
+        zone.events.drop += on_drop
+    except Exception:
+        traceback.print_exc()
+
+
 def _windows_setup() -> bool:
     """Prépare Windows : icône dans la barre des tâches, et vérifie que le
     moteur Edge WebView2 est installé (sinon : navigateur)."""
@@ -320,12 +509,14 @@ def _set_windows_icon(window) -> None:
         traceback.print_exc()
 
 
-def run(url: str, test: bool = False) -> Optional[bool]:
+def run(url: str, test: bool = False, busy: Optional[Callable[[], Optional[str]]] = None) -> Optional[bool]:
     """Ouvre la fenêtre de l'application et attend sa fermeture.
 
     Renvoie None si la fenêtre ne peut pas s'ouvrir sur cet ordinateur.
     `test` : ouvre la fenêtre, vérifie que l'interface s'affiche, puis la
     referme ; renvoie True si tout va bien.
+    `busy` : dit ce qui est en cours de calcul (ou None) : avant de fermer la
+    fenêtre pendant un calcul, l'application demande confirmation.
     """
     try:
         import webview
@@ -351,6 +542,9 @@ def run(url: str, test: bool = False) -> Optional[bool]:
         window.events.shown += lambda: _set_windows_icon(window)
     if sys.platform == "win32" and FRAMELESS:
         window.events.shown += lambda: _setup_windows_frame(window, api)
+    if busy is not None:
+        window.events.closing += closing_guard(window, busy)
+    window.events.loaded += lambda: _watch_drops(window)
 
     outcome = {"ok": not test}
 
@@ -377,6 +571,7 @@ def run(url: str, test: bool = False) -> Optional[bool]:
     try:
         webview.start(
             check_interface if test else None,
+            localization=LOCALIZATION,
             private_mode=False,  # garde les réglages d'une fois sur l'autre
             storage_path=str(data_dir() / "fenetre"),
             icon=str(ICON) if ICON.exists() else None,

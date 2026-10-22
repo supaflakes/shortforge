@@ -1,18 +1,24 @@
-## Nouveautés de la version 2.6.0
+## Nouveautés de la version 2.7.0
 
-- **Fichiers audio** : un lecteur avec la forme d'onde du son s'affiche au-dessus du texte ;
-  « Écouter » fonctionne aussi pour un MP3 ou un WAV.
-- **Forme d'onde** sous la vidéo, avec un trait de couleur par personne qui parle.
-- **Transcriptions récentes** : le texte de chaque transcription est gardé sur l'ordinateur et
-  se rouvre depuis l'accueil, sans refaire le calcul.
-- **Annuler / rétablir** dans l'éditeur de sous-titres (Ctrl+Z, Ctrl+Maj+Z).
-- **Recherche** dans le texte (loupe ou Ctrl+F), avec saut au moment trouvé.
-- **Une couleur de texte par personne** dans la vidéo sous-titrée, réglable.
-- **Noms des personnes** dans le studio, gardés avec la transcription.
-- **Thème clair** qui suit le réglage de l'ordinateur (ou forcé par un bouton).
-- Et depuis la version 2.5.0 : étapes et temps écoulé pendant la transcription, raccourcis
-  clavier (Espace, flèches), bouton « Copier le texte », fichiers abîmés lus jusqu'au bout,
-  et plusieurs corrections.
+- **Corrections gardées** : les sous-titres corrigés à la main, les mots en couleur et le
+  style sont enregistrés avec la transcription, et retrouvés en la rouvrant depuis l'accueil.
+  Une correction du texte d'un sous-titre est aussi reportée dans le texte exporté (Texte,
+  Word, Dialogue) ; Ctrl+Z l'annule partout.
+- **Fichier lu là où il est** : dans la fenêtre de l'application, le fichier audio ou vidéo
+  n'est plus copié (plus d'étape « Envoi »), et une transcription rouverte retrouve sa vidéo
+  tant que le fichier n'a pas été déplacé.
+- **Mots en couleur** : le pinceau à droite d'un sous-titre permet de mettre un mot clé en
+  couleur, gardée dans la vidéo même pendant qu'il est prononcé.
+- **Création de la vidéo avec la carte graphique** (NVIDIA, AMD, Intel, puce Apple) quand
+  elle est disponible : bien plus rapide, qualité équivalente, repli automatique sur le
+  processeur.
+- **Prévenu quand c'est terminé** : un son, et une notification si la fenêtre n'est pas au
+  premier plan.
+- **Pas de mise en veille** pendant un calcul, et **confirmation avant de fermer**
+  l'application pendant une transcription ou la création d'une vidéo.
+- Et depuis la version 2.6.0 : lecteur audio avec forme d'onde, historique des
+  transcriptions, annuler/rétablir, recherche dans le texte, couleur par personne, thème
+  clair.
 
 ## Installer Auto Transcript sur Windows
 

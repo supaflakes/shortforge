@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from .awake import keep_awake
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = Path(os.environ.get("AUTOTRANSCRIPT_MODELS_DIR", ROOT_DIR / "modeles"))
 
@@ -284,6 +286,10 @@ class DownloadManager:
         return model_dir(model_id)
 
     def _run(self, model: CatalogModel, state: DownloadState) -> None:
+        with keep_awake("téléchargement d'un modèle"):  # pas de mise en veille pendant le téléchargement
+            self._download(model, state)
+
+    def _download(self, model: CatalogModel, state: DownloadState) -> None:
         tmp = MODELS_DIR / f"{model.id}.telechargement"
         try:
             tmp.mkdir(parents=True, exist_ok=True)

@@ -7,9 +7,13 @@ const SPEAKER_COLORS = ["#1F5FAD", "#B5470F", "#2E7D32", "#8E24AA", "#C62828", "
 const state = {
   models: [],
   modelSelectKey: "", // modèles proposés dans la liste déroulante (pour ne pas la reconstruire pour rien)
-  file: null,
+  file: null, // fichier choisi : un File (envoyé à l'application) ou { path, name, size } (lu là où il est)
+  pendingDrop: null, // fichier déposé dans la fenêtre de bureau : on attend son chemin (voir desktopFileDropped)
   jobId: null,
   jobStartedAt: 0, // début de l'envoi du fichier (temps écoulé affiché pendant la transcription)
+  fileSent: false, // le fichier a été envoyé à l'application (étape « Envoi »), plutôt que lu là où il est
+  jobRunning: false, // une transcription est en cours (confirmation avant de fermer la page)
+  audio: null, // AudioContext pour le son de fin, créé au clic sur « Lancer » (geste de l'utilisateur)
   result: null,
   names: {}, // noms donnés aux personnes : numéro → nom
   namesTimer: null, // enregistrement des noms (un peu après la frappe)
@@ -59,6 +63,7 @@ const ICONS = {
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
   split: "M6 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12",
   merge: "M8 4v5l4 4 4-4V4M12 13v7",
+  brush: "M3 21c3 0 5-2 5-5l5-5 3 3-5 5c-3 0-5 2-8 2zM13 8l3-3 3 3-3 3",
 };
 
 function icon(name) {
@@ -148,6 +153,7 @@ function savePrefs() {
     punct: $("opt-punct").checked,
     sentences: $("opt-sentences").checked,
     pause: $("opt-pause").value,
+    notify: $("notify").checked,
   };
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -161,6 +167,7 @@ function applyPrefs() {
   if (p.language !== undefined) $("language-select").value = p.language;
   if (p.diarize !== undefined) $("diarize").checked = p.diarize;
   if (p.speakers !== undefined) setRadio("speakers", p.speakers);
+  if (p.notify !== undefined) $("notify").checked = p.notify;
   if (p.format) {
     const radio = document.querySelector(`input[name="format"][value="${p.format}"]`);
     if (radio) radio.checked = true;
@@ -236,6 +243,81 @@ function formatNumber(value) {
 
 function desktopApi() {
   return window.pywebview && window.pywebview.api && window.pywebview.api.save_url ? window.pywebview.api : null;
+}
+
+// Dans la fenêtre de bureau, pywebview sait donner le chemin d'un fichier
+// déposé sur Windows (Edge WebView2) et sur Mac : le fichier est alors lu
+// directement là où il est, sans copie.
+function desktopKnowsDropPaths() {
+  const platform = window.pywebview && window.pywebview.platform;
+  return Boolean(desktopApi()) && (platform === "edgechromium" || platform === "cocoa");
+}
+
+// ---------------------------------------------------------------------------
+// Prévenir quand c'est terminé : un son, et une notification du système si
+// la fenêtre n'est pas au premier plan (réglage « Prévenir quand c'est terminé »).
+// ---------------------------------------------------------------------------
+
+function notifyWanted() {
+  return $("notify").checked;
+}
+
+// Appelé au clic sur « Lancer » ou « Créer la vidéo » (un geste de l'utilisateur) :
+// le son pourra être joué plus tard, et le navigateur peut demander la permission.
+function prepareNotifications() {
+  if (!notifyWanted()) return;
+  try {
+    if (!state.audio) state.audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (state.audio.state === "suspended") state.audio.resume().catch(() => {});
+  } catch {
+    state.audio = null;
+  }
+  if (!desktopApi() && typeof Notification !== "undefined" && Notification.permission === "default") {
+    Notification.requestPermission().catch(() => {});
+  }
+}
+
+// Petit carillon (deux notes), fabriqué sur place : pas de fichier son à charger.
+function playChime() {
+  const audio = state.audio;
+  if (!audio) return;
+  try {
+    const now = audio.currentTime;
+    [[880, 0], [1174.66, 0.18]].forEach(([frequency, delay]) => {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + delay + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.5);
+      oscillator.connect(gain).connect(audio.destination);
+      oscillator.start(now + delay);
+      oscillator.stop(now + delay + 0.55);
+    });
+  } catch {
+    /* son indisponible : sans importance */
+  }
+}
+
+function windowInFront() {
+  return document.visibilityState === "visible" && document.hasFocus();
+}
+
+async function notifyDone(title, body) {
+  if (!notifyWanted()) return;
+  playChime();
+  if (windowInFront()) return; // l'utilisateur voit déjà le résultat
+  const desktop = desktopApi();
+  try {
+    if (desktop && desktop.notify) {
+      await desktop.notify(title, body);
+    } else if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      new Notification(title, { body });
+    }
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 // file : { name, url, body } (fichier fabriqué par l'application) ou { name, text }.
@@ -487,7 +569,7 @@ function renderHistory() {
   $("history-list").replaceChildren(...entries.map((entry) => {
     const facts = [formatDate(entry.created_at), formatDuration(entry.duration), `${entry.word_count.toLocaleString("fr-FR")} mots`];
     if (entry.has_speakers) facts.push(`${entry.speakers} personne${entry.speakers > 1 ? "s" : ""}`);
-    if (!entry.has_file) facts.push(entry.kind === "video" ? "texte seul" : "texte seul");
+    if (!entry.has_file) facts.push(entry.source_path ? "texte seul (fichier déplacé)" : "texte seul");
     const kind = el("span", { class: "history-kind", title: entry.kind === "video" ? "Vidéo" : "Fichier audio" });
     const svg = icon("close");
     svg.firstChild.setAttribute("d", KIND_ICONS[entry.kind] || KIND_ICONS.audio);
@@ -499,9 +581,10 @@ function renderHistory() {
       event.stopPropagation();
       deleteHistoryEntry(entry);
     });
+    const title = entry.source_path ? `${entry.name}\n${entry.source_path}` : entry.name;
     const item = el("li", { class: "history-item", tabindex: "0", role: "button" },
       kind,
-      el("div", { class: "history-text" }, el("div", { class: "history-name", title: entry.name }, entry.name),
+      el("div", { class: "history-text" }, el("div", { class: "history-name", title }, entry.name),
         el("div", { class: "history-meta" }, facts.join(" · "))),
       el("div", { class: "history-actions" }, remove, open));
     item.addEventListener("click", () => openHistoryEntry(entry));
@@ -608,15 +691,28 @@ function probeMedia(file) {
   });
 }
 
+// Durée et nature d'un fichier lu là où il est, données par l'application.
+async function probePath(path) {
+  try {
+    const info = await (await api(`/api/file-info?path=${encodeURIComponent(path)}`)).json();
+    return info.readable ? { duration: info.duration, hasVideo: info.kind === "video" } : null;
+  } catch {
+    return null;
+  }
+}
+
+// `file` : un File (glissé ou choisi dans le navigateur), ou { path, name, size }
+// pour un fichier de l'ordinateur que l'application lira directement.
 function setFile(file) {
   state.file = file || null;
+  state.pendingDrop = null;
   const zone = $("dropzone");
   if (state.file) {
     zone.classList.add("has-file");
     $("dz-title").textContent = state.file.name;
     $("dz-sub").textContent = formatBytes(state.file.size);
     $("dz-button").textContent = "Choisir un autre fichier";
-    probeMedia(state.file).then((info) => {
+    (state.file.path ? probePath(state.file.path) : probeMedia(state.file)).then((info) => {
       if (state.file !== file || !info || !Number.isFinite(info.duration)) return;
       $("dz-sub").textContent = `${formatBytes(file.size)} · ${formatDuration(info.duration)} · ${info.hasVideo ? "vidéo" : "audio"}`;
     });
@@ -637,9 +733,39 @@ function updateStartButton() {
   $("start-hint").hidden = !hint;
 }
 
+// Fenêtre de bureau : la fenêtre « Ouvrir » de l'ordinateur donne le chemin
+// du fichier, que l'application lit directement (pas de copie).
+async function chooseFileNative() {
+  const desktop = desktopApi();
+  if (!desktop || !desktop.choose_file) return;
+  try {
+    const chosen = await desktop.choose_file();
+    if (chosen && chosen.path) setFile(chosen);
+  } catch (error) {
+    showError(`Impossible d'ouvrir le fichier : ${error.message}`);
+  }
+}
+
+// Fichier déposé dans la fenêtre de bureau : l'application (desktop.py)
+// donne son chemin juste après l'événement « drop » de la page.
+function desktopFileDropped(path) {
+  const pending = state.pendingDrop;
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  state.pendingDrop = null;
+  if (path) setFile({ path, name: pending.file.name, size: pending.file.size });
+  else setFile(pending.file); // chemin inconnu : le fichier est envoyé à l'application
+}
+window.desktopFileDropped = desktopFileDropped;
+
 function setupDropzone() {
   const zone = $("dropzone");
   $("file-input").addEventListener("change", (e) => setFile(e.target.files[0]));
+  zone.addEventListener("click", (e) => {
+    if (!desktopApi() || !desktopApi().choose_file) return; // navigateur : fenêtre de choix habituelle
+    e.preventDefault();
+    chooseFileNative();
+  });
   for (const type of ["dragenter", "dragover"]) {
     zone.addEventListener(type, (e) => {
       e.preventDefault();
@@ -651,7 +777,17 @@ function setupDropzone() {
   }
   zone.addEventListener("drop", (e) => {
     e.preventDefault();
-    if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    if (!desktopKnowsDropPaths()) {
+      setFile(file);
+      return;
+    }
+    // On attend le chemin donné par l'application ; sans réponse, le fichier est envoyé.
+    if (state.pendingDrop) clearTimeout(state.pendingDrop.timer);
+    state.pendingDrop = { file, timer: setTimeout(() => desktopFileDropped(null), 2000) };
+    $("dz-title").textContent = file.name;
+    $("dz-sub").textContent = "Lecture du fichier…";
   });
   // Évite que le navigateur ouvre le fichier si on le lâche à côté de la zone.
   window.addEventListener("dragover", (e) => e.preventDefault());
@@ -698,7 +834,7 @@ function renderSteps(steps, current) {
 function expectedSteps() {
   const diarize = $("diarize").checked;
   const separation = state.models.find((m) => m.id === "separation-voix");
-  const steps = ["Envoi"];
+  const steps = state.fileSent ? ["Envoi"] : [];
   if (diarize && separation && !separation.installed) steps.push("Téléchargement");
   steps.push("Lecture", "Modèle", "Transcription", "Pauses");
   if (diarize && radioValue("speakers") !== "1") steps.push("Personnes");
@@ -708,6 +844,7 @@ function expectedSteps() {
 function startTranscription() {
   if (!state.file) return;
   savePrefs();
+  prepareNotifications();
   showSetupNotice("");
   const params = new URLSearchParams({
     name: state.file.name,
@@ -716,11 +853,15 @@ function startTranscription() {
     diarize: $("diarize").checked ? "1" : "0",
     speakers: radioValue("speakers"),
   });
+  const path = state.file.path || "";
+  if (path) params.set("path", path);
+  state.fileSent = !path;
 
   $("progress-file").textContent = state.file.name;
   state.jobStartedAt = Date.now();
+  state.jobRunning = true;
   renderSteps(expectedSteps(), 0);
-  setProgress(0, "Envoi du fichier à l'application…");
+  setProgress(0, path ? "Préparation…" : "Envoi du fichier à l'application…");
   $("cancel-btn").disabled = false;
   showOnly("progress-card");
 
@@ -730,7 +871,7 @@ function startTranscription() {
   xhr.setRequestHeader("X-Auto-Transcript", "1");
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
   xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable) setProgress(e.loaded / e.total, "Envoi du fichier à l'application…");
+    if (e.lengthComputable && !path) setProgress(e.loaded / e.total, "Envoi du fichier à l'application…");
   };
   xhr.onload = () => {
     state.upload = null;
@@ -741,8 +882,9 @@ function startTranscription() {
       /* réponse illisible */
     }
     if (xhr.status !== 200 || !data.id) {
+      state.jobRunning = false;
       showOnly("setup-card");
-      showSetupNotice(data.error || "L'envoi du fichier a échoué.");
+      showSetupNotice(data.error || (path ? "Le fichier n'a pas pu être lu." : "L'envoi du fichier a échoué."));
       return;
     }
     state.jobId = data.id;
@@ -751,14 +893,17 @@ function startTranscription() {
   };
   xhr.onerror = () => {
     state.upload = null;
+    state.jobRunning = false;
     showOnly("setup-card");
     showSetupNotice("Impossible de joindre l'application. Est-elle toujours ouverte ?");
   };
   xhr.onabort = () => {
     state.upload = null;
+    state.jobRunning = false;
     showOnly("setup-card");
   };
-  xhr.send(state.file);
+  // Fichier lu là où il est : rien à envoyer, juste la demande.
+  xhr.send(path ? null : state.file);
 }
 
 async function pollJob() {
@@ -772,23 +917,42 @@ async function pollJob() {
   }
 
   if (job.status === "termine") {
+    const wasRunning = state.jobRunning;
+    state.jobRunning = false;
     showResult(job);
+    if (wasRunning) {
+      const result = job.result;
+      notifyDone("Transcription terminée", `${job.name} · ${formatDuration(result.duration)}, ${result.word_count.toLocaleString("fr-FR")} mots`);
+    }
     return;
   }
   if (job.status === "erreur") {
+    state.jobRunning = false;
     showOnly("setup-card");
     showSetupNotice(job.error || "La transcription a échoué.");
+    notifyDone("Transcription interrompue", job.error || "La transcription a échoué.");
     return;
   }
   if (job.status === "annule") {
+    state.jobRunning = false;
     showOnly("setup-card");
     return;
   }
 
   const eta = job.eta_seconds ? `Temps restant estimé pour cette étape : ${formatEta(job.eta_seconds)}` : "";
   setProgress(job.progress, job.stage, eta);
-  if (job.steps && job.steps.length) renderSteps(["Envoi", ...job.steps], 1 + Math.max(job.step_index, 0));
+  if (job.steps && job.steps.length) {
+    const sent = state.fileSent ? ["Envoi"] : [];
+    renderSteps([...sent, ...job.steps], sent.length + Math.max(job.step_index, 0));
+  }
   state.jobTimer = setTimeout(pollJob, 700);
+}
+
+// Quelque chose est en cours (envoi, transcription, création d'une vidéo) ?
+// Le navigateur demande alors confirmation avant de fermer ou de recharger la
+// page (la fenêtre de bureau pose la question elle-même : desktop.py).
+function workInProgress() {
+  return Boolean(state.upload) || state.jobRunning || (typeof studio !== "undefined" && studio.rendering);
 }
 
 async function cancelTranscription() {
@@ -1027,6 +1191,12 @@ async function init() {
   $("diarize").addEventListener("change", () => {
     $("speakers-row").hidden = !$("diarize").checked;
     savePrefs();
+  });
+  $("notify").addEventListener("change", savePrefs);
+  window.addEventListener("beforeunload", (event) => {
+    if (!workInProgress()) return;
+    event.preventDefault();
+    event.returnValue = ""; // le navigateur affiche sa propre question
   });
   for (const input of [$("model-select"), $("language-select"), ...document.querySelectorAll('input[name="speakers"]')]) {
     input.addEventListener("change", () => {

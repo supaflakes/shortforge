@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from typing import Callable, Optional
 
 import av
 
+from .awake import keep_awake
 from .exporters import Cue
 from .fonts import FONTS_DIR, all_fonts
 from .subtitles import SubtitleStyle, build_ass
@@ -181,8 +183,13 @@ def output_extension(info: VideoInfo) -> str:
     return ".mp4"
 
 
-def video_args(info: VideoInfo) -> list[str]:
-    """Encodage vidéo : même famille de format que l'original, très haute qualité."""
+def video_args(info: VideoInfo, hardware: Optional[str] = None) -> list[str]:
+    """Encodage vidéo : même famille de format que l'original, très haute qualité.
+
+    `hardware` : encodeur de la carte graphique à utiliser (clé de
+    HARDWARE_ENCODERS), pour une vidéo H.264 8 bits seulement ; les vidéos
+    ProRes et 10 bits restent encodées par le processeur.
+    """
     if info.codec == "prores":  # format de montage : on reste en ProRes 422 HQ
         pix = "yuv444p10le" if "444" in info.pix_fmt else "yuv422p10le"
         profile = "4" if "444" in info.pix_fmt else "3"
@@ -190,8 +197,118 @@ def video_args(info: VideoInfo) -> list[str]:
     if info.bit_depth > 8:  # vidéo 10 bits (HDR…) : H.265 10 bits
         return ["-c:v", "libx265", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET,
                 "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    if hardware in HARDWARE_ENCODERS:
+        return HARDWARE_ENCODERS[hardware].args(info)
     return ["-c:v", "libx264", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET,
             "-pix_fmt", "yuv420p", "-profile:v", "high"]
+
+
+# --------------------------------------------------------------------------
+# Encodage par la carte graphique
+# --------------------------------------------------------------------------
+
+
+def _generous_bitrate(info: VideoInfo) -> int:
+    """Débit en kbit/s pour un encodage par la carte graphique réglé en débit
+    (VideoToolbox sur les Mac Intel) : large, la différence ne se voit pas."""
+    fps = info.fps if info.fps > 0 else 30.0
+    return max(8000, int(info.width * info.height * fps * 0.2 / 1000))
+
+
+@dataclass(frozen=True)
+class HardwareEncoder:
+    codec: str  # nom de l'encodeur FFmpeg
+    name: str  # nom affiché dans l'application
+    args: Callable[[VideoInfo], list[str]]
+
+
+HARDWARE_ENCODERS: dict[str, HardwareEncoder] = {
+    "nvenc": HardwareEncoder("h264_nvenc", "NVIDIA (NVENC)", lambda info: [
+        "-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", str(QUALITY_CRF),
+        "-b:v", "0", "-spatial-aq", "1", "-temporal-aq", "1", "-profile:v", "high", "-pix_fmt", "yuv420p",
+    ]),
+    "amf": HardwareEncoder("h264_amf", "AMD (AMF)", lambda info: [
+        "-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", str(QUALITY_CRF),
+        "-qp_p", str(QUALITY_CRF + 2), "-profile:v", "high", "-pix_fmt", "yuv420p",
+    ]),
+    "qsv": HardwareEncoder("h264_qsv", "Intel (Quick Sync)", lambda info: [
+        "-c:v", "h264_qsv", "-preset", "slower", "-global_quality", str(QUALITY_CRF + 2),
+        "-profile:v", "high", "-pix_fmt", "nv12",
+    ]),
+    # Mac : qualité constante (puces Apple), sinon un débit large (Mac Intel).
+    "videotoolbox": HardwareEncoder("h264_videotoolbox", "Apple (VideoToolbox)", lambda info: [
+        "-c:v", "h264_videotoolbox", "-q:v", "65", "-profile:v", "high", "-pix_fmt", "yuv420p",
+    ]),
+    "videotoolbox_bitrate": HardwareEncoder("h264_videotoolbox", "Apple (VideoToolbox)", lambda info: [
+        "-c:v", "h264_videotoolbox", "-b:v", f"{_generous_bitrate(info)}k",
+        "-maxrate", f"{_generous_bitrate(info) * 3 // 2}k", "-bufsize", f"{_generous_bitrate(info) * 3}k",
+        "-profile:v", "high", "-pix_fmt", "yuv420p",
+    ]),
+}
+
+# Encodeurs à essayer, dans l'ordre, selon le système.
+HARDWARE_CANDIDATES = {
+    "win32": ("nvenc", "amf", "qsv"),
+    "darwin": ("videotoolbox", "videotoolbox_bitrate"),
+    "linux": ("nvenc",),
+}
+
+_hardware_lock = threading.Lock()
+_hardware_result: dict = {}  # {"profile": clé ou None}, une fois la détection faite
+
+
+def _available_encoders() -> set[str]:
+    """Encodeurs présents dans le FFmpeg fourni."""
+    try:
+        result = subprocess.run([ffmpeg_exe(), "-hide_banner", "-encoders"], capture_output=True, text=True,
+                                timeout=30, creationflags=_creation_flags())
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    found = set()
+    for line in result.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].startswith("V"):
+            found.add(parts[1])
+    return found
+
+
+def _encoder_works(profile: str) -> bool:
+    """Essai réel : un encodeur peut être présent dans FFmpeg sans carte
+    graphique compatible (ou sans pilote) sur cet ordinateur."""
+    encoder = HARDWARE_ENCODERS[profile]
+    info = VideoInfo(256, 256, 0.2, 30.0, "rawvideo", "yuv420p", [], ".mp4")
+    command = [
+        ffmpeg_exe(), "-hide_banner", "-nostdin", "-loglevel", "error",
+        "-f", "lavfi", "-i", "color=c=black:size=256x256:rate=30:duration=0.2",
+        "-frames:v", "3", *encoder.args(info), "-f", "null", "-",
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=60, creationflags=_creation_flags())
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def hardware_encoder(platform: Optional[str] = None) -> Optional[str]:
+    """Encodeur de la carte graphique utilisable sur cet ordinateur (clé de
+    HARDWARE_ENCODERS), ou None. La détection (un ou deux essais d'encodage,
+    environ une seconde) n'est faite qu'une fois."""
+    with _hardware_lock:
+        if "profile" in _hardware_result:
+            return _hardware_result["profile"]
+        system = platform or ("linux" if sys.platform.startswith("linux") else sys.platform)
+        available = _available_encoders()
+        found = None
+        for profile in HARDWARE_CANDIDATES.get(system, ()):
+            if HARDWARE_ENCODERS[profile].codec in available and _encoder_works(profile):
+                found = profile
+                break
+        _hardware_result["profile"] = found
+        return found
+
+
+def hardware_name(profile: Optional[str]) -> str:
+    return HARDWARE_ENCODERS[profile].name if profile in HARDWARE_ENCODERS else ""
 
 
 def audio_args(info: VideoInfo, extension: str) -> list[str]:
@@ -261,8 +378,11 @@ def render_frame(input_path: Path, work_dir: Path, cues: list[Cue], style: Subti
 
 def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
          info: VideoInfo, on_progress: Optional[Callable[[float], None]] = None,
-         cancel_event: Optional[threading.Event] = None) -> None:
-    """Crée la vidéo finale avec les sous-titres incrustés."""
+         cancel_event: Optional[threading.Event] = None, hardware: Optional[str] = None) -> None:
+    """Crée la vidéo finale avec les sous-titres incrustés.
+
+    `hardware` : encodeur de la carte graphique (clé de HARDWARE_ENCODERS), ou
+    None pour le processeur."""
     prepare(work_dir, cues, style, info)
     extension = output_path.suffix.lower()
     command = [
@@ -270,7 +390,7 @@ def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], s
         "-i", str(input_path),
         "-map", "0:v:0", "-map", "0:a?",
         "-vf", _subtitles_filter(),
-        *video_args(info),
+        *video_args(info, hardware),
         *audio_args(info, extension),
         "-fps_mode", "passthrough",  # garde exactement les mêmes images
         "-map_metadata", "0",
@@ -338,9 +458,13 @@ class Render:
         self.error = ""
         self.cancel_event = threading.Event()
         self.started_at = 0.0
+        self.hardware: Optional[str] = None  # encodeur de la carte graphique demandé
+        self.hardware_used = False  # la vidéo a bien été encodée par la carte graphique
+        self.note = ""  # remarque pour l'utilisateur (carte graphique inutilisable…)
 
     def start(self, input_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
-              info: VideoInfo) -> None:
+              info: VideoInfo, hardware: Optional[str] = None) -> None:
+        self.hardware = hardware
         args = (input_path, work_dir, cues, style, info)
         threading.Thread(target=self._run, args=args, daemon=True).start()
 
@@ -351,15 +475,31 @@ class Render:
             self.eta_seconds = elapsed * (1 - fraction) / fraction
 
     def _run(self, input_path, work_dir, cues, style, info) -> None:
-        with self._lock:
+        with self._lock, keep_awake("création de la vidéo"):  # pas de mise en veille pendant l'export
             if self.cancel_event.is_set():
                 self.status = "annule"
                 return
             self.status = "en_cours"
             self.started_at = time.monotonic()
             try:
-                burn(input_path, self.output_path, work_dir, cues, style, info,
-                     self._update, self.cancel_event)
+                if self.hardware:
+                    try:
+                        burn(input_path, self.output_path, work_dir, cues, style, info,
+                             self._update, self.cancel_event, self.hardware)
+                        self.hardware_used = True
+                    except VideoError as exc:
+                        # Carte graphique indisponible (pilote, autre programme…) :
+                        # on recommence avec le processeur, l'utilisateur est prévenu.
+                        print(f"Encodage par la carte graphique impossible ({exc}) : passage au processeur.")
+                        self.note = ("La carte graphique n'a pas pu être utilisée : "
+                                     "la vidéo a été créée par le processeur.")
+                        self.progress, self.eta_seconds = 0.0, None
+                        self.started_at = time.monotonic()
+                        burn(input_path, self.output_path, work_dir, cues, style, info,
+                             self._update, self.cancel_event)
+                else:
+                    burn(input_path, self.output_path, work_dir, cues, style, info,
+                         self._update, self.cancel_event)
                 self.status = "termine"
             except RenderCancelled:
                 self.status = "annule"
@@ -381,6 +521,8 @@ class Render:
             "error": self.error,
             "filename": self.output_path.name,
             "size": size,
+            "hardware_used": self.hardware_used,
+            "note": self.note,
         }
 
 

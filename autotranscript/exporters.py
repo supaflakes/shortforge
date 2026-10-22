@@ -258,6 +258,7 @@ class CueWord:
     end: float
     text: str  # tel qu'affiché (après majuscules, ponctuation)
     id: int = -1  # numéro du mot de la transcription (Word.id)
+    color: str = ""  # couleur choisie à la main pour ce mot (« #RRGGBB »), ou rien
 
 
 @dataclass

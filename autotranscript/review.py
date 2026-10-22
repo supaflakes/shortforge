@@ -13,6 +13,7 @@ mot du lexique sont signalés, avec ce mot comme correction proposée.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import threading
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from .desktop import data_dir
-from .exporters import WEAK_ENDINGS
+from .exporters import WEAK_ENDINGS, clean_subtitle_text
 from .transcript import Transcript, Word, clean_words, ends_sentence, join_words
 
 # Sous cette confiance, un mot est signalé. Le seuil est plus haut pour un nom
@@ -401,6 +402,19 @@ class PassageChanged(ValueError):
     """Les mots demandés n'existent plus (corrigés entre-temps)."""
 
 
+@dataclass
+class Change:
+    """Un passage du texte remplacé par un autre (pour la page, et pour annuler)."""
+
+    before: list[Word]  # copies des mots d'avant
+    after: list[Word]  # les mots qui les remplacent (les mêmes objets, modifiés sur place, si le nombre n'a pas changé)
+    anchor: Optional[int]  # numéro du mot juste avant le passage (None : début du texte)
+
+    @property
+    def ids(self) -> list[int]:
+        return [w.id for w in self.before]
+
+
 def locate(words: list[Word], ids: list[int]) -> tuple[int, int]:
     """Position (début, fin) des mots `ids`, qui doivent se suivre dans le texte."""
     index = {w.id: i for i, w in enumerate(words)}
@@ -433,7 +447,7 @@ def _new_words(old: list[Word], text: str) -> list[Word]:
 
 
 def fix(transcript: Transcript, ids: list[int], text: str,
-        everywhere: bool = False) -> list[tuple[list[int], list[Word]]]:
+        everywhere: bool = False) -> list[Change]:
     """Remplace les mots `ids` par `text` (vide : les supprime).
 
     Avec `everywhere`, les mêmes mots sont aussi remplacés partout ailleurs
@@ -441,7 +455,7 @@ def fix(transcript: Transcript, ids: list[int], text: str,
     ponctuation : corriger « Hotu Ali, » en « Hotuarii, » change aussi
     « Hotu Ali. » en « Hotuarii. ».
 
-    Renvoie les changements : (numéros des mots remplacés, nouveaux mots).
+    Renvoie les changements, dans l'ordre du texte.
     """
     words = transcript.words
     first, last = locate(words, ids)
@@ -468,8 +482,9 @@ def fix(transcript: Transcript, ids: list[int], text: str,
             replacement = own_prefix + new_core + own_suffix
         new = _new_words(old, replacement)
         transcript.number_words(new)
+        anchor = words[p - 1].id if p > 0 else None
         words[p:p + size] = new
-        changes.append(([w.id for w in old], new))
+        changes.append(Change([dataclasses.replace(w) for w in old], new, anchor))
     return changes[::-1]
 
 
@@ -489,3 +504,133 @@ def check(transcript: Transcript, ids: list[int], everywhere: bool = False) -> N
     for word in words:
         if word.id in wanted:
             word.checked = True
+
+
+# --------------------------------------------------------------------------
+# Sous-titre corrigé à la main : la correction est reportée dans le texte
+# --------------------------------------------------------------------------
+
+
+def _has_edge_punctuation(text: str) -> bool:
+    prefix, _, suffix = split_punctuation(text)
+    return bool(prefix or suffix)
+
+
+def edit(transcript: Transcript, ids: list[int], text: str,
+         no_punctuation: bool = False) -> list[Change]:
+    """Remplace le texte des mots `ids` (qui se suivent) par `text`, tel que
+    l'utilisateur l'a tapé dans un sous-titre.
+
+    Mot pour mot si le nombre de mots est le même : seuls les mots changés
+    sont modifiés, et ils gardent leur numéro, leur horaire et leur personne.
+    Sinon, tout le passage est remplacé (comme `fix`).
+
+    `no_punctuation` : les sous-titres étaient affichés sans ponctuation. La
+    ponctuation du texte d'origine est alors gardée autour des mots corrigés
+    (« monde. » corrigé en « Monde » donne « Monde. »), sauf si l'utilisateur
+    en a tapé une lui-même.
+
+    Renvoie le changement (un seul), avec une copie des mots d'avant pour
+    pouvoir annuler.
+    """
+    words = transcript.words
+    index = {w.id: i for i, w in enumerate(words)}
+    try:
+        positions = [index[i] for i in ids]
+    except KeyError:
+        raise PassageChanged("Ce passage a changé entre-temps.") from None
+    if not positions:
+        raise PassageChanged("Ce passage a changé entre-temps.")
+    old = [words[p] for p in positions]
+    before = [dataclasses.replace(w) for w in old]
+    anchor = words[positions[0] - 1].id if positions[0] > 0 else None
+    tokens = re.sub(r"\s+", " ", text).strip()[:MAX_TEXT].split()
+
+    if len(tokens) == len(old):
+        # Mot pour mot : les mots n'ont même pas besoin de se suivre dans le
+        # texte (sous-titres fusionnés après une suppression).
+        for word, token in zip(old, tokens):
+            if token != clean_subtitle_text(word.text, False, no_punctuation):
+                if no_punctuation and not _has_edge_punctuation(token):
+                    prefix, _, suffix = split_punctuation(word.text)
+                    token = prefix + token + suffix
+                word.text = token
+            word.checked = True  # l'utilisateur a relu ce sous-titre
+        return [Change(before, list(old), anchor)]
+
+    first, last = positions[0], positions[-1] + 1
+    if positions != list(range(first, last)):
+        raise PassageChanged(
+            "Les mots de ce sous-titre ne se suivent pas dans le texte (sous-titres fusionnés après "
+            "une suppression) : la correction reste dans les sous-titres, mais n'est pas reportée "
+            "dans le texte exporté."
+        )
+    replacement = " ".join(tokens)
+    if no_punctuation and replacement and not _has_edge_punctuation(replacement):
+        prefix, _, suffix = split_punctuation(join_words(old))
+        replacement = prefix + replacement + suffix
+    new = _new_words(old, replacement)
+    transcript.number_words(new)
+    words[first:last] = new
+    return [Change(before, new, anchor)]
+
+
+def word_record(word: Word) -> dict:
+    """Un mot complet, tel qu'il est gardé par la page pour annuler ou rétablir."""
+    return {
+        "id": word.id, "start": round(word.start, 3), "end": round(word.end, 3), "text": word.text,
+        "segment": word.segment, "speaker": word.speaker, "probability": round(word.probability, 3),
+        "checked": word.checked,
+    }
+
+
+def word_from_record(data: dict) -> Word:
+    text = re.sub(r"\s+", " ", str(data.get("text", ""))).strip()[:MAX_TEXT]
+    word_id = data.get("id")
+    if not text or not isinstance(word_id, int) or isinstance(word_id, bool) or word_id < 0:
+        raise ValueError("mot invalide")
+    speaker = data.get("speaker")
+    start = float(data.get("start", 0.0))
+    return Word(
+        start=start, end=max(float(data.get("end", start)), start), text=text,
+        segment=int(data.get("segment", 0)),
+        speaker=None if speaker is None else int(speaker),
+        probability=min(1.0, max(0.0, float(data.get("probability", 1.0)))),
+        checked=bool(data.get("checked", True)), id=word_id,
+    )
+
+
+def restore(transcript: Transcript, ids: list[int], records: list[dict],
+            after: Optional[int] = None) -> list[Word]:
+    """Remet des mots tels qu'ils étaient (annuler ou rétablir une correction) :
+    les mots `ids`, qui se suivent, sont remplacés par `records` (mots complets,
+    avec leur numéro d'origine). Si `ids` est vide, les mots sont insérés après
+    le mot `after` (ou au début du texte si `after` est None).
+    """
+    words = transcript.words
+    new = [word_from_record(r) for r in records]
+    if ids and len(new) == len(ids) and all(w.id == i for w, i in zip(new, ids)):
+        # Mot pour mot (mêmes numéros) : chaque mot est remis à sa place, même
+        # si les mots ne se suivent pas dans le texte.
+        index = {w.id: i for i, w in enumerate(words)}
+        try:
+            positions = [index[i] for i in ids]
+        except KeyError:
+            raise PassageChanged("Ce passage a changé entre-temps.") from None
+        for position, word in zip(positions, new):
+            words[position] = word
+        return new
+    if ids:
+        first, last = locate(words, ids)
+    else:
+        index = {w.id: i for i, w in enumerate(words)}
+        if after is not None and after not in index:
+            raise PassageChanged("Ce passage a changé entre-temps.")
+        first = last = 0 if after is None else index[after] + 1
+    kept = {w.id for i, w in enumerate(words) if not first <= i < last}
+    new_ids = [w.id for w in new]
+    if len(set(new_ids)) != len(new_ids) or any(i in kept for i in new_ids):
+        raise PassageChanged("Ce passage a changé entre-temps.")
+    words[first:last] = new
+    transcript.next_id = max(transcript.next_id, *(w.id + 1 for w in new), 0)
+    return new

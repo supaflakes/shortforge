@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import av
@@ -17,6 +18,7 @@ from autotranscript.subtitles import (
     ass_color,
     build_ass,
     cue_size,
+    cue_to_json,
     cues_from_json,
     max_text_width,
     measure_for,
@@ -328,3 +330,88 @@ def test_encoder_choice():
 
 def test_ffmpeg_is_available():
     assert shutil.which(video.ffmpeg_exe()) or Path(video.ffmpeg_exe()).exists()
+
+
+# --------------------------------------------------------------------------
+# Mots en couleur à la main, carte graphique
+# --------------------------------------------------------------------------
+
+
+def test_cues_from_json_keeps_word_numbers_and_colours():
+    cues = cues_from_json([{"start": 0, "end": 1, "text": "a b", "words": [
+        {"id": 4, "start": 0, "end": 0.5, "text": "a", "color": "#ff0000"},
+        {"id": "x", "start": 0.5, "end": 1, "text": "b", "color": "rouge"}]}], 10)
+    assert [(w.id, w.color) for w in cues[0].words] == [(4, "#FF0000"), (-1, "")]
+    words = cue_to_json(cues[0])["words"]
+    assert words[0] == {"id": 4, "start": 0.0, "end": 0.5, "text": "a", "color": "#FF0000"}
+    assert "color" not in words[1]
+
+
+def test_hand_coloured_word_keeps_its_colour_even_when_spoken():
+    style = SubtitleStyle(highlight="color", highlight_color="#FFE14D", animation="none")
+    cue = make_cue()
+    cue.words[1].color = "#FF0000"
+    lines = dialogues(build_ass([cue], style, 1080, 1920))
+    assert all("\\1c&H000000FF" in line for line in lines)  # « À » en rouge à chaque moment
+    assert lines[0].count("&H004DE1FF") == 1  # « BONJOUR » prononcé : en jaune
+    assert "&H004DE1FF" not in lines[1]  # « À » prononcé : le rouge choisi à la main gagne
+    assert lines[2].count("&H004DE1FF") == 1  # « TOUS » prononcé : en jaune
+    # Avec le surligneur aussi, le mot redessiné au-dessus garde sa couleur.
+    boxed = dialogues(build_ass([cue], SubtitleStyle(highlight="box", animation="none"), 1080, 1920))
+    assert all("&H000000FF" in line for line in boxed if "\\p1" not in line)
+
+
+def test_exact_frame_shows_a_hand_coloured_word(clip, tmp_path):
+    info = video.probe(clip)
+    style = SubtitleStyle(highlight="none", color="#FFFFFF", animation="none", position=0.5, size=0.12)
+    cue = Cue(0.2, 1.8, "ah oh", [CueWord(0.2, 0.9, "ah"), CueWord(1.0, 1.8, "oh", color="#FF0000")])
+    work = tmp_path / "travail"
+    work.mkdir()
+    image = decode_jpeg(video.render_frame(clip, work, [cue], style, info, 0.5))
+    middle = image[image.shape[0] // 2 - 25: image.shape[0] // 2 + 25]
+    red = (middle[..., 0] > 180) & (middle[..., 1] < 80) & (middle[..., 2] < 80)
+    white = (middle > 200).all(axis=-1)
+    assert red.any() and white.any()
+    assert np.where(red.any(axis=0))[0].mean() > np.where(white.any(axis=0))[0].mean()  # « OH » rouge, après « AH »
+
+
+def test_hardware_encoder_args_and_detection():
+    base = dict(width=1920, height=1080, duration=1, fps=30, audio_codecs=["aac"], extension=".mp4")
+    normal = video.VideoInfo(codec="h264", pix_fmt="yuv420p", **base)
+    assert "h264_nvenc" in video.video_args(normal, "nvenc")
+    assert "h264_videotoolbox" in video.video_args(normal, "videotoolbox")
+    assert "-b:v" in video.video_args(normal, "videotoolbox_bitrate") and "libx264" in video.video_args(normal, "inconnu")
+    assert "libx264" in video.video_args(normal, None)
+    hdr = video.VideoInfo(codec="hevc", pix_fmt="yuv420p10le", **base)
+    assert "libx265" in video.video_args(hdr, "nvenc")  # 10 bits : toujours le processeur
+    prores = video.VideoInfo(codec="prores", pix_fmt="yuv422p10le", **{**base, "extension": ".mov"})
+    assert "prores_ks" in video.video_args(prores, "nvenc")
+    assert video._generous_bitrate(normal) == 12441
+    assert video.hardware_name("nvenc") == "NVIDIA (NVENC)" and video.hardware_name(None) == ""
+    for profile in video.HARDWARE_ENCODERS:
+        assert video.HARDWARE_ENCODERS[profile].args(normal)[1] == video.HARDWARE_ENCODERS[profile].codec
+    # Détection par essai réel : sans carte graphique, rien ; le résultat est gardé.
+    video._hardware_result.clear()
+    found = video.hardware_encoder("linux")
+    assert found is None or found in video.HARDWARE_ENCODERS
+    assert video.hardware_encoder() == found
+    video._hardware_result.clear()
+
+
+def test_render_falls_back_to_the_processor_when_the_graphics_card_fails(clip, tmp_path, monkeypatch):
+    info = video.probe(clip)
+    work = tmp_path / "travail"
+    work.mkdir()
+    # Un « encodeur » absent de FFmpeg : l'essai échoue, le processeur prend le relais.
+    monkeypatch.setitem(video.HARDWARE_ENCODERS, "fantome",
+                        video.HardwareEncoder("h264_fantome", "Fantôme", lambda i: ["-c:v", "h264_fantome"]))
+    render = video.Render(work / "sortie.mp4")
+    render.start(clip, work, [make_cue(0.2)], SubtitleStyle(), info, hardware="fantome")
+    for _ in range(900):
+        if render.status in ("termine", "erreur", "annule"):
+            break
+        time.sleep(0.1)
+    assert render.status == "termine", render.error
+    assert render.hardware_used is False and "processeur" in render.note
+    assert render.to_dict()["note"] == render.note and render.to_dict()["hardware_used"] is False
+    assert video.probe(render.output_path).codec == "h264"
