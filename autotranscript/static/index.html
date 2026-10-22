@@ -4,289 +4,393 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Auto Transcript</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%235b5bd6'/%3E%3Cpath d='M7 9v6M10 7v10M13 10v4M16 8v8' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%23c6f03d'/%3E%3Cpath d='M7 9v6M10 7v10M13 10v4M16 8v8' stroke='%230b0c0e' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6"/><path d="M7 9v6M10 7v10M13 10v4M16 8v8"/></svg>
-      <span>Auto Transcript</span>
-    </div>
-    <p class="tagline">Transcrivez vos fichiers audio et vidéo, directement sur votre ordinateur. Rien n'est envoyé sur Internet.</p>
-  </header>
+  <!-- Boutons et bords de la fenêtre (application de bureau seulement : frame.js) -->
+  <div class="win-controls" id="win-controls" hidden>
+    <button type="button" class="win-btn" data-win="minimize" aria-label="Réduire" title="Réduire">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg>
+    </button>
+    <button type="button" class="win-btn" data-win="maximize" aria-label="Agrandir" title="Agrandir">
+      <svg viewBox="0 0 12 12" aria-hidden="true" id="win-max-icon"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>
+    </button>
+    <button type="button" class="win-btn close" data-win="close" aria-label="Fermer" title="Fermer">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+    </button>
+  </div>
+  <div class="resize-edges" id="resize-edges" aria-hidden="true" hidden>
+    <div data-edge="n"></div><div data-edge="s"></div><div data-edge="e"></div><div data-edge="w"></div>
+    <div data-edge="nw"></div><div data-edge="ne"></div><div data-edge="sw"></div><div data-edge="se"></div>
+  </div>
 
-  <main>
-    <!-- Modèles -->
-    <section class="card" id="models-card">
-      <button class="card-toggle" id="models-toggle" aria-expanded="true">
-        <h2>Modèles de transcription</h2>
-        <span class="toggle-label" id="models-summary"></span>
-        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      </button>
-      <div id="models-body">
-        <p class="hint">Un modèle se télécharge une seule fois. Ensuite, la transcription fonctionne sans Internet.</p>
-        <ul class="model-list" id="model-list"></ul>
-      </div>
-    </section>
-
-    <!-- Nouvelle transcription -->
-    <section class="card" id="setup-card">
-      <h2><span class="step">1</span> Choisissez un fichier</h2>
+  <!-- Accueil : choix du fichier, réglages et modèles -->
+  <section class="view home" id="setup-card">
+    <main class="home-main">
+      <header class="topbar drag">
+        <div class="brand">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7"/><path d="M7 9v6M10 7v10M13 10v4M16 8v8"/></svg>
+          <span>Auto Transcript</span>
+        </div>
+        <span class="spacer"></span>
+        <span class="privacy">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          Tout reste sur votre ordinateur
+        </span>
+      </header>
       <label class="dropzone" id="dropzone">
         <input type="file" id="file-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
-        <span class="dz-title" id="dz-title">Glissez votre fichier audio ou vidéo ici</span>
-        <span class="dz-sub" id="dz-sub">ou cliquez pour le choisir (MP3, WAV, M4A, MP4, MOV, MKV…)</span>
+        <span class="dz-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span>
+        <span class="dz-title" id="dz-title">Glissez une vidéo ou un fichier audio</span>
+        <span class="dz-sub" id="dz-sub">La transcription se fait sur votre ordinateur, sans Internet.</span>
+        <span class="btn raised dz-button" id="dz-button">Choisir un fichier</span>
+        <span class="dz-formats">MP4 · MOV · MKV · MP3 · WAV · M4A · FLAC</span>
       </label>
+    </main>
 
-      <h2><span class="step">2</span> Réglages</h2>
-      <div class="grid">
-        <label class="field">
-          <span>Modèle</span>
-          <select id="model-select"></select>
-        </label>
-        <label class="field">
-          <span>Langue parlée</span>
-          <select id="language-select"><option value="">Détection automatique</option></select>
-        </label>
+    <aside class="side">
+      <header class="topbar drag edge-right"><h2 class="side-title">Réglages</h2></header>
+      <div class="side-body">
+        <div class="settings">
+          <label class="field">
+            <span class="field-label">Modèle</span>
+            <span class="select"><select id="model-select"></select></span>
+          </label>
+          <label class="field">
+            <span class="field-label">Langue parlée</span>
+            <span class="select"><select id="language-select"><option value="">Détection automatique</option></select></span>
+          </label>
+          <label class="switch-row">
+            <span>
+              Distinguer les personnes qui parlent
+              <small>« Personne 1 », « Personne 2 »… Un peu plus long.</small>
+            </span>
+            <input type="checkbox" class="switch" id="diarize">
+          </label>
+          <div class="field" id="speakers-row" hidden>
+            <span class="field-label" id="speakers-label">Nombre de personnes</span>
+            <div class="segmented speakers" role="radiogroup" aria-labelledby="speakers-label">
+              <label><input type="radio" name="speakers" value="0" checked><span>Auto</span></label>
+              <label><input type="radio" name="speakers" value="1"><span>1</span></label>
+              <label><input type="radio" name="speakers" value="2"><span>2</span></label>
+              <label><input type="radio" name="speakers" value="3"><span>3</span></label>
+              <label><input type="radio" name="speakers" value="4"><span>4</span></label>
+              <label><input type="radio" name="speakers" value="5"><span>5</span></label>
+              <label><input type="radio" name="speakers" value="6"><span>6</span></label>
+              <label><input type="radio" name="speakers" value="7"><span>7</span></label>
+              <label><input type="radio" name="speakers" value="8"><span>8</span></label>
+            </div>
+            <small class="hint">Si vous le connaissez, indiquez-le : le résultat sera bien plus fiable.</small>
+          </div>
+          <p class="notice" id="setup-notice" hidden></p>
+          <div class="start">
+            <button class="btn primary big" id="start-btn" disabled>Lancer la transcription</button>
+            <small class="hint" id="start-hint">Choisissez d'abord un fichier.</small>
+          </div>
+        </div>
+
+        <section class="models" aria-labelledby="models-title">
+          <div class="section-head">
+            <h2 id="models-title">Modèles de transcription</h2>
+            <span class="mono faint" id="models-summary"></span>
+          </div>
+          <p class="hint">Un modèle se télécharge une seule fois. Ensuite, tout fonctionne sans Internet.</p>
+          <ul class="model-list" id="model-list"></ul>
+        </section>
+
+        <footer class="foot mono" id="foot"></footer>
+      </div>
+    </aside>
+  </section>
+
+  <!-- Progression -->
+  <section class="view progress-view" id="progress-card" hidden>
+    <header class="topbar drag edge-right">
+      <div class="brand-mini">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7"/><path d="M7 9v6M10 7v10M13 10v4M16 8v8"/></svg>
+        Auto Transcript
+      </div>
+    </header>
+    <div class="progress-body">
+      <span class="eyebrow">Transcription en cours</span>
+      <h1 class="progress-file" id="progress-file"></h1>
+      <div class="progress-figure" id="progress-percent">0 %</div>
+      <div class="meter big"><div id="progress-bar"></div></div>
+      <div class="progress-stage" id="progress-stage">Préparation…</div>
+      <p class="hint" id="progress-eta"></p>
+      <button class="btn raised" id="cancel-btn">Annuler</button>
+    </div>
+  </section>
+
+  <!-- Résultat : studio pour une vidéo, export du texte pour un fichier audio -->
+  <section class="view result" id="result-card" hidden>
+    <section class="stage" aria-label="Fichier">
+      <header class="topbar drag stage-head">
+        <button type="button" class="icon-btn raised" id="new-btn" aria-label="Nouvelle transcription" title="Nouvelle transcription">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="file">
+          <div class="file-name" id="result-file"></div>
+          <div class="file-meta" id="result-meta"></div>
+        </div>
+      </header>
+
+      <div class="stage-body" id="stage-body">
+        <div class="player video-only" id="player">
+          <video id="video" playsinline preload="auto"></video>
+          <div class="overlay" id="overlay" aria-hidden="true">
+            <svg class="sub-svg" id="sub-svg" preserveAspectRatio="none">
+              <g id="sub-group" visibility="hidden">
+                <rect id="sub-box"></rect>
+                <g id="sub-shadow"><text id="sub-shadow-text" text-anchor="middle"></text></g>
+                <text id="sub-text" text-anchor="middle"></text>
+              </g>
+            </svg>
+          </div>
+          <img class="exact-img" id="exact-img" alt="Aperçu exact de l'image" hidden>
+          <span class="exact-label" id="exact-label" hidden>Aperçu exact (image de la vidéo finale)</span>
+          <p class="player-note" id="player-note" hidden>Ce format de vidéo ne peut pas être lu dans l'aperçu. Les sous-titres s'affichent quand même, et le bouton « Aperçu exact » montre l'image réelle.</p>
+        </div>
+        <div class="audio-only slot" id="audio-preview-slot"></div>
       </div>
 
-      <label class="switch">
-        <input type="checkbox" id="diarize">
-        <span class="switch-ui" aria-hidden="true"></span>
-        <span>
-          <strong>Distinguer les personnes qui parlent</strong>
-          <small>Le texte indiquera « Personne 1 », « Personne 2 »… (un peu plus long)</small>
-        </span>
-      </label>
-      <div class="indent" id="speakers-row" hidden>
-        <label class="field inline">
-          <span>Nombre de personnes</span>
-          <select id="speakers-select">
-            <option value="0">Je ne sais pas (automatique)</option>
-            <option value="1">1</option><option value="2">2</option><option value="3">3</option>
-            <option value="4">4</option><option value="5">5</option><option value="6">6</option>
-            <option value="7">7</option><option value="8">8</option>
-          </select>
-        </label>
-        <p class="hint small">Si vous le connaissez, indiquez-le : le résultat sera bien plus fiable.</p>
-      </div>
-
-      <p class="notice" id="setup-notice" hidden></p>
-      <button class="btn primary big" id="start-btn" disabled>Lancer la transcription</button>
-    </section>
-
-    <!-- Progression -->
-    <section class="card" id="progress-card" hidden>
-      <h2>Transcription en cours</h2>
-      <p class="file-name" id="progress-file"></p>
-      <div class="bar"><div id="progress-bar"></div></div>
-      <div class="progress-info">
-        <span id="progress-stage">Préparation…</span>
-        <span id="progress-percent">0 %</span>
-      </div>
-      <p class="hint small" id="progress-eta"></p>
-      <button class="btn" id="cancel-btn">Annuler</button>
-    </section>
-
-    <!-- Résultat -->
-    <section class="card" id="result-card" hidden>
-      <div class="result-head">
-        <h2>Transcription terminée</h2>
-        <div class="head-actions">
-          <button class="btn" id="text-export-btn" hidden>Exporter le texte</button>
-          <button class="btn" id="new-btn">Nouvelle transcription</button>
+      <div class="transport video-only">
+        <div class="timeline" id="timeline">
+          <div class="timeline-cues" id="timeline-cues"></div>
+          <div class="playhead" id="playhead"></div>
+          <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position dans la vidéo">
+        </div>
+        <div class="transport-row">
+          <button type="button" class="play" id="play-btn" aria-label="Lecture">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M8 5.5v13l10.5-6.5z"/></svg>
+          </button>
+          <span class="time" id="time">0:00 / 0:00</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn raised small" id="exact-btn" title="Montre l'image exacte de la vidéo finale à cet instant">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg>
+            Aperçu exact
+          </button>
         </div>
       </div>
-      <p class="file-name" id="result-file"></p>
-      <ul class="facts" id="result-facts"></ul>
-      <div id="result-warnings"></div>
+    </section>
 
-      <!-- Sous-titres incrustés dans la vidéo (fichiers vidéo seulement) -->
-      <div id="studio" hidden>
-        <h3>Sous-titres dans la vidéo</h3>
-        <div class="studio" id="studio-grid">
-          <div class="player-col">
-            <div class="player" id="player">
-              <video id="video" playsinline preload="auto"></video>
-              <div class="overlay" id="overlay" aria-hidden="true">
-                <svg class="sub-svg" id="sub-svg" preserveAspectRatio="none">
-                  <g id="sub-group" visibility="hidden">
-                    <rect id="sub-box"></rect>
-                    <g id="sub-shadow"><text id="sub-shadow-text" text-anchor="middle"></text></g>
-                    <text id="sub-text" text-anchor="middle"></text>
-                  </g>
-                </svg>
-              </div>
-              <img class="exact-img" id="exact-img" alt="Aperçu exact de l'image" hidden>
-              <span class="exact-label" id="exact-label" hidden>Aperçu exact (image de la vidéo finale)</span>
-              <p class="player-note" id="player-note" hidden>Ce format de vidéo ne peut pas être lu dans l'aperçu. Les sous-titres s'affichent quand même, et le bouton « Aperçu exact » montre l'image réelle.</p>
-            </div>
-            <div class="player-controls">
-              <button class="btn small icon" id="play-btn" aria-label="Lecture">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M8 5v14l11-7z"/></svg>
-              </button>
-              <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position dans la vidéo">
-              <span class="time" id="time">0:00</span>
-            </div>
-            <button class="btn small" id="exact-btn">Aperçu exact de cette image</button>
+    <main class="panel">
+      <header class="topbar drag edge-right panel-head">
+        <div class="tabs video-only" role="tablist" aria-label="Onglets">
+          <button type="button" role="tab" class="tab-btn" data-tab="texts" aria-selected="true">Texte</button>
+          <button type="button" role="tab" class="tab-btn" data-tab="style" aria-selected="false">Style</button>
+        </div>
+        <h2 class="panel-title audio-only">Exporter le texte</h2>
+        <span class="spacer"></span>
+        <button type="button" class="btn quiet video-only" id="text-export-btn" aria-label="Exporter le texte" title="Exporter le texte (Texte, Word, Dialogue, Sous-titres)">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
+          <span class="btn-label">Exporter le texte</span>
+        </button>
+        <button type="button" class="btn primary video-only" id="render-btn"
+          title="Même taille et même fluidité que la vidéo d'origine, son d'origine conservé, qualité visuellement identique.">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>
+          Créer la vidéo
+        </button>
+      </header>
+
+      <div class="render-status video-only">
+        <div class="render-progress" id="render-progress" hidden>
+          <div class="render-row">
+            <span id="render-stage">Préparation…</span>
+            <span class="spacer"></span>
+            <span class="mono" id="render-percent">0 %</span>
+            <button type="button" class="btn quiet small" id="render-cancel">Annuler</button>
           </div>
+          <div class="meter"><div id="render-bar"></div></div>
+        </div>
+        <p class="notice" id="render-notice" hidden></p>
+      </div>
+      <div class="warnings" id="result-warnings"></div>
 
-          <div class="side-col">
-            <div class="tabs" role="tablist">
-              <button role="tab" class="tab-btn" data-tab="style" aria-selected="true">Style</button>
-              <button role="tab" class="tab-btn" data-tab="texts" aria-selected="false">Textes</button>
-              <button role="tab" class="tab-btn" data-tab="cutting" aria-selected="false">Découpage</button>
-            </div>
+      <!-- Onglet Texte : découpage et corrections -->
+      <div class="tab-panel video-only" id="tab-texts" role="tabpanel">
+        <div class="toolbar">
+          <span class="toolbar-label" title="Le découpage tient compte de la police et de la taille choisies : un sous-titre ne déborde jamais de l'image.">Découpage</span>
+          <div class="stepper" title="Nombre de mots maximum par sous-titre (style TikTok : 2 à 4)">
+            <button type="button" id="vc-wps-minus" aria-label="Moins de mots par sous-titre">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+            </button>
+            <span><strong id="vc-wps-value">3</strong> mots max</span>
+            <button type="button" id="vc-wps-plus" aria-label="Plus de mots par sous-titre">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <input type="hidden" id="vc-wps" value="3">
+          </div>
+          <label class="chip-check" title="Retirer la ponctuation (virgules, points…)">
+            <input type="checkbox" id="vc-punct" checked>
+            <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>Sans ponctuation</span>
+          </label>
+          <label class="chip-check" title="Ne pas mélanger deux phrases dans un même sous-titre">
+            <input type="checkbox" id="vc-sentences" checked>
+            <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>Une phrase à la fois</span>
+          </label>
+          <span class="select small" title="Couper le sous-titre quand la personne fait une pause plus longue que cette durée">
+            <select id="vc-pause" aria-label="Couper le sous-titre aux pauses de plus de">
+              <option value="0.3">Pause 0,3 s</option>
+              <option value="0.5" selected>Pause 0,5 s</option>
+              <option value="1">Pause 1 s</option>
+            </select>
+          </span>
+          <button type="button" class="btn quiet small" id="recut-btn" title="Refait le découpage avec ces réglages. Vos corrections de texte seront remplacées.">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+            Recréer
+          </button>
+        </div>
+        <ol class="cue-list" id="cue-list" aria-label="Sous-titres"></ol>
+        <div class="list-foot">
+          <span class="mono faint" id="cue-count"></span>
+          <span class="hint">Cliquez sur un texte pour le corriger, sur l'horaire pour y aller.</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn quiet small" id="srt-link">Enregistrer ces sous-titres (.srt)</button>
+        </div>
+      </div>
 
-            <div class="tab-panel" id="tab-style">
-              <span class="label">Styles prêts à l'emploi</span>
-              <div class="presets" id="presets"></div>
-              <div class="grid">
-                <label class="field"><span>Police</span><select id="vs-font"></select></label>
-                <label class="field"><span>Mot prononcé</span>
-                  <select id="vs-highlight">
-                    <option value="scale">En couleur et plus gros</option>
-                    <option value="color">En couleur</option>
-                    <option value="none">Pas de mise en valeur</option>
-                  </select>
-                </label>
+      <!-- Onglet Style -->
+      <div class="tab-panel video-only scroll" id="tab-style" role="tabpanel" hidden>
+        <section>
+          <h3 class="section-label">Styles prêts à l'emploi</h3>
+          <div class="presets" id="presets"></div>
+        </section>
+        <div class="style-grid">
+          <section class="style-col">
+            <h3>Texte</h3>
+            <label class="field">
+              <span class="field-label">Police</span>
+              <span class="select"><select id="vs-font"></select></span>
+            </label>
+            <label class="field">
+              <span class="field-row"><span>Taille du texte</span><span class="value"><span id="vs-size-value">7,5</span> % de la largeur</span></span>
+              <input type="range" class="rng" id="vs-size" min="4" max="14" step="0.5" value="7.5">
+            </label>
+            <label class="field">
+              <span class="field-row"><span>Hauteur à l'écran</span><span class="value"><span id="vs-pos-value">30</span> % depuis le bas</span></span>
+              <input type="range" class="rng" id="vs-pos" min="5" max="95" value="30">
+            </label>
+            <div class="field">
+              <span class="field-label" id="vs-animation-label">Apparition de chaque sous-titre</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="vs-animation-label">
+                <label><input type="radio" name="vs-animation" value="pop" checked><span>« Pop »</span></label>
+                <label><input type="radio" name="vs-animation" value="fade"><span>Fondu</span></label>
+                <label><input type="radio" name="vs-animation" value="none"><span>Aucune</span></label>
               </div>
-              <label class="field range">
-                <span>Taille du texte : <strong id="vs-size-value">7,5</strong> % de la largeur</span>
-                <input type="range" id="vs-size" min="4" max="14" step="0.5" value="7.5">
-              </label>
-              <label class="field range">
-                <span>Hauteur à l'écran : <strong id="vs-pos-value">30</strong> % depuis le bas</span>
-                <input type="range" id="vs-pos" min="5" max="95" value="30">
-              </label>
+            </div>
+            <label class="switch-row"><span>Tout en majuscules</span><input type="checkbox" class="switch" id="vs-upper"></label>
+          </section>
+
+          <section class="style-col">
+            <h3>Mise en valeur</h3>
+            <div class="field">
+              <span class="field-label" id="vs-highlight-label">Mot prononcé</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="vs-highlight-label">
+                <label><input type="radio" name="vs-highlight" value="scale" checked><span>Couleur + taille</span></label>
+                <label><input type="radio" name="vs-highlight" value="color"><span>Couleur</span></label>
+                <label><input type="radio" name="vs-highlight" value="none"><span>Aucune</span></label>
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-label">Couleurs</span>
               <div class="colors">
-                <label class="color-field"><input type="color" id="vs-color" value="#ffffff"> Texte</label>
-                <label class="color-field"><input type="color" id="vs-highlight-color" value="#ffe14d"> Mot prononcé</label>
-                <label class="color-field" id="vs-outline-color-wrap"><input type="color" id="vs-outline-color" value="#000000"> Contour</label>
-                <label class="color-field" id="vs-box-color-wrap" hidden><input type="color" id="vs-box-color" value="#000000"> Fond</label>
+                <label class="color-chip"><input type="color" id="vs-color" value="#ffffff"><span>Texte</span></label>
+                <label class="color-chip"><input type="color" id="vs-highlight-color" value="#ffe14d"><span>Mot prononcé</span></label>
+                <label class="color-chip" id="vs-outline-color-wrap"><input type="color" id="vs-outline-color" value="#000000"><span>Contour</span></label>
+                <label class="color-chip" id="vs-box-color-wrap" hidden><input type="color" id="vs-box-color" value="#000000"><span>Fond</span></label>
               </div>
-              <label class="field range" id="vs-outline-wrap">
-                <span>Épaisseur du contour : <strong id="vs-outline-value">12</strong></span>
-                <input type="range" id="vs-outline" min="0" max="30" value="12">
-              </label>
-              <label class="field"><span>Apparition de chaque sous-titre</span>
-                <select id="vs-animation">
-                  <option value="pop">« Pop » : grandit d'un coup</option>
-                  <option value="fade">Fondu</option>
-                  <option value="none">Aucune animation</option>
-                </select>
-              </label>
-              <label class="check"><input type="checkbox" id="vs-upper"> Tout en MAJUSCULES</label>
-              <label class="check" id="vs-shadow-wrap"><input type="checkbox" id="vs-shadow"> Ombre portée</label>
-              <label class="check"><input type="checkbox" id="vs-box"> Fond derrière le texte</label>
-              <p class="notice" id="shrink-notice" hidden></p>
             </div>
-
-            <div class="tab-panel" id="tab-texts" hidden>
-              <p class="hint small">Corrigez le texte directement. Cliquez sur l'horaire pour aller à ce moment de la vidéo.</p>
-              <ol class="cue-list" id="cue-list"></ol>
-            </div>
-
-            <div class="tab-panel" id="tab-cutting" hidden>
-              <label class="field range">
-                <span>Nombre de mots maximum par sous-titre : <strong id="vc-wps-value">3</strong></span>
-                <input type="range" id="vc-wps" min="1" max="8" value="3">
-                <span class="range-scale"><span>1</span><span>Style TikTok : 2 à 4</span><span>8</span></span>
-              </label>
-              <label class="check"><input type="checkbox" id="vc-punct" checked> Retirer la ponctuation (virgules, points…)</label>
-              <label class="check"><input type="checkbox" id="vc-sentences" checked> Ne pas mélanger deux phrases dans un même sous-titre</label>
-              <label class="field inline pause-field">
-                <span>Couper quand la personne fait une pause de plus de</span>
-                <select id="vc-pause">
-                  <option value="0.3">0,3 seconde</option>
-                  <option value="0.5" selected>0,5 seconde</option>
-                  <option value="1">1 seconde</option>
-                </select>
-              </label>
-              <p class="hint small">Le découpage tient compte de la police et de la taille choisies : un sous-titre ne déborde jamais de l'image.</p>
-              <button class="btn" id="recut-btn">Recréer les sous-titres</button>
-              <p class="hint small">Attention : vos corrections de texte seront remplacées.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="render-box">
-          <button class="btn primary big" id="render-btn">Créer la vidéo sous-titrée</button>
-          <div id="render-progress" hidden>
-            <div class="bar"><div id="render-bar"></div></div>
-            <div class="progress-info"><span id="render-stage">Préparation…</span><span id="render-percent">0 %</span></div>
-            <button class="btn small" id="render-cancel">Annuler</button>
-          </div>
-          <p class="notice" id="render-notice" hidden></p>
-          <p class="hint small">Même taille et même fluidité que la vidéo d'origine, son d'origine conservé tel quel, qualité visuellement identique.
-            <a href="#" id="srt-link">Enregistrer aussi ces sous-titres (.srt)</a></p>
+            <label class="field" id="vs-outline-wrap">
+              <span class="field-row"><span>Épaisseur du contour</span><span class="value" id="vs-outline-value">12</span></span>
+              <input type="range" class="rng" id="vs-outline" min="0" max="30" value="12">
+            </label>
+            <label class="switch-row" id="vs-shadow-wrap"><span>Ombre portée</span><input type="checkbox" class="switch" id="vs-shadow"></label>
+            <label class="switch-row"><span>Fond derrière le texte</span><input type="checkbox" class="switch" id="vs-box"></label>
+            <p class="notice" id="shrink-notice" hidden></p>
+          </section>
         </div>
       </div>
 
-      <!-- Export du texte : affiché ici pour un fichier audio, dans une fenêtre
-           (bouton « Exporter le texte ») pour une vidéo. -->
-      <div id="text-export">
-        <div id="names-section" hidden>
+      <div class="audio-only slot scroll" id="audio-options-slot"></div>
+    </main>
+  </section>
+
+  <!-- Export du texte : dans le panneau de droite pour un fichier audio, dans
+       une fenêtre (bouton « Exporter le texte ») pour une vidéo. -->
+  <dialog class="dialog" id="export-dialog" aria-labelledby="export-dialog-title">
+    <div class="dialog-head">
+      <h2 id="export-dialog-title">Exporter le texte</h2>
+      <button type="button" class="icon-btn" id="export-close" aria-label="Fermer" title="Fermer">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body" id="export-dialog-body">
+      <div class="export-options" id="export-options">
+        <section id="names-section" hidden>
           <h3>Nommer les personnes <small>(facultatif)</small></h3>
-          <p class="hint small">Écoutez le début du fichier et remplacez « Personne 1 », « Personne 2 »… par les vrais prénoms. Donnez le même nom à deux personnes pour les fusionner.</p>
+          <p class="hint">Remplacez « Personne 1 », « Personne 2 »… par les vrais prénoms. Donnez le même nom à deux personnes pour les fusionner.</p>
           <div class="names" id="names"></div>
-        </div>
+        </section>
 
-        <h3 id="export-title">Exporter</h3>
-        <div class="formats" id="formats">
-          <label class="format">
-            <input type="radio" name="format" value="texte" checked>
-            <span class="format-ui"><strong>Texte</strong><small>Fichier .txt avec tout le texte</small></span>
-          </label>
-          <label class="format">
-            <input type="radio" name="format" value="word">
-            <span class="format-ui"><strong>Word</strong><small>Document .docx mis en page</small></span>
-          </label>
-          <label class="format" id="format-dialogue">
-            <input type="radio" name="format" value="dialogue">
-            <span class="format-ui"><strong>Dialogue</strong><small>Une réplique par personne (.txt)</small></span>
-          </label>
-          <label class="format">
-            <input type="radio" name="format" value="srt">
-            <span class="format-ui"><strong>Sous-titres</strong><small>Fichier .srt (texte seul)</small></span>
-          </label>
-        </div>
-        <p class="notice" id="dialogue-notice" hidden>Pour un dialogue, cochez « Distinguer les personnes qui parlent » avant de lancer la transcription. Sans cela, le fichier contiendra le texte découpé en paragraphes.</p>
+        <section>
+          <h3>Format</h3>
+          <div class="formats" id="formats">
+            <label class="format">
+              <input type="radio" name="format" value="texte" checked>
+              <span class="format-ui"><strong>Texte</strong><small>Fichier .txt avec tout le texte</small></span>
+            </label>
+            <label class="format">
+              <input type="radio" name="format" value="word">
+              <span class="format-ui"><strong>Word</strong><small>Document .docx mis en page</small></span>
+            </label>
+            <label class="format" id="format-dialogue">
+              <input type="radio" name="format" value="dialogue">
+              <span class="format-ui"><strong>Dialogue</strong><small>Une réplique par personne</small></span>
+            </label>
+            <label class="format">
+              <input type="radio" name="format" value="srt">
+              <span class="format-ui"><strong>Sous-titres</strong><small>Fichier .srt (texte seul)</small></span>
+            </label>
+          </div>
+          <p class="notice" id="dialogue-notice" hidden>Pour un dialogue, activez « Distinguer les personnes qui parlent » avant de lancer la transcription. Sans cela, le fichier contiendra le texte découpé en paragraphes.</p>
+        </section>
 
-        <div class="options" id="text-options">
-          <label class="check" id="opt-speakers-wrap"><input type="checkbox" id="opt-speakers" checked> Afficher les noms des personnes</label>
-          <label class="check"><input type="checkbox" id="opt-timestamps"> Afficher le minutage (ex. [00:01:23])</label>
-        </div>
+        <section class="options" id="text-options">
+          <label class="switch-row" id="opt-speakers-wrap"><span>Afficher les noms des personnes</span><input type="checkbox" class="switch" id="opt-speakers" checked></label>
+          <label class="switch-row"><span>Afficher le minutage <small>Par exemple [00:01:23]</small></span><input type="checkbox" class="switch" id="opt-timestamps"></label>
+        </section>
 
-        <div class="options" id="srt-options" hidden>
-          <label class="field range">
-            <span>Nombre de mots maximum par sous-titre : <strong id="wps-value">3</strong></span>
-            <input type="range" id="opt-wps" min="1" max="10" value="3">
+        <section class="options" id="srt-options" hidden>
+          <label class="field">
+            <span class="field-row"><span>Mots maximum par sous-titre</span><span class="value" id="wps-value">3</span></span>
+            <input type="range" class="rng" id="opt-wps" min="1" max="10" value="3">
             <span class="range-scale"><span>1</span><span>Style TikTok : 2 à 4</span><span>10</span></span>
           </label>
-          <div id="chars-wrap">
-            <label class="check"><input type="checkbox" id="opt-chars-on" checked> Limiter aussi le nombre de caractères</label>
-            <label class="field range" id="chars-field">
-              <span>Nombre de caractères maximum par sous-titre (espaces compris) : <strong id="chars-value">20</strong></span>
-              <input type="range" id="opt-chars" min="8" max="40" value="20">
+          <div class="options" id="chars-wrap">
+            <label class="switch-row"><span>Limiter aussi le nombre de caractères</span><input type="checkbox" class="switch" id="opt-chars-on" checked></label>
+            <label class="field" id="chars-field">
+              <span class="field-row"><span>Caractères maximum (espaces compris)</span><span class="value" id="chars-value">20</span></span>
+              <input type="range" class="rng" id="opt-chars" min="8" max="40" value="20">
               <span class="range-scale"><span>8</span><span>Les mots longs partent dans un sous-titre à part</span><span>40</span></span>
             </label>
           </div>
-          <label class="check"><input type="checkbox" id="opt-upper"> Tout en MAJUSCULES</label>
-          <label class="check"><input type="checkbox" id="opt-punct"> Retirer la ponctuation (virgules, points…)</label>
-          <label class="check"><input type="checkbox" id="opt-sentences" checked> Ne pas mélanger deux phrases dans un même sous-titre</label>
-          <label class="field inline pause-field">
-            <span>Couper le sous-titre quand la personne fait une pause de plus de</span>
-            <select id="opt-pause">
-              <option value="0.3">0,3 seconde</option>
-              <option value="0.5" selected>0,5 seconde</option>
-              <option value="1">1 seconde</option>
-              <option value="2">2 secondes</option>
-            </select>
+          <label class="switch-row"><span>Tout en MAJUSCULES</span><input type="checkbox" class="switch" id="opt-upper"></label>
+          <label class="switch-row"><span>Retirer la ponctuation <small>Virgules, points…</small></span><input type="checkbox" class="switch" id="opt-punct"></label>
+          <label class="switch-row"><span>Ne pas mélanger deux phrases dans un même sous-titre</span><input type="checkbox" class="switch" id="opt-sentences" checked></label>
+          <label class="field">
+            <span class="field-label">Couper le sous-titre quand la personne fait une pause de plus de</span>
+            <span class="select">
+              <select id="opt-pause">
+                <option value="0.3">0,3 seconde</option>
+                <option value="0.5" selected>0,5 seconde</option>
+                <option value="1">1 seconde</option>
+                <option value="2">2 secondes</option>
+              </select>
+            </span>
+            <small class="hint">Après une pause, les mots suivants partent dans un nouveau sous-titre, même s'il en contient moins que le nombre choisi.</small>
           </label>
-          <p class="hint small">Après une pause, les mots suivants partent dans un nouveau sous-titre, même s'il en contient moins que le nombre choisi.</p>
           <details class="tip" id="srt-tip">
             <summary>Comment importer les sous-titres dans DaVinci Resolve ?</summary>
             <ol>
@@ -296,30 +400,23 @@
               <li>Pour changer la police, la taille ou la position : sélectionnez la piste de sous-titres puis ouvrez l'<em>Inspector</em>.</li>
             </ol>
           </details>
-        </div>
+        </section>
 
         <button class="btn primary big" id="download-btn">Enregistrer</button>
+      </div>
 
+      <div class="export-preview" id="export-preview">
         <h3>Aperçu du fichier</h3>
-        <p class="hint small" id="preview-longest" hidden></p>
+        <p class="hint" id="preview-longest" hidden></p>
         <pre class="preview" id="preview"></pre>
       </div>
-    </section>
-
-    <dialog class="dialog" id="export-dialog" aria-labelledby="export-dialog-title">
-      <div class="dialog-head">
-        <h2 id="export-dialog-title">Exporter le texte</h2>
-        <button class="btn small" id="export-close">Fermer</button>
-      </div>
-      <div class="dialog-body" id="export-dialog-body"></div>
-    </dialog>
-  </main>
+    </div>
+  </dialog>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <footer class="foot" id="foot"></footer>
-
   <script src="/static/app.js"></script>
   <script src="/static/studio.js"></script>
+  <script src="/static/frame.js"></script>
 </body>
 </html>

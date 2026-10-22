@@ -68,15 +68,20 @@ function cueSize(cue, style) {
 
 const centiseconds = (seconds) => Math.round(Math.max(seconds, 0) * 100);
 
-// Mot mis en valeur au temps t (-1 = aucun), comme les « moments » de build_ass.
-function activeWord(cue, style, t) {
-  if (style.highlight === "none" || !cue.words.length) return -1;
+// Mot prononcé au temps t (-1 = aucun), comme les « moments » de build_ass.
+function spokenWord(cue, t) {
+  if (!cue.words.length) return -1;
   const now = t * 100;
   let active = 0;
   for (let i = 1; i < cue.words.length; i++) {
     if (centiseconds(cue.words[i].start) <= now) active = i;
   }
   return active;
+}
+
+// Mot mis en valeur dans la vidéo (-1 = aucun).
+function activeWord(cue, style, t) {
+  return style.highlight === "none" ? -1 : spokenWord(cue, t);
 }
 
 function popScale(elapsedMs) {
@@ -149,7 +154,7 @@ function drawOverlay(force = false) {
   const group = $("sub-group");
   const t = currentTime();
   const index = findCue(t);
-  highlightCueInList(index);
+  highlightCueInList(index, t);
   if (index < 0) {
     group.setAttribute("visibility", "hidden");
     studio.drawnKey = "";
@@ -247,6 +252,7 @@ function updateTimeUi() {
   const t = currentTime();
   $("time").textContent = `${formatClock(t)} / ${formatClock(duration)}`;
   if (document.activeElement !== $("seek") && duration > 0) $("seek").value = Math.round((t / duration) * 1000);
+  $("playhead").style.left = `${duration > 0 ? Math.min(100, (t / duration) * 100) : 0}%`;
   $("play-icon").setAttribute("d", videoEl().paused ? "M8 5v14l11-7z" : "M6 5h4v14H6zM14 5h4v14h-4z");
 }
 
@@ -309,7 +315,7 @@ async function showExact() {
 function readStyleControls() {
   const style = { ...studio.style };
   style.font = $("vs-font").value;
-  style.highlight = $("vs-highlight").value;
+  style.highlight = radioValue("vs-highlight");
   style.size = Number($("vs-size").value) / 100;
   style.position = Number($("vs-pos").value) / 100;
   style.color = $("vs-color").value;
@@ -317,7 +323,7 @@ function readStyleControls() {
   style.outline_color = $("vs-outline-color").value;
   style.box_color = $("vs-box-color").value;
   style.outline = Number($("vs-outline").value) / 100;
-  style.animation = $("vs-animation").value;
+  style.animation = radioValue("vs-animation");
   style.uppercase = $("vs-upper").checked;
   style.shadow = $("vs-shadow").checked;
   style.box = $("vs-box").checked;
@@ -326,7 +332,7 @@ function readStyleControls() {
 
 function writeStyleControls(style) {
   $("vs-font").value = style.font;
-  $("vs-highlight").value = style.highlight;
+  setRadio("vs-highlight", style.highlight);
   $("vs-size").value = style.size * 100;
   $("vs-pos").value = Math.round(style.position * 100);
   $("vs-color").value = style.color.toLowerCase();
@@ -334,11 +340,12 @@ function writeStyleControls(style) {
   $("vs-outline-color").value = style.outline_color.toLowerCase();
   $("vs-box-color").value = style.box_color.toLowerCase();
   $("vs-outline").value = Math.round(style.outline * 100);
-  $("vs-animation").value = style.animation;
+  setRadio("vs-animation", style.animation);
   $("vs-upper").checked = style.uppercase;
   $("vs-shadow").checked = style.shadow;
   $("vs-box").checked = style.box;
   updateStyleLabels();
+  paintRanges();
 }
 
 function updateStyleLabels() {
@@ -351,6 +358,7 @@ function updateStyleLabels() {
   $("vs-shadow-wrap").hidden = style.box;
   $("vs-box-color-wrap").hidden = !style.box;
   $("vs-highlight-color").parentElement.hidden = style.highlight === "none";
+  $("vs-font").style.fontFamily = `"AT-${style.font}", var(--font)`;
 }
 
 // Réglages qui changent la largeur du texte, donc le découpage.
@@ -361,6 +369,7 @@ function setStyle(style) {
   studio.style = style;
   studio.styleVersion = (studio.styleVersion || 0) + 1;
   updateStyleLabels();
+  updatePresetSelection();
   saveVideoPrefs();
   hideExact();
   drawOverlay(true);
@@ -402,8 +411,9 @@ function renderPresets() {
     const accent = el("span", { class: "preset-sample" }, preset.uppercase ? " MOT" : " mot");
     accent.style.cssText = sample.style.cssText;
     if (preset.highlight !== "none") accent.style.color = preset.highlight_color;
-    const button = el("button", { class: "preset", type: "button", title: `Style « ${preset.name} »` },
-      el("span", { class: "preset-preview" }, sample, accent), el("span", { class: "preset-name" }, preset.name));
+    const button = el("button", { class: "preset", type: "button", "data-preset": id, "aria-pressed": "false",
+      title: `Style « ${preset.name} »` },
+      el("span", { class: "preset-preview" }, el("span", {}, sample, accent)), el("span", {}, preset.name));
     button.addEventListener("click", () => {
       const { name, ...fields } = preset;
       const style = { ...studio.style, ...fields };
@@ -411,6 +421,18 @@ function renderPresets() {
       setStyle(style);
     });
     box.append(button);
+  }
+  updatePresetSelection();
+}
+
+// Entoure le style prêt à l'emploi qui correspond exactement aux réglages.
+function updatePresetSelection() {
+  const style = studio.style;
+  for (const button of document.querySelectorAll(".preset")) {
+    const { name, ...fields } = studio.presets[button.dataset.preset] || {};
+    const same = Boolean(style) && Object.entries(fields).every(([key, value]) =>
+      String(style[key]).toLowerCase() === String(value).toLowerCase());
+    button.setAttribute("aria-pressed", String(same));
   }
 }
 
@@ -450,7 +472,9 @@ async function makeCues() {
 
 function markEdited() {
   studio.edited = true;
+  studio.listWord = null; // le texte affiché dans la liste a pu changer
   hideExact();
+  renderTimeline();
   drawOverlay(true);
   updateShrinkNotice();
 }
@@ -513,43 +537,94 @@ function mergeCue(index) {
   studio.cues.splice(index + 1, 1);
 }
 
+function formatSeconds(seconds) {
+  return `${seconds.toFixed(1).replace(".", ",")} s`;
+}
+
 function cueItem(cue, index) {
+  const actionButton = (action, label, name, extra = "") =>
+    el("button", { type: "button", class: `icon-btn ${extra}`, "data-action": action, title: label, "aria-label": label }, icon(name));
   const time = el("button", { class: "cue-time", type: "button", "data-action": "seek", title: "Aller à ce moment" },
     formatCueTime(cue.start));
   const text = el("input", { class: "cue-text", type: "text", value: cue.text, "aria-label": `Texte du sous-titre ${index + 1}` });
   const start = el("input", { class: "cue-start", type: "number", step: "0.05", min: "0", value: cue.start.toFixed(2), "aria-label": "Début (secondes)" });
   const end = el("input", { class: "cue-end", type: "number", step: "0.05", min: "0", value: cue.end.toFixed(2), "aria-label": "Fin (secondes)" });
-  const actions = el("span", { class: "cue-actions" },
-    el("button", { type: "button", class: "icon-btn", "data-action": "split", title: "Couper en deux sous-titres" }, "✂"),
-    el("button", { type: "button", class: "icon-btn", "data-action": "merge", title: "Fusionner avec le sous-titre suivant" }, "⊕"),
-    el("button", { type: "button", class: "icon-btn danger", "data-action": "delete", title: "Supprimer ce sous-titre" }, "✕"));
-  const times = el("span", { class: "cue-times" }, "de ", start, " à ", end, " s");
+  const times = el("div", { class: "cue-times" }, "De ", start, " à ", end, " s");
+  const side = el("div", { class: "cue-side" },
+    el("span", { class: "cue-actions" },
+      actionButton("split", "Couper en deux sous-titres", "split"),
+      actionButton("merge", "Fusionner avec le sous-titre suivant", "merge"),
+      actionButton("delete", "Supprimer ce sous-titre", "trash", "danger")),
+    el("span", { class: "cue-dur" }, formatSeconds(cue.end - cue.start)));
   return el("li", { class: "cue", "data-index": String(index) },
-    el("div", { class: "cue-row" }, time, text, actions), times);
+    time, el("div", { class: "cue-main" }, text, el("div", { class: "cue-karaoke", "aria-hidden": "true" }), times), side);
 }
 
 function renderCueList() {
   const list = $("cue-list");
   list.replaceChildren(...studio.cues.map(cueItem));
   studio.listIndex = -1;
+  const n = studio.cues.length;
+  $("cue-count").textContent = `${n} sous-titre${n > 1 ? "s" : ""}`;
+  renderTimeline();
 }
 
-function highlightCueInList(index) {
-  if (index === studio.listIndex) return;
+// Frise sous la vidéo : un trait par sous-titre.
+function renderTimeline() {
+  const duration = studio.video ? studio.video.duration : 0;
+  const box = $("timeline-cues");
+  if (!duration) {
+    box.replaceChildren();
+    return;
+  }
+  box.replaceChildren(...studio.cues.map((cue) => {
+    const mark = el("span");
+    mark.style.left = `${(cue.start / duration) * 100}%`;
+    mark.style.width = `${(Math.max(cue.end - cue.start - 0.04, 0) / duration) * 100}%`;
+    return mark;
+  }));
+  studio.timelineIndex = -1;
+}
+
+// Sous-titre en cours : surligné dans la liste et sur la frise, avec le mot
+// prononcé en couleur (comme un karaoké).
+function highlightCueInList(index, t) {
   const list = $("cue-list");
-  const old = list.querySelector(".cue.playing");
-  if (old) old.classList.remove("playing");
-  studio.listIndex = index;
-  if (index < 0) return;
-  const item = list.children[index];
-  if (!item) return;
-  item.classList.add("playing");
-  if (!videoEl().paused && !$("tab-texts").hidden && !list.contains(document.activeElement)) {
-    const top = item.offsetTop - list.offsetTop;
-    if (top < list.scrollTop || top > list.scrollTop + list.clientHeight - item.offsetHeight) {
-      list.scrollTop = top - list.clientHeight / 3;
+  if (index !== studio.listIndex) {
+    for (const old of list.querySelectorAll(".cue.playing")) old.classList.remove("playing", "karaoke");
+    studio.listIndex = index;
+    studio.listWord = null;
+    const item = list.children[index];
+    if (item) {
+      item.classList.add("playing");
+      if (!videoEl().paused && !$("tab-texts").hidden && !list.contains(document.activeElement)) {
+        const top = item.offsetTop - list.offsetTop;
+        if (top < list.scrollTop || top > list.scrollTop + list.clientHeight - item.offsetHeight) {
+          list.scrollTop = top - list.clientHeight / 3;
+        }
+      }
     }
   }
+  if (index !== studio.timelineIndex) {
+    const marks = $("timeline-cues").children;
+    if (marks[studio.timelineIndex]) marks[studio.timelineIndex].classList.remove("playing");
+    if (marks[index]) marks[index].classList.add("playing");
+    studio.timelineIndex = index;
+  }
+  const item = list.children[index];
+  if (index < 0 || !item) return;
+  const cue = studio.cues[index];
+  const word = spokenWord(cue, t);
+  if (word === studio.listWord) return;
+  studio.listWord = word;
+  const words = cue.words.length ? cue.words.map((w) => w.text) : [cue.text];
+  const parts = [];
+  words.forEach((text, i) => {
+    if (i) parts.push(" ");
+    parts.push(el("span", i === word ? { class: "now" } : {}, text));
+  });
+  item.querySelector(".cue-karaoke").replaceChildren(...parts);
+  item.classList.add("karaoke");
 }
 
 function onCueListClick(event) {
@@ -591,6 +666,7 @@ function onCueListChange(event) {
     item.querySelector(".cue-start").value = cue.start.toFixed(2);
     item.querySelector(".cue-end").value = cue.end.toFixed(2);
     item.querySelector(".cue-time").textContent = formatCueTime(cue.start);
+    item.querySelector(".cue-dur").textContent = formatSeconds(cue.end - cue.start);
   }
   markEdited();
 }
@@ -688,7 +764,7 @@ async function pollRender() {
         save.disabled = false;
       }
     });
-    showRenderNotice([el("span", {}, `✓ Vidéo prête : « ${render.filename} ». `), save], "success");
+    showRenderNotice([icon("check"), el("span", {}, `Vidéo prête : « ${render.filename} »`), save], "success");
   } else if (render.status === "erreur") {
     showRenderNotice(render.error || "La vidéo n'a pas pu être créée.", "error");
   }
@@ -727,7 +803,7 @@ function selectTab(name) {
   for (const button of document.querySelectorAll(".tab-btn")) {
     button.setAttribute("aria-selected", String(button.dataset.tab === name));
   }
-  for (const tab of ["style", "texts", "cutting"]) $(`tab-${tab}`).hidden = tab !== name;
+  for (const tab of ["texts", "style"]) $(`tab-${tab}`).hidden = tab !== name;
 }
 
 async function initStudio() {
@@ -766,7 +842,7 @@ async function initStudio() {
   if (cutting.pause_split && $("vc-pause").querySelector(`option[value="${cutting.pause_split}"]`)) {
     $("vc-pause").value = String(cutting.pause_split);
   }
-  $("vc-wps-value").textContent = $("vc-wps").value;
+  showWordsPerSubtitle();
   studio.style = style;
   writeStyleControls(style);
   renderPresets();
@@ -774,16 +850,15 @@ async function initStudio() {
   for (const button of document.querySelectorAll(".tab-btn")) {
     button.addEventListener("click", () => selectTab(button.dataset.tab));
   }
-  const styleInputs = ["vs-font", "vs-highlight", "vs-size", "vs-pos", "vs-color", "vs-highlight-color",
-    "vs-outline-color", "vs-box-color", "vs-outline", "vs-animation", "vs-upper", "vs-shadow", "vs-box"];
-  for (const id of styleInputs) {
-    $(id).addEventListener("input", () => setStyle(readStyleControls()));
+  const styleInputs = ["vs-font", "vs-size", "vs-pos", "vs-color", "vs-highlight-color",
+    "vs-outline-color", "vs-box-color", "vs-outline", "vs-upper", "vs-shadow", "vs-box"].map($);
+  styleInputs.push(...document.querySelectorAll('input[name="vs-highlight"], input[name="vs-animation"]'));
+  for (const input of styleInputs) {
+    input.addEventListener("input", () => setStyle(readStyleControls()));
   }
-  $("vc-wps").addEventListener("input", () => {
-    $("vc-wps-value").textContent = $("vc-wps").value;
-    saveVideoPrefs();
-  });
-  for (const id of ["vc-punct", "vc-sentences", "vc-pause"]) $(id).addEventListener("change", saveVideoPrefs);
+  $("vc-wps-minus").addEventListener("click", () => setWordsPerSubtitle(Number($("vc-wps").value) - 1));
+  $("vc-wps-plus").addEventListener("click", () => setWordsPerSubtitle(Number($("vc-wps").value) + 1));
+  for (const id of ["vc-punct", "vc-sentences", "vc-pause"]) $(id).addEventListener("change", cuttingChanged);
   $("recut-btn").addEventListener("click", () => {
     if (studio.edited && !confirm("Recréer les sous-titres ? Vos corrections de texte seront remplacées.")) return;
     makeCues();
@@ -824,6 +899,47 @@ async function initStudio() {
   $("render-btn").addEventListener("click", startRender);
   $("render-cancel").addEventListener("click", cancelRender);
   $("srt-link").addEventListener("click", downloadSrt);
+  new ResizeObserver(fitPlayer).observe($("stage-body"));
+}
+
+// Nombre de mots maximum par sous-titre (boutons − et +).
+const WPS_MIN = 1;
+const WPS_MAX = 8;
+
+function showWordsPerSubtitle() {
+  const value = Number($("vc-wps").value);
+  $("vc-wps-value").textContent = value;
+  $("vc-wps-minus").disabled = value <= WPS_MIN;
+  $("vc-wps-plus").disabled = value >= WPS_MAX;
+}
+
+function setWordsPerSubtitle(value) {
+  $("vc-wps").value = Math.min(WPS_MAX, Math.max(WPS_MIN, value));
+  showWordsPerSubtitle();
+  cuttingChanged();
+}
+
+// Réglages du découpage : les sous-titres sont recréés aussitôt, sauf s'ils
+// ont été corrigés à la main (il faut alors cliquer sur « Recréer »).
+function cuttingChanged() {
+  saveVideoPrefs();
+  if (studio.edited || !studio.video) return;
+  clearTimeout(studio.recutTimer);
+  studio.recutTimer = setTimeout(() => makeCues(), 250);
+}
+
+// La vidéo occupe toute la place disponible, sans être déformée.
+function fitPlayer() {
+  if (!studio.video) return;
+  const body = $("stage-body");
+  const style = getComputedStyle(body);
+  const width = body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const height = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  if (width <= 0 || height <= 0) return;
+  const ratio = studio.video.width / studio.video.height;
+  const fitted = width / height > ratio ? [height * ratio, height] : [width, width / ratio];
+  $("player").style.width = `${Math.floor(fitted[0])}px`;
+  $("player").style.height = `${Math.floor(fitted[1])}px`;
 }
 
 function setupStudio(job) {
@@ -831,16 +947,15 @@ function setupStudio(job) {
   const info = job.result.video;
   if (!info || !studio.constants) return;
   studio.video = info;
-  $("studio").hidden = false;
-  $("player").style.aspectRatio = `${info.width} / ${info.height}`;
   $("sub-svg").setAttribute("viewBox", `0 0 ${info.width} ${info.height}`);
-  $("studio-grid").classList.toggle("landscape", info.width > info.height);
+  $("result-card").classList.toggle("landscape", info.width > info.height);
+  fitPlayer();
   studio.broken = !info.playable;
   $("player-note").hidden = info.playable;
   $("play-btn").disabled = !info.playable;
   const v = videoEl();
   if (info.playable) v.src = `/api/jobs/${state.jobId}/video`;
-  selectTab("style");
+  selectTab("texts");
   updateTimeUi();
   makeCues();
 }
@@ -859,9 +974,13 @@ function resetStudio() {
   studio.broken = false;
   studio.virtualTime = 0;
   studio.drawnKey = "";
-  $("studio").hidden = true;
+  studio.listIndex = -1;
+  studio.timelineIndex = -1;
+  $("result-card").classList.remove("landscape");
   $("sub-group").setAttribute("visibility", "hidden");
   $("cue-list").replaceChildren();
+  $("timeline-cues").replaceChildren();
+  $("cue-count").textContent = "";
   $("render-progress").hidden = true;
   $("render-notice").hidden = true;
   $("render-btn").disabled = false;

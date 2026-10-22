@@ -91,22 +91,27 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 ## 4. Sous-titres incrustés dans la vidéo
 
 Faites d'abord tout le montage (dans DaVinci Resolve par exemple), exportez la vidéo
-finale, puis transcrivez-la avec Auto Transcript. Pour une vidéo, la partie **« Sous-titres
-dans la vidéo »** apparaît sous le résultat :
+finale, puis transcrivez-la avec Auto Transcript. Pour une vidéo, l'écran se partage en
+deux : la vidéo à gauche, les réglages à droite.
 
-- **Aperçu en direct** : la vidéo avec ses sous-titres, comme dans la vidéo finale.
-  Le bouton **« Aperçu exact de cette image »** montre l'image réellement calculée.
+- **Aperçu en direct** : la vidéo avec ses sous-titres, comme dans la vidéo finale. La
+  frise sous la vidéo montre chaque sous-titre ; cliquez dessus pour vous déplacer. Le
+  bouton **« Aperçu exact »** montre l'image réellement calculée.
+- **Onglet Texte** : en haut, le découpage : le nombre de mots maximum par sous-titre
+  (boutons − et + ; 2 à 4 pour un style TikTok), la ponctuation, les pauses. Les
+  sous-titres sont refaits aussitôt ; après des corrections à la main, cliquez plutôt sur
+  **« Recréer »** (vos corrections seront remplacées). Dessous, la liste : le sous-titre en
+  cours est surligné, avec le mot prononcé en couleur. Cliquez sur un texte pour le
+  corriger (ses horaires apparaissent alors aussi), sur l'horaire pour aller à ce moment.
+  Les icônes à droite coupent le sous-titre en deux, le fusionnent avec le suivant ou le
+  suppriment. Un sous-titre ne déborde jamais de l'image.
 - **Onglet Style** : des styles prêts à l'emploi (*Hormozi*, *MrBeast*, *Néon*,
   *Fond noir*, *Impact*), puis la police, la taille, la hauteur à l'écran, les couleurs,
   le contour, l'ombre ou un fond derrière le texte. Le **mot prononcé** peut s'afficher en
   couleur et un peu plus gros, et chaque sous-titre peut apparaître en **« pop »** ou en
   fondu. Le style est mémorisé pour la prochaine fois.
-- **Onglet Textes** : corrigez chaque sous-titre, changez ses horaires, coupez-le en
-  deux (✂), fusionnez-le avec le suivant (⊕) ou supprimez-le (✕).
-- **Onglet Découpage** : le nombre de mots par sous-titre (2 à 4 pour un style TikTok),
-  la ponctuation, les pauses. Un sous-titre ne déborde jamais de l'image.
 
-Cliquez ensuite sur **« Créer la vidéo sous-titrée »**, puis sur **« Enregistrer la vidéo »**. La vidéo
+Cliquez ensuite sur **« Créer la vidéo »** (en haut à droite), puis sur **« Enregistrer la vidéo »**. La vidéo
 garde la même taille, le même nombre d'images par seconde et le son d'origine. Elle est
 réencodée en très haute qualité (H.264, ou ProRes si votre vidéo est en ProRes) : la
 différence avec l'original ne se voit pas. Comptez de quelques secondes à quelques minutes
@@ -116,8 +121,8 @@ selon la durée de la vidéo et votre ordinateur.
 
 1. Dans l'application, choisissez **Sous-titres** dans l'export du texte, réglez le nombre
    de mots par sous-titre (3 par exemple), puis enregistrez le fichier `.srt`. Après des
-   corrections dans l'éditeur de sous-titres, utilisez plutôt le lien « Enregistrer aussi
-   ces sous-titres (.srt) », sous le bouton « Créer la vidéo sous-titrée ».
+   corrections dans l'éditeur de sous-titres, utilisez plutôt le bouton « Enregistrer ces
+   sous-titres (.srt) », en bas de l'onglet Texte.
 2. Dans DaVinci Resolve, page **Edit**, menu **File › Import › Subtitle…**, choisissez le
    fichier `.srt`.
 3. Faites glisser le fichier qui apparaît dans le *Media Pool* sur la timeline, au début.
@@ -138,6 +143,10 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
 
 ## 6. Bon à savoir
 
+- **La fenêtre** (Windows) n'a pas de barre de titre : pour la déplacer, faites glisser
+  le haut de la fenêtre ; double-cliquez dessus pour l'agrandir. Les boutons réduire,
+  agrandir et fermer sont en haut à droite. Tirez un bord ou un coin pour changer la taille
+  de la fenêtre. Sur Mac et Linux, la fenêtre garde sa barre de titre habituelle.
 - **Durée du calcul** : elle dépend beaucoup de votre ordinateur. Une estimation du temps
   restant s'affiche pendant la transcription. Les modèles *Small* et *Base* sont bien plus
   rapides mais moins précis. Si vous avez une carte graphique NVIDIA correctement configurée,
@@ -182,7 +191,7 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)) dessine les sous-titres avec
   libass, à partir d'un fichier `.ass`, puis encode la vidéo. Polices sous licence libre
   (dossier `autotranscript/static/fonts`, licences incluses) : Montserrat, Poppins, Anton,
-  Bangers, Luckiest Guy.
+  Bangers, Luckiest Guy. L'interface utilise Geist et Geist Mono (même dossier).
 - **Interface** : une page web servie uniquement sur votre ordinateur (`127.0.0.1`), elle n'est
   pas accessible depuis le réseau. Elle s'affiche dans une fenêtre de l'ordinateur grâce à
   [pywebview](https://pywebview.flowrl.com) (Edge WebView2 sous Windows, WebKit sur Mac).
@@ -201,8 +210,8 @@ Organisation du code (dossier `autotranscript/`) :
 | `fonts.py` | Polices des sous-titres et largeur du texte |
 | `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan |
-| `server.py`, `static/` | Serveur local et interface (`studio.js` : éditeur de sous-titres) |
-| `desktop.py` | Fenêtre de l'application, fenêtre « Enregistrer sous » |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : éditeur de sous-titres ; `frame.js` : boutons et bords de la fenêtre) |
+| `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtre « Enregistrer sous » |
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions
 (`.github/workflows/installateur-windows.yml`, dossier `installer/`) : il embarque une

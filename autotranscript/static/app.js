@@ -13,10 +13,56 @@ const state = {
   modelsTimer: null,
   jobTimer: null,
   previewTimer: null,
-  modelsToggledByUser: false,
 };
 
 const $ = (id) => document.getElementById(id);
+
+// Choix côte à côte (boutons radio de même nom).
+function radioValue(name) {
+  const radio = document.querySelector(`input[name="${name}"]:checked`);
+  return radio ? radio.value : "";
+}
+
+function setRadio(name, value) {
+  const radio = document.querySelector(`input[name="${name}"][value="${value}"]`);
+  if (radio) radio.checked = true;
+}
+
+// Curseurs : la partie remplie (à gauche du bouton) suit la valeur.
+function paintRange(input) {
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const fill = max > min ? ((Number(input.value) - min) / (max - min)) * 100 : 0;
+  input.style.setProperty("--fill", `${fill}%`);
+}
+
+function paintRanges() {
+  for (const input of document.querySelectorAll("input.rng")) paintRange(input);
+}
+
+document.addEventListener("input", (event) => {
+  if (event.target.matches && event.target.matches("input.rng")) paintRange(event.target);
+});
+
+// Petites icônes dessinées (même style que celles de index.html).
+const ICONS = {
+  check: "M5 12l5 5 9-10",
+  close: "M6 6l12 12M18 6L6 18",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
+  split: "M6 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6M6 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12",
+  merge: "M8 4v5l4 4 4-4V4M12 13v7",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "i");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
 
 // ---------------------------------------------------------------------------
 // Préférences mémorisées dans le navigateur (facultatif)
@@ -37,7 +83,7 @@ function savePrefs() {
     model: $("model-select").value,
     language: $("language-select").value,
     diarize: $("diarize").checked,
-    speakers: $("speakers-select").value,
+    speakers: radioValue("speakers"),
     format: currentFormat(),
     show_speakers: $("opt-speakers").checked,
     show_timestamps: $("opt-timestamps").checked,
@@ -60,7 +106,7 @@ function applyPrefs() {
   const p = loadPrefs();
   if (p.language !== undefined) $("language-select").value = p.language;
   if (p.diarize !== undefined) $("diarize").checked = p.diarize;
-  if (p.speakers !== undefined) $("speakers-select").value = p.speakers;
+  if (p.speakers !== undefined) setRadio("speakers", p.speakers);
   if (p.format) {
     const radio = document.querySelector(`input[name="format"][value="${p.format}"]`);
     if (radio) radio.checked = true;
@@ -76,6 +122,7 @@ function applyPrefs() {
   if (p.pause && document.querySelector(`#opt-pause option[value="${p.pause}"]`)) $("opt-pause").value = p.pause;
   $("wps-value").textContent = $("opt-wps").value;
   $("speakers-row").hidden = !$("diarize").checked;
+  paintRanges();
   return p;
 }
 
@@ -176,7 +223,7 @@ function showToast(message, actionLabel = "", action = null) {
   if (action) {
     toast.append(el("button", { class: "btn small", type: "button", onclick: () => { action(); toast.hidden = true; } }, actionLabel));
   }
-  toast.append(el("button", { class: "toast-close", type: "button", "aria-label": "Fermer", onclick: () => { toast.hidden = true; } }, "✕"));
+  toast.append(el("button", { class: "icon-btn", type: "button", "aria-label": "Fermer", onclick: () => { toast.hidden = true; } }, icon("close")));
   toast.hidden = false;
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => { toast.hidden = true; }, 12000);
@@ -220,30 +267,33 @@ function renderModels() {
   for (const model of state.models) {
     const name = el("div", { class: "model-name" }, model.name);
     if (model.recommended) name.append(el("span", { class: "badge" }, "Recommandé"));
-    if (model.installed) name.append(el("span", { class: "badge ok" }, "Installé"));
-    name.append(el("span", { class: "badge size" }, formatSize(model.size_mb)));
 
     const actions = el("div", { class: "model-actions" });
-    const item = el("li", { class: "model" + (model.installed ? " installed" : "") }, name);
+    const item = el("li", { class: "model" }, name);
 
     if (model.installed) {
-      actions.append(el("button", { class: "btn small danger", onclick: () => deleteModel(model) }, "Supprimer"));
+      actions.append(
+        el("span", { class: "model-state" }, icon("check"), "Installé"),
+        el("button", { class: "icon-btn danger", type: "button", title: "Supprimer ce modèle",
+          "aria-label": `Supprimer le modèle ${model.name}`, onclick: () => deleteModel(model) }, icon("trash")),
+      );
     } else if (model.status === "en_cours") {
       actions.append(
-        el("span", { class: "hint small" }, `${Math.floor(model.progress * 100)} %`),
-        el("button", { class: "btn small", onclick: () => cancelDownload(model) }, "Annuler"),
+        el("span", { class: "mono faint" }, `${Math.floor(model.progress * 100)} %`),
+        el("button", { class: "icon-btn", type: "button", title: "Annuler le téléchargement",
+          "aria-label": "Annuler le téléchargement", onclick: () => cancelDownload(model) }, icon("close")),
       );
     } else {
       actions.append(
-        el("button", { class: "btn small" + (model.recommended ? " primary" : ""), onclick: () => downloadModel(model) },
+        el("button", { class: "btn small" + (model.recommended ? " primary" : ""), type: "button", onclick: () => downloadModel(model) },
           model.status === "erreur" ? "Réessayer" : "Télécharger"),
       );
     }
-    item.append(actions, el("div", { class: "model-desc" }, model.description));
+    item.append(actions, el("div", { class: "model-desc" }, `${formatSize(model.size_mb)} · ${model.description}`));
     if (model.status === "en_cours") {
-      const bar = el("div", { class: "bar" }, el("div"));
-      bar.firstChild.style.width = `${model.progress * 100}%`;
-      item.append(bar);
+      const meter = el("div", { class: "meter" }, el("div"));
+      meter.firstChild.style.width = `${model.progress * 100}%`;
+      item.append(meter);
     }
     if (model.error) item.append(el("div", { class: "model-error" }, model.error));
     list.append(item);
@@ -253,12 +303,6 @@ function renderModels() {
   $("models-summary").textContent = installed
     ? `${installed} modèle${installed > 1 ? "s" : ""} installé${installed > 1 ? "s" : ""}`
     : "Aucun modèle installé";
-  if (!state.modelsToggledByUser) setModelsOpen(installed === 0);
-}
-
-function setModelsOpen(open) {
-  $("models-toggle").setAttribute("aria-expanded", String(open));
-  $("models-body").hidden = !open;
 }
 
 function renderModelSelect() {
@@ -267,7 +311,7 @@ function renderModelSelect() {
   const installed = state.models.filter((m) => m.installed && m.kind === "whisper");
   select.replaceChildren();
   if (!installed.length) {
-    select.append(el("option", { value: "" }, "Aucun modèle : téléchargez-en un ci-dessus"));
+    select.append(el("option", { value: "" }, "Aucun modèle : téléchargez-en un ci-dessous"));
     select.disabled = true;
   } else {
     select.disabled = false;
@@ -311,17 +355,23 @@ function setFile(file) {
   if (state.file) {
     zone.classList.add("has-file");
     $("dz-title").textContent = state.file.name;
-    $("dz-sub").textContent = `${formatBytes(state.file.size)} · cliquez pour choisir un autre fichier`;
+    $("dz-sub").textContent = formatBytes(state.file.size);
+    $("dz-button").textContent = "Choisir un autre fichier";
   } else {
     zone.classList.remove("has-file");
-    $("dz-title").textContent = "Glissez votre fichier audio ou vidéo ici";
-    $("dz-sub").textContent = "ou cliquez pour le choisir (MP3, WAV, M4A, MP4, MOV, MKV…)";
+    $("dz-title").textContent = "Glissez une vidéo ou un fichier audio";
+    $("dz-sub").textContent = "La transcription se fait sur votre ordinateur, sans Internet.";
+    $("dz-button").textContent = "Choisir un fichier";
   }
   updateStartButton();
 }
 
 function updateStartButton() {
-  $("start-btn").disabled = !(state.file && $("model-select").value);
+  const model = $("model-select").value;
+  $("start-btn").disabled = !(state.file && model);
+  const hint = !model ? "Téléchargez d'abord un modèle (ci-dessous)." : !state.file ? "Choisissez d'abord un fichier." : "";
+  $("start-hint").textContent = hint;
+  $("start-hint").hidden = !hint;
 }
 
 function setupDropzone() {
@@ -351,7 +401,7 @@ function setupDropzone() {
 
 function showOnly(cardId) {
   for (const id of ["setup-card", "progress-card", "result-card"]) $(id).hidden = id !== cardId;
-  $(cardId).scrollIntoView({ behavior: "smooth", block: "start" });
+  window.scrollTo(0, 0);
 }
 
 function showSetupNotice(message) {
@@ -378,7 +428,7 @@ function startTranscription() {
     model: $("model-select").value,
     language: $("language-select").value,
     diarize: $("diarize").checked ? "1" : "0",
-    speakers: $("speakers-select").value,
+    speakers: radioValue("speakers"),
   });
 
   $("progress-file").textContent = state.file.name;
@@ -477,18 +527,20 @@ function showResult(job) {
   state.names = {};
 
   $("result-file").textContent = job.name;
+  $("result-file").title = job.name;
   const facts = [
-    `Durée : ${formatDuration(result.duration)}`,
-    `Langue : ${result.language_name}`,
+    formatDuration(result.duration),
+    result.language_name,
     `${result.word_count.toLocaleString("fr-FR")} mots`,
-    `Modèle : ${result.model_name}`,
   ];
   if (result.has_speakers) {
     const n = result.speakers.length;
-    facts.splice(2, 0, `${n} personne${n > 1 ? "s" : ""}`);
+    facts.push(`${n} personne${n > 1 ? "s" : ""}`);
   }
-  if (job.elapsed) facts.push(`Calculé en ${formatDuration(job.elapsed)}${job.device === "cuda" ? " (carte graphique)" : ""}`);
-  $("result-facts").replaceChildren(...facts.map((f) => el("li", {}, f)));
+  $("result-meta").textContent = facts.join(" · ");
+  const details = [`Modèle : ${result.model_name}`];
+  if (job.elapsed) details.push(`Calculé en ${formatDuration(job.elapsed)}${job.device === "cuda" ? " (carte graphique)" : ""}`);
+  $("result-meta").title = details.join("\n");
   $("result-warnings").replaceChildren(...result.warnings.map((w) => el("p", { class: "notice" }, w)));
 
   const names = $("names");
@@ -509,11 +561,16 @@ function showResult(job) {
   $("opt-speakers-wrap").hidden = !result.has_speakers;
 
   // Vidéo : l'export du texte est secondaire, dans une fenêtre (bouton
-  // « Exporter le texte ») ; fichier audio : affiché directement.
+  // « Exporter le texte ») ; fichier audio : réglages à droite, aperçu à gauche.
   const isVideo = Boolean(result.video);
-  (isVideo ? $("export-dialog-body") : $("result-card")).append($("text-export"));
-  $("text-export-btn").hidden = !isVideo;
-  $("export-title").hidden = isVideo;
+  $("result-card").classList.toggle("is-video", isVideo);
+  $("result-card").classList.toggle("is-audio", !isVideo);
+  if (isVideo) {
+    $("export-dialog-body").append($("export-options"), $("export-preview"));
+  } else {
+    $("audio-options-slot").append($("export-options"));
+    $("audio-preview-slot").append($("export-preview"));
+  }
 
   showOnly("result-card");
   updateExportOptions();
@@ -537,6 +594,7 @@ function updateExportOptions() {
     dialogue: "Enregistrer le dialogue",
     srt: "Enregistrer les sous-titres (.srt)",
   }[format];
+  paintRanges();
   savePrefs();
   schedulePreview();
 }
@@ -627,16 +685,12 @@ async function init() {
   }
   applyPrefs();
 
-  $("models-toggle").addEventListener("click", () => {
-    state.modelsToggledByUser = true;
-    setModelsOpen($("models-toggle").getAttribute("aria-expanded") !== "true");
-  });
   $("diarize").addEventListener("change", () => {
     $("speakers-row").hidden = !$("diarize").checked;
     savePrefs();
   });
-  for (const id of ["model-select", "language-select", "speakers-select"]) {
-    $(id).addEventListener("change", () => {
+  for (const input of [$("model-select"), $("language-select"), ...document.querySelectorAll('input[name="speakers"]')]) {
+    input.addEventListener("change", () => {
       updateStartButton();
       savePrefs();
     });

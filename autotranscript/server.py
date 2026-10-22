@@ -399,6 +399,16 @@ async def render_file(request: Request) -> Response:
 # --------------------------------------------------------------------------
 
 
+class InterfaceFiles(StaticFiles):
+    """Fichiers de l'interface, toujours revérifiés par la fenêtre : après une
+    mise à jour de l'application, elle ne garde pas d'anciens fichiers."""
+
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 class RequireAppHeader:
     """Refuse les actions (POST, DELETE…) qui ne viennent pas de notre page.
 
@@ -437,7 +447,7 @@ routes = [
     Route("/api/jobs/{job_id}/render", render_status, methods=["GET"]),
     Route("/api/jobs/{job_id}/render/cancel", cancel_render, methods=["POST"]),
     Route("/api/jobs/{job_id}/render/file", render_file),
-    Mount("/static", StaticFiles(directory=STATIC_DIR), name="static"),
+    Mount("/static", InterfaceFiles(directory=STATIC_DIR), name="static"),
 ]
 
 

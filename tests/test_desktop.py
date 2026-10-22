@@ -101,3 +101,38 @@ def test_log_file_without_console(tmp_path, monkeypatch):
 
 def test_log_file_not_used_with_a_console():
     assert desktop.log_to_file_if_no_console() is None
+
+
+class FakeFrameWindow:
+    """Imitation de la fenêtre pywebview : note les ordres reçus."""
+
+    def __init__(self):
+        self.orders = []
+
+    def resize(self, width, height, fix_point):
+        self.orders.append(("resize", width, height, fix_point))
+
+    def move(self, x, y):
+        self.orders.append(("move", x, y))
+
+
+def test_window_resize_keeps_the_opposite_edge_in_place():
+    from webview.window import FixPoint
+
+    api = desktop.Api("http://127.0.0.1:1")
+    api._window = FakeFrameWindow()
+    api.window_resize(1000.4, 700, "se")
+    api.window_resize(1000, 700, "nw")
+    api.window_resize(1000, 700, "e")
+    api.window_resize(300, 200, "s")  # jamais plus petit que la taille minimale
+    api.window_move(10.6, -3)
+    assert api._window.orders == [
+        ("resize", 1000, 700, FixPoint.NORTH | FixPoint.WEST),
+        ("resize", 1000, 700, FixPoint.SOUTH | FixPoint.EAST),
+        ("resize", 1000, 700, FixPoint.NORTH | FixPoint.WEST),
+        ("resize", *desktop.MIN_SIZE, FixPoint.NORTH | FixPoint.WEST),
+        ("move", 10, -3),
+    ]
+    info = api.window_info()
+    assert info["frameless"] == (sys.platform == "win32")
+    assert (info["min_width"], info["min_height"]) == desktop.MIN_SIZE
