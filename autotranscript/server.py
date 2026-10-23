@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import subprocess
+import threading
 import traceback
 import urllib.parse
 import uuid
@@ -94,7 +95,9 @@ async def info(request: Request) -> Response:
 
 
 async def list_models(request: Request) -> Response:
-    return JSONResponse(downloads.describe())
+    # À part : la première vérification de la carte NVIDIA peut prendre
+    # plusieurs secondes (réveil du pilote) ; le serveur continue de répondre.
+    return JSONResponse(await run_in_threadpool(downloads.describe))
 
 
 def _model_id(request: Request) -> str:
@@ -1263,6 +1266,9 @@ async def lifespan(app):
     video.cleanup_old_work_dirs()
     models.remove_flagged()  # suppressions remises au démarrage (bibliothèques NVIDIA en cours d'utilisation)
     acceleration.prepare_nvidia_libraries(models.nvidia_libraries_dir())
+    # La carte NVIDIA est cherchée dès le démarrage, en arrière-plan : la liste
+    # des modèles, demandée par la page juste après, n'a souvent plus à l'attendre.
+    threading.Thread(target=acceleration.nvidia_cards, name="carte-nvidia", daemon=True).start()
     yield
     jobs.cleanup()  # vidéos et fichiers de travail supprimés à la fermeture
     music_maker.stop_worker()  # mémoire de la carte graphique rendue

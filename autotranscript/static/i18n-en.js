@@ -311,6 +311,7 @@ Object.assign(I18N.en, {
   "Lancer les {n} transcriptions": "Start the {n} transcriptions",
   "Ajouter à la file d'attente": "Add to queue",
   "Téléchargez d'abord un modèle (ci-dessus).": "Download a model first (above).",
+  "Chargement des modèles…": "Loading models…",
   "Le modèle {name} ne sait pas traduire : choisissez un autre modèle (Whisper Large V3 ou Medium de préférence).":
     "The {name} model can't translate: choose another model (preferably Whisper Large V3 or Medium).",
   "Les fichiers sont transcrits l'un après l'autre, avec ces réglages. Suivez-les dans la file d'attente.":

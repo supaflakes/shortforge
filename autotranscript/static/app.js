@@ -7,6 +7,7 @@ const SPEAKER_COLORS = ["#1F5FAD", "#B5470F", "#2E7D32", "#8E24AA", "#C62828", "
 
 const state = {
   models: [],
+  modelsLoaded: false, // liste des modèles reçue de l'application (au démarrage, elle peut tarder)
   modelSelectKey: null, // modèles proposés dans la liste déroulante (pour ne pas la reconstruire pour rien)
   // Fichiers choisis : des File (envoyés à l'application) ou des { path, name, size } (lus là où ils sont).
   files: [],
@@ -462,15 +463,18 @@ function el(tag, attrs = {}, ...children) {
 // ---------------------------------------------------------------------------
 
 async function refreshModels() {
+  clearTimeout(state.modelsTimer);
   try {
     state.models = await (await api("/api/models")).json();
   } catch (error) {
     console.error(error);
+    // Pas de réponse (application encore en train de démarrer ?) : on redemande.
+    if (!state.modelsLoaded) state.modelsTimer = setTimeout(refreshModels, 1500);
     return;
   }
+  state.modelsLoaded = true;
   renderModels();
   renderModelSelect();
-  clearTimeout(state.modelsTimer);
   if (state.models.some((m) => m.status === "en_cours")) {
     state.modelsTimer = setTimeout(refreshModels, 800);
   }
@@ -857,7 +861,8 @@ function updateStartButton() {
     ? tr("Lancer les {n} transcriptions", { n: count })
     : toQueue ? tr("Ajouter à la file d'attente") : tr("Lancer la transcription");
   let hint = "";
-  if (!model) hint = tr("Téléchargez d'abord un modèle (ci-dessus).");
+  if (!state.modelsLoaded) hint = tr("Chargement des modèles…");
+  else if (!model) hint = tr("Téléchargez d'abord un modèle (ci-dessus).");
   else if (cannotTranslate) {
     hint = tr("Le modèle {name} ne sait pas traduire : choisissez un autre modèle (Whisper Large V3 ou Medium de préférence).",
       { name: tr(info.name) });
@@ -1654,6 +1659,7 @@ async function init() {
   initStudio();
   initMusic();
 
+  updateStartButton(); // « Chargement des modèles… » en attendant la liste
   await refreshModels();
   refreshHistory();
   refreshQueue(); // une file d'attente en route avant un rechargement de la page

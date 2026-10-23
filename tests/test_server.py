@@ -1,6 +1,8 @@
 """Tests du serveur local : protections, validation des demandes, état des transcriptions."""
 
 import subprocess
+import threading
+import time
 
 import pytest
 from starlette.testclient import TestClient
@@ -35,6 +37,29 @@ def finished_job():
 def test_actions_need_the_application_header(client):
     assert client.post("/api/jobs?model=base&name=x.wav", content=b"abc").status_code == 403
     assert client.get("/api/info").status_code == 200  # la lecture reste possible
+
+
+def test_a_slow_graphics_card_check_does_not_block_the_app(client, monkeypatch):
+    """Au premier lancement, la vérification de la carte NVIDIA (pour la liste
+    des modèles) peut prendre plusieurs secondes : le reste répond pendant ce temps."""
+    describe = server.downloads.describe
+    monkeypatch.setattr(server.downloads, "describe", lambda: time.sleep(1.5) or describe())
+    answers = []
+    slow = threading.Thread(target=lambda: answers.append(client.get("/api/models")))
+    slow.start()
+    time.sleep(0.2)
+    started = time.monotonic()
+    assert client.get("/api/info").status_code == 200
+    assert time.monotonic() - started < 1.0
+    slow.join(10)
+    assert answers[0].status_code == 200 and isinstance(answers[0].json(), list)
+
+
+def test_the_graphics_card_is_looked_for_at_startup(monkeypatch):
+    looked = threading.Event()
+    monkeypatch.setattr(server.acceleration, "nvidia_cards", lambda: looked.set() or [])
+    with TestClient(server.app, base_url="http://127.0.0.1"):
+        assert looked.wait(5)
 
 
 def test_other_hosts_are_refused(client):
