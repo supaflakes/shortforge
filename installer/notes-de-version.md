@@ -1,3 +1,9 @@
+## Correction de la version 3.5.1
+
+- Dans le module **Miniature**, cliquer sur un style (Gros titre, Bandeau, Néon…) ne faisait
+  rien : le module Musique avait une fonction du même nom qui prenait sa place. Le choix du
+  style remarche, et les styles du module Musique aussi.
+
 ## Nouveautés de la version 3.5.0
 
 - **Un accueil avec les modules** : Sous-titres, Transcription, Miniature et Musique, en haut de
