@@ -1,3 +1,9 @@
+## Correction de la version 3.4.1
+
+- Dans la fenêtre de l'application, **« Enregistrer »** (la vidéo, les sous-titres, le texte,
+  la miniature, une copie d'un morceau de musique) affichait l'erreur « *Fichier .mp4 (\*.mp4)
+  is not a valid file filter* » au lieu d'ouvrir la fenêtre « Enregistrer sous ». C'est réglé.
+
 ## Nouveautés de la version 3.4.0
 
 Des morceaux plus riches dans le module **Musique** :
