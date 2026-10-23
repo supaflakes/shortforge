@@ -552,6 +552,31 @@ function renderModels() {
   const first = installed ? [] : pending.length ? pending : whisper.filter((m) => m.recommended);
   fillModelList($("first-model"), first);
   $("first-model").hidden = !first.length;
+
+  // Carte NVIDIA présente mais accélération pas installée : l'accueil la propose
+  // (une fois un modèle installé), tant qu'on n'a pas cliqué sur « Ne plus proposer ».
+  const gpu = installed && !gpuTipDismissed() ? speed.filter((m) => !m.installed) : [];
+  fillModelList($("gpu-tip-list"), gpu);
+  $("gpu-tip").hidden = !gpu.length;
+}
+
+const GPU_TIP_DISMISSED_KEY = "auto-transcript-gpu-tip-dismissed";
+
+function gpuTipDismissed() {
+  try {
+    return localStorage.getItem(GPU_TIP_DISMISSED_KEY) === "1";
+  } catch {
+    return false; // stockage indisponible : la suggestion reste
+  }
+}
+
+function dismissGpuTip() {
+  try {
+    localStorage.setItem(GPU_TIP_DISMISSED_KEY, "1");
+  } catch {
+    /* stockage indisponible : la suggestion reviendra au prochain démarrage */
+  }
+  $("gpu-tip").hidden = true;
 }
 
 function renderModelSelect() {
@@ -1630,6 +1655,7 @@ async function init() {
     checkForUpdate();
   });
   $("models-btn").addEventListener("click", () => $("models-dialog").showModal());
+  $("gpu-tip-close").addEventListener("click", dismissGpuTip);
   $("models-close").addEventListener("click", () => $("models-dialog").close());
   $("models-dialog").addEventListener("click", (event) => {
     if (event.target === $("models-dialog")) $("models-dialog").close(); // clic à côté de la fenêtre

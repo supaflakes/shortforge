@@ -408,6 +408,11 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .link-btn svg.i { width: 14px; height: 14px; }
 /* Aucun modèle installé : le modèle recommandé, à télécharger depuis l'accueil */
 .model-list.first-model { padding: 2px 12px; border-radius: 10px; background: var(--well); }
+/* Carte NVIDIA présente, accélération pas installée : proposée sur l'accueil */
+.gpu-tip { display: flex; flex-direction: column; padding: 8px 12px 2px; border-radius: 10px; background: var(--well); }
+.gpu-tip-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.gpu-tip-head > svg.i { color: var(--accent-text); }
+.gpu-tip-head .icon-btn { width: 28px; height: 28px; margin: -4px -6px -4px auto; }
 
 /* Fenêtre « Modèles et application » */
 .models-content { gap: 28px; }

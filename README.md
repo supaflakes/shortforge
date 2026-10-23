@@ -334,8 +334,9 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
 - **Carte graphique NVIDIA** (Windows) : la transcription peut être faite par la carte,
   plusieurs fois plus vite. Il lui faut les bibliothèques NVIDIA cuBLAS et cuDNN, trop
   volumineuses pour être fournies avec l'application : si une carte NVIDIA est détectée,
-  l'accueil propose **« Accélération NVIDIA »** dans « Gérer les modèles… » (environ 1,2 Go à
-  télécharger, 2 Go sur le disque, une seule fois ; paquets officiels de NVIDIA sur PyPI).
+  l'accueil propose **« Accélération NVIDIA »** directement dans les réglages, et toujours
+  dans « Gérer les modèles… » (environ 1,2 Go à télécharger, 2 Go sur le disque, une seule
+  fois ; paquets officiels de NVIDIA sur PyPI).
   Dès le calcul suivant, la carte est utilisée, et l'écran de progression le confirme
   (« Calcul par la carte graphique NVIDIA »). Si la carte ne répond pas, le processeur
   prend le relais et la raison est indiquée. Sous Linux, installez les bibliothèques

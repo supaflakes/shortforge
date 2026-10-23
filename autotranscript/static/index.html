@@ -111,6 +111,18 @@
               Gérer les modèles…
             </button>
           </div>
+          <!-- Carte NVIDIA présente, accélération pas installée : proposée ici, sinon
+               on ne saurait pas qu'elle existe (rangée dans « Gérer les modèles… ») -->
+          <div class="gpu-tip" id="gpu-tip" hidden>
+            <div class="gpu-tip-head">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>
+              <span>Carte graphique NVIDIA détectée</span>
+              <button type="button" class="icon-btn" id="gpu-tip-close" aria-label="Ne plus proposer" title="Ne plus proposer (l'accélération reste dans « Gérer les modèles… »)">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+            <ul class="model-list" id="gpu-tip-list"></ul>
+          </div>
           <label class="field">
             <span class="field-label">Langue parlée</span>
             <span class="select"><select id="language-select"><option value="">Détection automatique</option></select></span>

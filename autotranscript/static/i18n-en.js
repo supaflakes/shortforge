@@ -22,6 +22,10 @@ Object.assign(I18N.en, {
   "Réglages": "Settings",
   "Modèle": "Model",
   "Gérer les modèles…": "Manage models…",
+  "Carte graphique NVIDIA détectée": "NVIDIA graphics card detected",
+  "Ne plus proposer": "Don't suggest again",
+  "Ne plus proposer (l'accélération reste dans « Gérer les modèles… »)":
+    "Don't suggest again (acceleration stays available in “Manage models…”)",
   "Langue parlée": "Spoken language",
   "Détection automatique": "Automatic detection",
   "Traduire en anglais": "Translate into English",
