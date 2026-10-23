@@ -390,6 +390,34 @@ def test_a_video_opens_for_its_thumbnail_without_transcription(client, tmp_path)
     assert client.get(f"/api/jobs/{response.json()['id']}").json()["result"]["transcribed"] is False
 
 
+def test_the_waveform_of_a_video_opened_without_transcription_comes_just_after(client, tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4")
+    job_id = client.post("/api/projects", params={"path": str(clip)}, headers=HEADERS).json()["id"]
+    assert client.get(f"/api/jobs/{job_id}").json()["result"]["peaks"] == []  # ouverte sans attendre
+    first = client.get(f"/api/jobs/{job_id}/peaks").json()
+    assert first["pending"] or first["peaks"]
+    deadline = time.monotonic() + 20
+    while (data := client.get(f"/api/jobs/{job_id}/peaks").json())["pending"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert len(data["peaks"]) == 1200 and max(data["peaks"]) == 100
+    assert client.get(f"/api/jobs/{job_id}").json()["result"]["peaks"] == data["peaks"]
+    assert history.load(job_id)["transcript"]["peaks"] == data["peaks"]  # gardée pour la prochaine fois
+    server.jobs.discard(server.jobs.get(job_id))
+    assert client.get(f"/api/jobs/{job_id}/peaks").json() == {"peaks": data["peaks"], "pending": False}
+
+    # Vidéo sans son : pas de forme d'onde, et pas de nouvel essai à chaque demande.
+    silent = tmp_path / "muette.mp4"
+    subprocess.run([video.ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                    "-i", "testsrc2=size=360x640:rate=25:duration=1", "-pix_fmt", "yuv420p", str(silent)], check=True)
+    job_id = client.post("/api/projects", params={"path": str(silent)}, headers=HEADERS).json()["id"]
+    deadline = time.monotonic() + 20
+    while (data := client.get(f"/api/jobs/{job_id}/peaks").json())["pending"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert data == {"peaks": [], "pending": False}
+    assert client.get(f"/api/jobs/{job_id}/peaks").json() == {"peaks": [], "pending": False}
+    server.jobs.discard(server.jobs.get(job_id))
+
+
 def test_the_thumbnail_needs_a_video(client, tmp_path):
     sound = tmp_path / "son.wav"
     subprocess.run([video.ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",

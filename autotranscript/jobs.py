@@ -133,6 +133,9 @@ class JobManager:
         # Transcriptions à faire, dans l'ordre où elles ont été demandées.
         self._waiting: "queue.Queue[Job]" = queue.Queue()
         self._worker: Optional[threading.Thread] = None
+        # Formes d'onde des vidéos ouvertes sans transcription : en calcul, déjà essayées.
+        self._waveforms_running: set[str] = set()
+        self._waveforms_tried: set[str] = set()
 
     def create(self, source_name: str, options: JobOptions, source_path: Optional[Path] = None) -> Job:
         job = Job(source_name, options, source_path)
@@ -241,6 +244,39 @@ class JobManager:
         job.steps, job.step_index, job.error, job.transcribe_error = [], -1, "", ""
         job.started_at = job.finished_at = None
         self.start(job)
+
+    def waveform(self, job: Job) -> bool:
+        """Forme d'onde d'une vidéo ouverte sans transcription : calculée à part, à la
+        première demande de la page, pour que la vidéo s'ouvre tout de suite.
+        Renvoie True tant que le calcul est en cours."""
+        transcript = job.transcript
+        if transcript is None or transcript.peaks or job.transcribed or not job.input_path.exists():
+            return False
+        with self._lock:
+            if job.id in self._waveforms_running:
+                return True
+            if job.id in self._waveforms_tried:  # vidéo sans son
+                return False
+            self._waveforms_running.add(job.id)
+        threading.Thread(target=self._compute_waveform, args=(job, transcript), name="forme-d-onde",
+                         daemon=True).start()
+        return True
+
+    def _compute_waveform(self, job: Job, transcript: Transcript) -> None:
+        try:
+            transcript.peaks = peaks(decode_audio(str(job.input_path)))
+        except AudioError:
+            pass  # pas de piste audio : la frise reste sans forme d'onde
+        except Exception:
+            traceback.print_exc()
+        with self._lock:
+            self._waveforms_running.discard(job.id)
+            self._waveforms_tried.add(job.id)
+        if transcript.peaks and job.transcript is transcript:
+            try:
+                history.save(job)  # gardée pour la prochaine ouverture
+            except Exception:
+                traceback.print_exc()
 
     def get(self, job_id: str) -> Optional[Job]:
         with self._lock:

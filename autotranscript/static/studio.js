@@ -494,6 +494,24 @@ function drawWave() {
   }
 }
 
+// Vidéo ouverte sans transcription : la forme d'onde est calculée à part par
+// l'application ; elle arrive quelques instants après l'ouverture.
+async function loadWave(jobId, view) {
+  let data;
+  try {
+    data = await (await api(`/api/jobs/${jobId}/peaks`)).json();
+  } catch {
+    return; // la frise reste sans forme d'onde
+  }
+  if (view !== state.view) return; // un autre projet a été ouvert entre-temps
+  if (data.peaks.length) {
+    state.result.peaks = data.peaks;
+    drawWave();
+  } else if (data.pending) {
+    setTimeout(() => loadWave(jobId, view), 1000);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Sur la vidéo : double-clic sur le sous-titre pour le modifier, glisser pour
 // changer sa hauteur à l'écran. Un clic ailleurs lance ou arrête la lecture.
@@ -2122,6 +2140,7 @@ function setupStudio(job) {
   updateTimeUi();
   renderTimeline();
   drawWave();
+  if (job.result.transcribed === false && job.result.has_file && !job.result.peaks.length) loadWave(job.id, state.view);
 }
 
 function resetStudio() {

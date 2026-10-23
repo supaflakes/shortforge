@@ -3,6 +3,10 @@
 - Dans le module **Miniature**, cliquer sur un style (Gros titre, Bandeau, Néon…) ne faisait
   rien : le module Musique avait une fonction du même nom qui prenait sa place. Le choix du
   style remarche, et les styles du module Musique aussi.
+- Une vidéo ouverte depuis le module **Miniature** n'avait pas de forme d'onde sur la frise de
+  lecture (elle n'apparaissait qu'après la transcription). Elle est maintenant calculée juste
+  après l'ouverture, sans la ralentir, et gardée avec le projet ; les projets déjà ouverts
+  ainsi la retrouvent aussi.
 
 ## Nouveautés de la version 3.5.0
 

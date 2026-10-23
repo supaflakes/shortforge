@@ -993,6 +993,15 @@ async def thumbnail_proposals(request: Request) -> Response:
     return JSONResponse({"frames": job.proposals})
 
 
+async def job_waveform(request: Request) -> Response:
+    """Forme d'onde de la frise ; « pending » : encore en calcul (vidéo ouverte sans transcription)."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    pending = jobs.waveform(job)
+    return JSONResponse({"peaks": job.transcript.peaks, "pending": pending})
+
+
 async def thumbnail_titles(request: Request) -> Response:
     """Titres proposés : des phrases courtes de la transcription (« time » : moment de l'image)."""
     job = _job_or_404(request)
@@ -1292,6 +1301,7 @@ routes = [
     Route("/api/jobs/{job_id}/search", search_job),
     Route("/api/jobs/{job_id}/text", job_text),
     Route("/api/jobs/{job_id}/media", media_file),
+    Route("/api/jobs/{job_id}/peaks", job_waveform),
     Route("/api/history", list_history),
     Route("/api/history/{job_id}", delete_history, methods=["DELETE"]),
     Route("/api/jobs/{job_id}/export", export_job, methods=["POST"]),
