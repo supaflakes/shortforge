@@ -58,7 +58,7 @@ Ce que l'application sait faire :
 
 ### Windows : l'installateur (le plus simple)
 
-1. Ouvrez la page des [versions publiées (Releases)](https://github.com/supaflakes/auto-transcript/releases/latest)
+1. Ouvrez la page des [versions publiées (Releases)](https://github.com/supaflakes/shortforge/releases/latest)
    et téléchargez **ShortForge-Installateur-….exe**.
 2. Double-cliquez dessus. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur
    **Informations complémentaires** puis **Exécuter quand même** (l'application n'est pas signée

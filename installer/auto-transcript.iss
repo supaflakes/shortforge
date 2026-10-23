@@ -14,7 +14,7 @@ AppName=ShortForge
 AppVersion={#AppVersion}
 AppVerName=ShortForge {#AppVersion}
 AppPublisher=ShortForge
-AppPublisherURL=https://github.com/supaflakes/auto-transcript
+AppPublisherURL=https://github.com/supaflakes/shortforge
 ; Installation dans le dossier de l'utilisateur : pas besoin de droits administrateur.
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\ShortForge

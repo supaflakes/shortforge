@@ -15,7 +15,7 @@ from typing import Optional
 
 from . import __version__, models
 
-REPO = "supaflakes/auto-transcript"
+REPO = "supaflakes/shortforge"
 LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
 CHECK_EVERY = 12 * 3600  # l'application peut rester ouverte longtemps

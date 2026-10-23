@@ -43,7 +43,7 @@ MEDIA_PATTERNS = ("*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.mts;*.mp3;*.wav;*.m4a;
                   "*.flac;*.ogg;*.opus;*.wma;*.aiff;*.aif")
 MEDIA_FILTER = f"Fichiers audio et vidéo ({MEDIA_PATTERNS})"
 # Page des nouvelles versions : la seule adresse Internet que la page peut faire ouvrir.
-RELEASES_URL = "https://github.com/supaflakes/auto-transcript/releases/"
+RELEASES_URL = "https://github.com/supaflakes/shortforge/releases/"
 # Textes des boîtes de dialogue de pywebview, en français.
 LOCALIZATION = {
     "global.quitConfirmation": "Voulez-vous vraiment quitter ?",
