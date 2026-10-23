@@ -11,7 +11,7 @@ STATIC = Path(__file__).resolve().parent.parent / "autotranscript" / "static"
 STRING = r'"((?:[^"\\]|\\.)*)"'
 # Textes identiques en anglais : noms de marques, de formats, de logiciels.
 SAME_IN_ENGLISH = {
-    "Auto Transcript", "Auto", "Style", "Format", "Word", "Dialogue", "Menu", "Edit", "Media Pool", "Inspector",
+    "Auto Transcript", "ShortForge", "Auto", "Style", "Format", "Word", "Dialogue", "Menu", "Edit", "Media Pool", "Inspector",
     "File › Import › Subtitle…", "TikTok", "Instagram Reels", "Facebook Reels", "YouTube Shorts",
     "Hotuarii Papeete Fare Ute", "1 s", ".srt",
 }

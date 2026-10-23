@@ -29,7 +29,7 @@ def _free_port(preferred: int) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Auto Transcript")
+    parser = argparse.ArgumentParser(description="ShortForge")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--browser", action="store_true", help="ouvrir dans le navigateur plutôt que dans une fenêtre")
     parser.add_argument("--no-browser", action="store_true", help="n'ouvrir ni fenêtre ni navigateur (serveur seul)")
@@ -45,7 +45,7 @@ def main() -> None:
         import traceback
 
         traceback.print_exc()
-        desktop.show_error(f"Auto Transcript n'a pas pu démarrer :\n{exc}")
+        desktop.show_error(f"ShortForge n'a pas pu démarrer :\n{exc}")
         sys.exit(1)
 
 
@@ -59,7 +59,7 @@ def _run(args, desktop) -> None:
         try:
             import ctypes
 
-            ctypes.windll.kernel32.SetConsoleTitleW("Auto Transcript")
+            ctypes.windll.kernel32.SetConsoleTitleW("ShortForge")
         except Exception:
             pass
 
@@ -78,7 +78,7 @@ def _run(args, desktop) -> None:
         time.sleep(0.05)
 
     if not args.browser and not args.no_browser:
-        print("Auto Transcript est prêt : ouverture de la fenêtre…")
+        print("ShortForge est prêt : ouverture de la fenêtre…")
         result = desktop.run(url, test=args.test_window, busy=jobs.busy_with)
         if result is not None:  # la fenêtre a été fermée : on arrête tout
             _stop(server, thread)
@@ -91,7 +91,7 @@ def _run(args, desktop) -> None:
             sys.exit(1)
 
     print()
-    print("  Auto Transcript est prêt !")
+    print("  ShortForge est prêt !")
     print(f"  Adresse : {url}")
     print("  (si la page ne s'ouvre pas toute seule, copiez cette adresse dans votre navigateur)")
     print()

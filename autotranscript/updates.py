@@ -1,4 +1,4 @@
-"""Nouvelle version d'Auto Transcript : la dernière version publiée sur GitHub.
+"""Nouvelle version de ShortForge : la dernière version publiée sur GitHub.
 
 L'accueil le signale par un bandeau (réglage « Chercher les nouvelles
 versions »). Seule la page publique des versions est consultée : rien n'est

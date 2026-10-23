@@ -1,4 +1,4 @@
-"""Fenêtre de l'application : Auto Transcript s'ouvre comme un logiciel, sans navigateur.
+"""Fenêtre de l'application : ShortForge s'ouvre comme un logiciel, sans navigateur.
 
 L'interface (dossier static/) est affichée dans une fenêtre de l'ordinateur
 grâce à pywebview : moteur Edge WebView2 sous Windows (déjà présent sur
@@ -31,8 +31,8 @@ from typing import Callable, Optional
 from . import i18n
 from .models import ROOT_DIR
 
-TITLE = "Auto Transcript"
-APP_ID = "AutoTranscript.Application"  # le même dans le raccourci créé par l'installateur
+TITLE = "ShortForge"
+APP_ID = "AutoTranscript.Application"  # le même dans le raccourci créé par l'installateur (nom d'avant, gardé)
 ICON = ROOT_DIR / "icone.ico"  # copiée là par l'installateur Windows
 API_HEADER = "X-Auto-Transcript"
 MIN_SIZE = (900, 640)
@@ -107,14 +107,28 @@ def media_filter() -> str:
     return f"{i18n.tr('Fichiers audio et vidéo')} ({MEDIA_PATTERNS})"
 
 
-def data_dir() -> Path:
-    """Dossier des données de l'application (journal, mémoire de la fenêtre)."""
+def data_dirs() -> tuple[Path, Path]:
+    """Dossier des données, et celui d'avant (l'application s'appelait alors
+    « Auto Transcript »)."""
     if sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Auto Transcript"
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / "Auto Transcript"
-    else:
-        base = Path.home() / ".local" / "share" / "auto-transcript"
+        root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return root / "ShortForge", root / "Auto Transcript"
+    if sys.platform == "darwin":
+        root = Path.home() / "Library" / "Application Support"
+        return root / "ShortForge", root / "Auto Transcript"
+    root = Path.home() / ".local" / "share"
+    return root / "shortforge", root / "auto-transcript"
+
+
+def data_dir() -> Path:
+    """Dossier des données de l'application (journal, historique, lexique,
+    mémoire de la fenêtre). Celui d'Auto Transcript est repris tel quel."""
+    base, old = data_dirs()
+    if not base.exists() and old.is_dir():
+        try:
+            old.rename(base)
+        except OSError:
+            return old  # dossier occupé (ancienne version encore ouverte ?) : on garde l'ancien
     base.mkdir(parents=True, exist_ok=True)
     return base
 

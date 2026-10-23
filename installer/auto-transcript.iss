@@ -1,5 +1,8 @@
 ﻿; Recette de l'installateur Windows (Inno Setup 6).
-; Le dossier « build\Auto Transcript » est préparé avant par build_windows.py.
+; Le dossier « build\ShortForge » est préparé avant par build_windows.py.
+; L'application s'appelait « Auto Transcript » jusqu'à la version 2.10 : l'identifiant
+; (AppId) ne change pas, pour que ShortForge remplace l'ancienne installation (même
+; dossier, modèles déjà téléchargés gardés) au lieu de s'installer à côté.
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
@@ -7,21 +10,23 @@
 
 [Setup]
 AppId={{8F3C2A51-7B1E-4C5D-9A0E-2D6B4F1A7C93}
-AppName=Auto Transcript
+AppName=ShortForge
 AppVersion={#AppVersion}
-AppVerName=Auto Transcript {#AppVersion}
-AppPublisher=Auto Transcript
+AppVerName=ShortForge {#AppVersion}
+AppPublisher=ShortForge
 AppPublisherURL=https://github.com/supaflakes/auto-transcript
 ; Installation dans le dossier de l'utilisateur : pas besoin de droits administrateur.
 PrivilegesRequired=lowest
-DefaultDirName={localappdata}\Programs\Auto Transcript
-DefaultGroupName=Auto Transcript
+DefaultDirName={localappdata}\Programs\ShortForge
+DefaultGroupName=ShortForge
 DisableProgramGroupPage=yes
+; Menu Démarrer : le dossier « ShortForge », pas celui de l'ancien nom.
+UsePreviousGroup=no
 OutputDir=..\dist
-OutputBaseFilename=AutoTranscript-Installateur-{#AppVersion}
+OutputBaseFilename=ShortForge-Installateur-{#AppVersion}
 SetupIconFile=icone.ico
 UninstallDisplayIcon={app}\icone.ico
-UninstallDisplayName=Auto Transcript
+UninstallDisplayName=ShortForge
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -36,16 +41,21 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\build\Auto Transcript\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\ShortForge\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 ; pythonw.exe : l'application s'ouvre dans sa fenêtre, sans fenêtre noire.
-Name: "{group}\Auto Transcript"; Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Transcrire et sous-titrer vos vidéos"; AppUserModelID: "AutoTranscript.Application"
-Name: "{group}\Désinstaller Auto Transcript"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Auto Transcript"; Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Transcrire et sous-titrer vos vidéos"; AppUserModelID: "AutoTranscript.Application"; Tasks: desktopicon
+Name: "{group}\ShortForge"; Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Transcrire et sous-titrer vos vidéos"; AppUserModelID: "AutoTranscript.Application"
+Name: "{group}\Désinstaller ShortForge"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\ShortForge"; Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Transcrire et sous-titrer vos vidéos"; AppUserModelID: "AutoTranscript.Application"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; Description: "Lancer Auto Transcript"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; Description: "Lancer ShortForge"; Flags: postinstall nowait skipifsilent
+
+[InstallDelete]
+; Raccourcis de l'ancien nom (Auto Transcript), remplacés par ceux de ShortForge.
+Type: filesandordirs; Name: "{autoprograms}\Auto Transcript"
+Type: files; Name: "{autodesktop}\Auto Transcript.lnk"
 
 [UninstallDelete]
 ; Les modèles téléchargés (plusieurs Go) sont supprimés avec l'application.

@@ -17,7 +17,7 @@ from pathlib import Path
 
 PYTHON_VERSION = "3.12.10"
 ROOT = Path(__file__).resolve().parent.parent
-BUILD = ROOT / "build" / "Auto Transcript"
+BUILD = ROOT / "build" / "ShortForge"
 PYTHON_DIR = BUILD / "python"
 SITE_PACKAGES = PYTHON_DIR / "Lib" / "site-packages"
 

@@ -505,7 +505,7 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
         border_style, back_color = 1, ass_color("#000000", SHADOW_ALPHA)  # ombre
     events = [
         "[Script Info]",
-        "; Créé par Auto Transcript",
+        "; Créé par ShortForge",
         "ScriptType: v4.00+",
         f"PlayResX: {width}",
         f"PlayResY: {height}",

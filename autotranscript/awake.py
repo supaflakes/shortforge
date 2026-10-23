@@ -40,7 +40,7 @@ def _start_helper(reason: str) -> Optional[subprocess.Popen]:
     if sys.platform == "darwin":
         command = ["caffeinate", "-i", "-w", pid]
     elif sys.platform.startswith("linux") and shutil.which("systemd-inhibit"):
-        command = ["systemd-inhibit", "--what=sleep:idle", "--who=Auto Transcript", f"--why={reason}",
+        command = ["systemd-inhibit", "--what=sleep:idle", "--who=ShortForge", f"--why={reason}",
                    "--mode=block", "tail", f"--pid={pid}", "-f", "/dev/null"]
     else:
         return None

@@ -1,4 +1,11 @@
-# Auto Transcript
+# ShortForge
+
+*Anciennement **Auto Transcript**.*
+
+ShortForge est un atelier pour vos vidéos courtes, qui fonctionne entièrement sur votre
+ordinateur. Chaque outil est un **module** : aujourd'hui **Sous-titres** (incrustés dans la
+vidéo) et **Transcription** (le texte en Texte, Word, Dialogue ou .srt). D'autres modules
+arriveront petit à petit : voix sans hésitations, musique de fond, filtres, miniature.
 
 Transformez un fichier **audio ou vidéo** en texte, directement sur votre ordinateur.
 Rien n'est envoyé sur Internet : la transcription est faite par un modèle **Whisper**
@@ -47,14 +54,18 @@ Ce que l'application sait faire :
 ### Windows : l'installateur (le plus simple)
 
 1. Ouvrez la page des [versions publiées (Releases)](https://github.com/supaflakes/auto-transcript/releases/latest)
-   et téléchargez **AutoTranscript-Installateur-….exe**.
+   et téléchargez **ShortForge-Installateur-….exe**.
 2. Double-cliquez dessus. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur
    **Informations complémentaires** puis **Exécuter quand même** (l'application n'est pas signée
    par un éditeur payant, ce message est normal).
-3. Lancez **Auto Transcript** depuis le menu Démarrer ou le Bureau : l'application s'ouvre
+3. Lancez **ShortForge** depuis le menu Démarrer ou le Bureau : l'application s'ouvre
    dans sa propre fenêtre. Pour la quitter, fermez simplement cette fenêtre.
 
 Tout est inclus, il n'y a rien d'autre à installer. Passez directement à la partie 3.
+
+Vous aviez **Auto Transcript** ? Installez simplement ShortForge : il remplace l'ancienne
+application et garde vos modèles déjà téléchargés, vos projets récents, votre lexique et vos
+réglages.
 
 ### Mac, Linux, ou Windows sans l'installateur
 
@@ -115,8 +126,8 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
    en veille pendant le calcul, et l'application demande confirmation si vous la fermez
    avant la fin.
 6. Une fois terminé :
-   - pour une **vidéo**, l'éditeur de sous-titres s'affiche (voir la partie 4). Le texte
-     s'exporte avec le bouton **« Exporter le texte »**, en haut ;
+   - pour une **vidéo**, le studio s'ouvre sur le module **Sous-titres** (voir la partie 4).
+     Le module **Transcription**, dans la colonne de gauche, exporte le texte ;
    - pour un **fichier audio**, le lecteur (la forme d'onde du son, avec un trait de couleur
      par personne) s'affiche au-dessus du **texte cliquable** : le mot prononcé se surligne
      pendant la lecture ; un clic sur un mot (ou sur l'horaire d'un paragraphe) va à ce
@@ -124,8 +135,8 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
      annuler ; un texte vide supprime le mot), ou **sélectionnez plusieurs mots** à la souris
      puis cliquez sur « Corriger la sélection » (ou Entrée) pour corriger tout le passage.
      Les flèches au-dessus du texte (ou **Ctrl+Z** / **Ctrl+Maj+Z**) annulent et
-     rétablissent chaque correction. L'export du texte est à droite, avec un aperçu du
-     fichier replié dessous (« Aperçu du fichier exporté »).
+     rétablissent chaque correction. L'export du texte (module **Transcription**) est à
+     droite, avec un aperçu du fichier replié dessous (« Aperçu du fichier exporté »).
 
    Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 5),
    et la loupe en haut à gauche (ou **Ctrl+F**) cherche un mot ou une phrase dans le texte :
@@ -148,20 +159,20 @@ dépôt : l'avancement de chaque fichier, une croix pour annuler un fichier, et 
 voir le résultat d'un fichier terminé (la suite de la file continue pendant ce temps). Un
 fichier lancé pendant que la file tourne y est simplement ajouté. Un son et une notification
 préviennent quand toute la file est passée. Les transcriptions terminées rejoignent les
-« Transcriptions récentes » ; **« Retirer les fichiers terminés »** vide la file.
+« Projets récents » ; **« Retirer les fichiers terminés »** vide la file.
 
 **Langue de l'interface.** Le bouton **FR / EN**, en haut de l'accueil, passe l'interface en
 anglais (ou en français). Au premier démarrage, l'application prend la langue de
 l'ordinateur. Les noms par défaut dans les fichiers exportés suivent aussi (« Personne 1 »
 ou « Speaker 1 »).
 
-**Nouvelles versions.** Quand une nouvelle version d'Auto Transcript est publiée, un bandeau
+**Nouvelles versions.** Quand une nouvelle version de ShortForge est publiée, un bandeau
 le signale en haut de l'accueil, avec un lien vers la page de téléchargement. Pour cela,
 l'application consulte au démarrage la page publique des versions sur GitHub (rien d'autre
 n'est envoyé). Décochez **« Chercher les nouvelles versions »** (dans « Gérer les modèles… »,
 partie « Application ») pour ne plus le faire.
 
-**Transcriptions récentes.** Le texte de chaque transcription est gardé sur votre ordinateur
+**Projets récents.** Le texte de chaque transcription est gardé sur votre ordinateur
 (les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Ouvrir une
 transcription affiche à nouveau le texte, les mots à vérifier, les noms des personnes, les
 sous-titres corrigés (avec leurs mots en couleur et le style choisi) et les exports, sans
@@ -180,8 +191,9 @@ haut à droite de l'accueil permet de forcer le thème clair ou sombre.
 ## 4. Sous-titres incrustés dans la vidéo
 
 Faites d'abord tout le montage (dans DaVinci Resolve par exemple), exportez la vidéo
-finale, puis transcrivez-la avec Auto Transcript. Pour une vidéo, l'écran se partage en
-deux : la vidéo à gauche, les réglages à droite.
+finale, puis transcrivez-la avec ShortForge. Pour une vidéo, le studio montre à gauche la
+colonne des modules, puis la vidéo, et à droite les réglages du module choisi : ici
+**Sous-titres** ; **Transcription** sert à exporter le texte.
 
 - **Aperçu en direct** : la vidéo avec ses sous-titres, comme dans la vidéo finale. La
   frise sous la vidéo montre chaque sous-titre (de la couleur de la personne qui parle, si
@@ -250,7 +262,7 @@ différence avec l'original ne se voit pas. Comptez de quelques secondes à quel
 selon la durée de la vidéo et votre ordinateur (beaucoup moins avec la carte graphique). Un
 son vous prévient quand la vidéo est prête. Vous pouvez revenir à l'accueil pendant ce temps
 (l'application le demande) : la vidéo continue d'être créée, et en rouvrant la transcription
-depuis « Transcriptions récentes », vous retrouvez son avancement ou le bouton pour
+depuis « Projets récents », vous retrouvez son avancement ou le bouton pour
 l'enregistrer.
 
 ## 5. Mots à vérifier et lexique
@@ -296,11 +308,12 @@ depuis la carte « À vérifier ». Il sert de deux façons :
 
 Mettez seulement des mots rares : une liste trop longue peut gêner Whisper. Le lexique est
 enregistré sur votre ordinateur, dans le fichier `lexique.json` du dossier des données de
-l'application (`%LOCALAPPDATA%\Auto Transcript` sous Windows).
+l'application (`%LOCALAPPDATA%\ShortForge` sous Windows).
 
 ## 6. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
 
-1. Dans l'application, choisissez **Sous-titres** dans l'export du texte, réglez le nombre
+1. Dans l'application, choisissez **Sous-titres** dans l'export du texte (module
+   **Transcription**), réglez le nombre
    de mots par sous-titre (3 par exemple), puis enregistrez le fichier `.srt`. Après des
    corrections dans l'éditeur de sous-titres, utilisez plutôt le bouton « Enregistrer ces
    sous-titres (.srt) », en bas de l'onglet Texte.
@@ -349,7 +362,7 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   supprimer depuis l'application (« Gérer les modèles… ») pour libérer de la place (sauf
   pendant une transcription qui l'utilise).
 - **Où est l'historique ?** Dans le dossier `historique` des données de l'application
-  (`%LOCALAPPDATA%\Auto Transcript` sous Windows), un fichier par transcription. Il contient
+  (`%LOCALAPPDATA%\ShortForge` sous Windows), un fichier par transcription. Il contient
   le texte, les sous-titres corrigés, le style et l'emplacement du fichier d'origine, mais
   pas le son ni la vidéo.
 - **Mise en veille** : l'ordinateur ne se met pas en veille pendant une transcription, la
@@ -374,7 +387,7 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   WebView2*, présent sur Windows 10 et 11. S'il manque, l'application s'ouvre dans votre
   navigateur ; vous pouvez l'installer depuis
   <https://developer.microsoft.com/microsoft-edge/webview2/>. En cas d'erreur, le détail est
-  noté dans `%LOCALAPPDATA%\Auto Transcript\journal.txt`.
+  noté dans `%LOCALAPPDATA%\ShortForge\journal.txt`.
 - **Sur Linux, l'application s'ouvre dans le navigateur** : c'est normal si les bibliothèques
   de fenêtres (GTK ou Qt pour Python) ne sont pas installées. Si la page ne s'ouvre pas,
   copiez dans votre navigateur l'adresse affichée dans la fenêtre noire (par exemple
@@ -385,7 +398,7 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   est installée (accueil, « Gérer les modèles… » ; elle n'est proposée que si une carte NVIDIA
   et son pilote sont détectés) et que le pilote NVIDIA est à jour (CUDA 12 demande un
   pilote récent). L'écran de progression indique la raison quand la carte ne peut pas
-  servir ; le détail est dans le journal (`%LOCALAPPDATA%\Auto Transcript\journal.txt`).
+  servir ; le détail est dans le journal (`%LOCALAPPDATA%\ShortForge\journal.txt`).
   Supprimer l'accélération pendant que l'application l'utilise est remis au prochain
   démarrage.
 - **Sur Mac, la transcription est lente** : sur un Mac à puce Apple, la puce est utilisée

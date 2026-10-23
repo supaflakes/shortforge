@@ -86,6 +86,18 @@ def test_save_text(tmp_path):
     assert Path(saved).read_text(encoding="utf-8").endswith("Été\n")
 
 
+def test_data_of_auto_transcript_are_kept(tmp_path, monkeypatch):
+    """Le dossier d'Auto Transcript (l'ancien nom) devient celui de ShortForge."""
+    new, old = tmp_path / "ShortForge", tmp_path / "Auto Transcript"
+    monkeypatch.setattr(desktop, "data_dirs", lambda: (new, old))
+    (old / "historique").mkdir(parents=True)
+    (old / "lexique.json").write_text("[]", encoding="utf-8")
+    assert desktop.data_dir() == new
+    assert (new / "lexique.json").read_text(encoding="utf-8") == "[]" and (new / "historique").is_dir()
+    assert not old.exists()
+    assert desktop.data_dir() == new  # les fois suivantes : rien à reprendre
+
+
 def test_log_file_without_console(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "data_dir", lambda: tmp_path)
     monkeypatch.setattr(sys, "stdout", None)

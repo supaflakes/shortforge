@@ -42,7 +42,7 @@ jobs:
           AUTOTRANSCRIPT_MODELS_DIR: ${{ runner.temp }}\modeles-test
         run: |
           curl.exe -sSL -o "$env:RUNNER_TEMP\jfk.flac" https://github.com/SYSTRAN/faster-whisper/raw/master/tests/data/jfk.flac
-          & "build\Auto Transcript\python\python.exe" -B installer\smoke_test.py "$env:RUNNER_TEMP\jfk.flac" base large-v3-turbo
+          & "build\ShortForge\python\python.exe" -B installer\smoke_test.py "$env:RUNNER_TEMP\jfk.flac" base large-v3-turbo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Créer l'installateur
@@ -54,7 +54,7 @@ jobs:
           } elseif ($env:VERSION_DEMANDEE) {
             $version = $env:VERSION_DEMANDEE.Trim().TrimStart("v")
           } else {
-            $version = & "build\Auto Transcript\python\python.exe" -c "import autotranscript; print(autotranscript.__version__)"
+            $version = & "build\ShortForge\python\python.exe" -c "import autotranscript; print(autotranscript.__version__)"
           }
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Numéro de version invalide : $version" }
           "VERSION=$version" >> $env:GITHUB_ENV
@@ -75,6 +75,6 @@ jobs:
         with:
           tag_name: v${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
-          name: Auto Transcript v${{ env.VERSION }}
+          name: ShortForge v${{ env.VERSION }}
           body_path: installer/notes-de-version.md
           files: dist/*.exe

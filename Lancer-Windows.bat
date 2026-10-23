@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title Auto Transcript
+title ShortForge
 cd /d "%~dp0"
 
 rem Cherche une version de Python compatible (3.12 de preference).

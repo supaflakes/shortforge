@@ -117,7 +117,7 @@ def _write_index(entries: list[dict]) -> None:
 
 
 def summary(job) -> dict:
-    """Ce que la page affiche dans la liste des transcriptions récentes."""
+    """Ce que la page affiche dans la liste des projets récents."""
     transcript = job.transcript
     return {
         "id": job.id,

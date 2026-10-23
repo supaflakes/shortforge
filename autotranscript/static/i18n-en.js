@@ -18,7 +18,7 @@ Object.assign(I18N.en, {
   "Choisir des fichiers": "Choose files",
   "File d'attente": "Queue",
   "Retirer les fichiers terminés": "Remove finished files",
-  "Transcriptions récentes": "Recent transcriptions",
+  "Projets récents": "Recent projects",
   "Réglages": "Settings",
   "Modèle": "Model",
   "Gérer les modèles…": "Manage models…",
@@ -106,9 +106,15 @@ Object.assign(I18N.en, {
   "Repères : aucun": "Guides: none",
   "Montre l'image exacte de la vidéo finale à cet instant": "Shows the exact frame of the final video at this moment",
   "Aperçu exact": "Exact preview",
+  "Modules": "Modules",
+  "Sous-titres incrustés dans la vidéo : texte et style": "Subtitles burned into the video: text and style",
+  "Transcription": "Transcript",
+  "Le texte de la transcription : Texte, Word, Dialogue ou sous-titres .srt": "The transcript text: Text, Word, Dialogue or .srt subtitles",
+  "Bientôt": "Coming soon",
+  "Bientôt : voix sans hésitations, musique de fond, filtres, miniature":
+    "Coming soon: voice without hesitations, background music, filters, thumbnail",
   "Onglets": "Tabs",
   "Exporter le texte": "Export text",
-  "Exporter le texte (Texte, Word, Dialogue, Sous-titres)": "Export text (Text, Word, Dialogue, Subtitles)",
   "Même taille et même fluidité que la vidéo d'origine, son d'origine conservé, qualité visuellement identique.":
     "Same size and smoothness as the original video, original sound kept, visually identical quality.",
   "Créer la vidéo": "Create video",
@@ -276,11 +282,11 @@ Object.assign(I18N.en, {
   "Supprimer le modèle « {name} » ?": "Delete the “{name}” model?",
   "Il faudra le télécharger à nouveau pour l'utiliser.": "You'll have to download it again to use it.",
 
-  // app.js : transcriptions récentes
+  // app.js : projets récents
   "aujourd'hui à {time}": "today at {time}",
   "hier à {time}": "yesterday at {time}",
-  "{n} transcription": "{n} transcription",
-  "{n} transcriptions": "{n} transcriptions",
+  "{n} projet": "{n} project",
+  "{n} projets": "{n} projects",
   "traduit en anglais": "translated into English",
   "{n} personne": "{n} speaker",
   "{n} personnes": "{n} speakers",
@@ -291,7 +297,7 @@ Object.assign(I18N.en, {
   "Ouvrir": "Open",
   "Retirer de la liste": "Remove from the list",
   "Retirer « {name} » de la liste": "Remove “{name}” from the list",
-  "Retirer « {name} » des transcriptions récentes ?": "Remove “{name}” from recent transcriptions?",
+  "Retirer « {name} » des projets récents ?": "Remove “{name}” from recent projects?",
   "Le texte transcrit sera supprimé de l'ordinateur. Les fichiers déjà exportés ne sont pas touchés.":
     "The transcribed text will be deleted from the computer. Files you already exported are not touched.",
   "Retirer": "Remove",
@@ -372,12 +378,12 @@ Object.assign(I18N.en, {
   "Texte copié dans le presse-papiers.": "Text copied to the clipboard.",
   "Impossible de copier : {message}": "Couldn't copy: {message}",
   "Revenir à l'accueil pendant la création de la vidéo ?": "Go back to the home screen while the video is being created?",
-  "La vidéo continue d'être créée. Pour l'enregistrer, rouvrez ensuite cette transcription depuis « Transcriptions récentes ».":
-    "The video keeps being created. To save it, reopen this transcription later from “Recent transcriptions”.",
+  "La vidéo continue d'être créée. Pour l'enregistrer, rouvrez ensuite ce projet depuis « Projets récents ».":
+    "The video keeps being created. To save it, reopen this project later from “Recent projects”.",
   "Revenir à l'accueil": "Back to home",
 
   // app.js : nouvelle version et démarrage
-  "Auto Transcript {version} est sortie (vous avez la version {current}).": "Auto Transcript {version} is out (you have version {current}).",
-  "Auto Transcript {version} · Modèles enregistrés dans : {folder}": "Auto Transcript {version} · Models saved in: {folder}",
+  "ShortForge {version} est sortie (vous avez la version {current}).": "ShortForge {version} is out (you have version {current}).",
+  "ShortForge {version} · Modèles enregistrés dans : {folder}": "ShortForge {version} · Models saved in: {folder}",
   "Impossible de joindre l'application. Relancez-la puis rechargez cette page.": "Can't reach the app. Restart it, then reload this page.",
 });

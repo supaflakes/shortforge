@@ -1,4 +1,4 @@
-"""Lanceur d'Auto Transcript.
+"""Lanceur de ShortForge.
 
 Au premier démarrage, il prépare un environnement Python dans le dossier
 « .venv » et y installe les bibliothèques nécessaires (quelques minutes).
@@ -76,7 +76,7 @@ def main() -> None:
                 print("  mlx-whisper n'a pas pu être installé : la transcription se fera par le processeur.")
         STAMP.write_text(wanted)
 
-    print("Démarrage d'Auto Transcript…")
+    print("Démarrage de ShortForge…")
     sys.exit(subprocess.call([str(python), "-m", "autotranscript", *sys.argv[1:]], cwd=ROOT))
 
 

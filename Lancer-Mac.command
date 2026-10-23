@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-cliquez sur ce fichier pour lancer Auto Transcript.
+# Double-cliquez sur ce fichier pour lancer ShortForge.
 cd "$(dirname "$0")" || exit 1
 
 PY=""

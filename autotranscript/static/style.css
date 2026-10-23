@@ -549,8 +549,38 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 
 .result { background: var(--bg); }
 .result.is-audio .video-only, .result.is-video .audio-only { display: none !important; }
+/* Le panneau de droite montre celui du module choisi dans la colonne de gauche */
+.result[data-module="transcript"] .subtitles-only, .result[data-module="subtitles"] .transcript-only { display: none !important; }
 
-.stage { flex: 0 1 440px; min-width: 300px; display: flex; flex-direction: column; min-height: 0; background: var(--stage); }
+/* Modules : la colonne de gauche du studio, un bouton par outil */
+.modules { flex: 0 0 84px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 4px 16px; background: var(--stage); }
+.modules-head { align-self: stretch; justify-content: center; padding: 0; }
+.modules-logo { width: 26px; height: 26px; }
+.modules-logo rect { fill: var(--accent); }
+.modules-logo path { fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; }
+.module-btn {
+  width: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 2px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  transition: background 0.12s, color 0.12s;
+}
+.module-btn svg.i { width: 22px; height: 22px; }
+.module-btn:hover:not(.soon) { background: var(--stage-raised); color: var(--text); }
+.module-btn[aria-pressed="true"], .module-btn[aria-pressed="true"]:hover { background: var(--accent-soft); color: var(--accent-text); }
+.module-btn.soon { margin-top: auto; opacity: 0.5; cursor: help; }
+
+.stage { flex: 0 1 440px; min-width: 280px; display: flex; flex-direction: column; min-height: 0; background: var(--stage); }
 .result.landscape .stage { flex: 1 1 58%; }
 .result.is-audio .stage { flex: 1 1 auto; }
 
@@ -686,7 +716,7 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
   opacity: 0;
   cursor: pointer;
 }
-.transport-row { display: flex; align-items: center; gap: 12px; }
+.transport-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } /* fenêtre étroite : les repères passent dessous */
 .play {
   width: 40px;
   height: 40px;
@@ -722,7 +752,7 @@ kbd {
 }
 .keys kbd + kbd { margin-left: -2px; }
 
-.panel { flex: 1 1 0; min-width: 560px; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.panel { flex: 1 1 0; min-width: 536px; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .result.is-audio .panel { flex: 0 0 420px; min-width: 0; }
 .panel-head { flex-wrap: nowrap; }
 .panel-title { font-size: 15px; font-weight: 600; }
@@ -1143,8 +1173,6 @@ kbd {
 .dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .dialog-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 14px 0 24px; }
 .dialog-head h2 { font-size: 15px; font-weight: 600; }
-.dialog-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; padding: 0 24px 24px; }
-.dialog-body .export-options { min-height: 0; overflow: auto; padding-right: 6px; }
 .dialog.small { width: min(520px, calc(100vw - 48px)); height: fit-content; max-height: calc(100vh - 48px); }
 .dialog-content { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 0 24px 24px; overflow: auto; }
 .dialog.confirm { width: min(440px, calc(100vw - 48px)); }
@@ -1227,10 +1255,8 @@ html.frameless .edge-right { padding-right: 152px; }
 [data-edge="sw"] { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
 html.maximized .resize-edges { display: none; }
 
-/* Fenêtre étroite : « Exporter le texte » devient une simple icône */
+/* Fenêtre étroite : sans les raccourcis clavier sous la frise */
 @media (max-width: 1099px) {
-  #text-export-btn { width: 36px; padding: 0; }
-  #text-export-btn .btn-label { display: none; }
   .result.landscape .keys, .result.is-audio .keys { display: none; }
 }
 
@@ -1245,7 +1271,9 @@ html.maximized .resize-edges { display: none; }
   .dropzone { min-height: 360px; }
   .stage { height: 80vh; }
   .panel { height: 100vh; }
-  .dialog-body { grid-template-columns: 1fr; overflow: auto; }
+  .modules { flex: none; flex-direction: row; justify-content: flex-start; width: 100%; padding: 8px 16px; }
+  .modules-head { display: none; }
+  .module-btn.soon { margin: 0 0 0 auto; }
 }
 
 /* ---------------------------------------------------------------------------

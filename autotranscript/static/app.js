@@ -24,7 +24,7 @@ const state = {
   names: {}, // noms donnés aux personnes : numéro → nom
   namesTimer: null, // enregistrement des noms (un peu après la frappe)
   namesFor: null, // transcription dont les noms attendent d'être enregistrés
-  history: [], // transcriptions récentes (gardées sur l'ordinateur)
+  history: [], // projets récents : transcriptions gardées sur l'ordinateur
   exportFilename: "",
 
   upload: null, // envoi du fichier en cours (XMLHttpRequest)
@@ -628,7 +628,7 @@ async function deleteModel(model) {
 }
 
 // ---------------------------------------------------------------------------
-// Transcriptions récentes (historique)
+// Projets récents (historique des transcriptions)
 // ---------------------------------------------------------------------------
 
 const KIND_ICONS = {
@@ -669,7 +669,7 @@ function renderHistory() {
   const section = $("history");
   const entries = state.history;
   section.hidden = !entries.length;
-  $("history-count").textContent = entries.length > 1 ? trn(entries.length, "{n} transcription", "{n} transcriptions") : "";
+  $("history-count").textContent = entries.length > 1 ? trn(entries.length, "{n} projet", "{n} projets") : "";
   $("history-list").replaceChildren(...entries.map((entry) => {
     const facts = [formatDate(entry.created_at), formatDuration(entry.duration), trn(entry.word_count, "{n} mot", "{n} mots")];
     if (entry.translated_from) facts.push(tr("traduit en anglais"));
@@ -708,7 +708,7 @@ function openHistoryEntry(entry) {
 }
 
 async function deleteHistoryEntry(entry) {
-  const ok = await askConfirm(tr("Retirer « {name} » des transcriptions récentes ?", { name: entry.name }),
+  const ok = await askConfirm(tr("Retirer « {name} » des projets récents ?", { name: entry.name }),
     tr("Le texte transcrit sera supprimé de l'ordinateur. Les fichiers déjà exportés ne sont pas touchés."), tr("Retirer"));
   if (!ok) return;
   try {
@@ -1225,7 +1225,7 @@ async function refreshQueue() {
   if (!wasBusy) state.queueSeen = new Set(data.jobs.filter((job) => !["en_attente", "en_cours"].includes(job.status)).map((job) => job.id));
   state.queue = data.jobs;
   state.queueBusy = data.busy;
-  // Une transcription vient de se terminer : elle rejoint les transcriptions récentes.
+  // Une transcription vient de se terminer : elle rejoint les projets récents.
   if (state.queue.some((job) => job.status === "termine" && !done.has(job.id))) refreshHistory();
   if (wasBusy && !queueBusy()) queueFinished();
   renderQueue();
@@ -1411,19 +1411,15 @@ function showResult(job) {
   $("opt-speakers-wrap").hidden = !result.has_speakers;
 
 
-  // Vidéo : l'export du texte est secondaire, dans une fenêtre (bouton
-  // « Exporter le texte ») ; fichier audio : réglages à droite, aperçu à gauche.
+  // Vidéo : modules Sous-titres (ouvert d'abord) et Transcription ; fichier
+  // audio : Transcription seulement, avec le texte cliquable à gauche.
   const isVideo = Boolean(result.video);
   $("result-card").classList.toggle("is-video", isVideo);
   $("result-card").classList.toggle("is-audio", !isVideo);
   // Les mots à vérifier : au-dessus des sous-titres, ou au-dessus de l'export.
-  if (isVideo) {
-    $("export-dialog-body").append($("export-options"), $("export-preview"));
-    $("tab-texts").insertBefore($("review-card"), $("cue-list"));
-  } else {
-    $("audio-options-slot").append($("review-card"), $("export-options"), $("preview-fold"));
-    $("preview-fold").append($("export-preview"));
-  }
+  if (isVideo) $("tab-texts").insertBefore($("review-card"), $("cue-list"));
+  else $("transcript-slot").prepend($("review-card"));
+  selectModule(isVideo ? "subtitles" : "transcript");
 
   showOnly("result-card");
   updateExportOptions();
@@ -1434,6 +1430,16 @@ function showResult(job) {
   refreshHistory(); // la transcription vient d'y être ajoutée
 }
 
+
+// Modules du studio : chaque outil a son bouton dans la colonne de gauche et
+// son panneau à droite.
+function selectModule(name) {
+  $("result-card").dataset.module = name;
+  for (const button of document.querySelectorAll(".module-btn[data-module]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.module === name));
+  }
+  if (name === "transcript") schedulePreview();
+}
 
 function updateExportOptions() {
   const format = currentFormat();
@@ -1558,9 +1564,8 @@ async function copyPreview() {
 async function newTranscription() {
   // Une vidéo en cours de création continue sans la page : on prévient où la retrouver.
   if (studio.rendering && !(await askConfirm(tr("Revenir à l'accueil pendant la création de la vidéo ?"),
-    tr("La vidéo continue d'être créée. Pour l'enregistrer, rouvrez ensuite cette transcription depuis « Transcriptions récentes »."),
+    tr("La vidéo continue d'être créée. Pour l'enregistrer, rouvrez ensuite ce projet depuis « Projets récents »."),
     tr("Revenir à l'accueil")))) return;
-  if ($("export-dialog").open) $("export-dialog").close();
   if (state.namesTimer) saveNames(); // noms tout juste tapés : enregistrés avant de partir
   state.view += 1; // les réponses encore en route pour cette transcription seront ignorées
   clearTimeout(state.jobTimer);
@@ -1600,7 +1605,7 @@ async function checkForUpdate() {
     /* stockage indisponible */
   }
   if (dismissed === data.version) return; // « Plus tard » pour cette version
-  $("update-detail").textContent = tr("Auto Transcript {version} est sortie (vous avez la version {current}).",
+  $("update-detail").textContent = tr("ShortForge {version} est sortie (vous avez la version {current}).",
     { version: data.version, current: data.current });
   $("update-open").onclick = () => openReleases(data.url);
   $("update-dismiss").onclick = () => {
@@ -1634,7 +1639,7 @@ async function init() {
     const info = await (await api("/api/info")).json();
     const select = $("language-select");
     for (const lang of info.languages) select.append(el("option", { value: lang.code }, tr(lang.name)));
-    $("foot").textContent = tr("Auto Transcript {version} · Modèles enregistrés dans : {folder}",
+    $("foot").textContent = tr("ShortForge {version} · Modèles enregistrés dans : {folder}",
       { version: info.version, folder: info.models_dir });
   } catch (error) {
     showSetupNotice(tr("Impossible de joindre l'application. Relancez-la puis rechargez cette page."));
@@ -1682,14 +1687,9 @@ async function init() {
   lightScheme.addEventListener("change", () => applyTheme(themeChoice()));
   applyTheme(themeChoice());
 
-  $("text-export-btn").addEventListener("click", () => {
-    $("export-dialog").showModal();
-    schedulePreview();
-  });
-  $("export-close").addEventListener("click", () => $("export-dialog").close());
-  $("export-dialog").addEventListener("click", (event) => {
-    if (event.target === $("export-dialog")) $("export-dialog").close(); // clic à côté de la fenêtre
-  });
+  for (const button of document.querySelectorAll(".module-btn[data-module]")) {
+    button.addEventListener("click", () => selectModule(button.dataset.module));
+  }
   for (const radio of document.querySelectorAll('input[name="format"]')) {
     radio.addEventListener("change", updateExportOptions);
   }
