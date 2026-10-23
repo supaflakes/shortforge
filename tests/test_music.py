@@ -43,8 +43,9 @@ def fits(hardware):
 def test_versions_follow_the_graphics_card_memory(monkeypatch):
     hardware = computer(monkeypatch, cards=[GpuInfo("NVIDIA GeForce RTX 4070", 12.0, (8, 9))])
     assert (hardware.kind, hardware.torch, hardware.memory_gb) == ("nvidia", "cu128", 12.0)
-    assert fits(hardware) == {"turbo": "ok", "xl": "trop_lourd", "xl-max": "trop_lourd"}
-    assert music.recommended_version(hardware).id == "turbo"
+    assert fits(hardware) == {"turbo": "ok", "detaillee": "ok", "xl": "trop_lourd", "xl-detaillee": "trop_lourd",
+                              "xl-max": "trop_lourd"}
+    assert music.recommended_version(hardware).id == "turbo"  # une version détaillée, plus lente, n'est pas conseillée
 
     hardware = computer(monkeypatch, cards=[GpuInfo("RTX 4060 Ti", 15.6, (8, 9))])
     assert music.recommended_version(hardware).id == "xl"  # 16 Go annoncés, un peu moins lus
@@ -52,8 +53,20 @@ def test_versions_follow_the_graphics_card_memory(monkeypatch):
     hardware = computer(monkeypatch, system="linux", machine="x86_64",
                         cards=[GpuInfo("petite", 2.0, (8, 6)), GpuInfo("RTX 4090", 24.0, (8, 9))])
     assert hardware.name == "RTX 4090"  # la carte qui a le plus de mémoire
-    assert fits(hardware) == {"turbo": "ok", "xl": "ok", "xl-max": "ok"}
+    assert set(fits(hardware).values()) == {"ok"}
     assert music.recommended_version(hardware).id == "xl-max"
+
+
+def test_detailed_versions_use_the_settings_advised_by_ace_step(monkeypatch):
+    detailed = music.get_version("xl-detaillee")
+    assert (detailed.dit, detailed.lm, detailed.detailed) == ("acestep-v15-xl-sft", "acestep-5Hz-lm-1.7B", True)
+    assert detailed.settings == {"steps": 50, "guidance": 7.0, "shift": 3.0}
+    assert music.get_version("turbo").settings["steps"] == 8
+    hardware = computer(monkeypatch, cards=[GpuInfo("NVIDIA GeForce RTX 4070 Laptop GPU", 8.0, (8, 9))])
+    assert music.fit(music.get_version("detaillee"), hardware) == "ok"
+    hardware = computer(monkeypatch, cards=[GpuInfo("NVIDIA GeForce RTX 5080", 15.9, (12, 0))])
+    assert (hardware.torch, music.fit(detailed, hardware)) == ("cu128", "ok")
+    assert music.recommended_version(hardware).id == "xl"
 
 
 def test_older_nvidia_cards_get_cuda_12_6(monkeypatch):
@@ -64,7 +77,8 @@ def test_older_nvidia_cards_get_cuda_12_6(monkeypatch):
 def test_without_a_suitable_card_the_processor_is_used_slowly(monkeypatch):
     hardware = computer(monkeypatch, cards=[GpuInfo("GT 710", 2.0, (3, 5))], ram=32.0)
     assert (hardware.kind, hardware.torch) == ("cpu", "cpu")
-    assert fits(hardware) == {"turbo": "lent", "xl": "trop_lourd", "xl-max": "trop_lourd"}
+    assert fits(hardware) == {"turbo": "lent", "detaillee": "trop_lourd", "xl": "trop_lourd",
+                              "xl-detaillee": "trop_lourd", "xl-max": "trop_lourd"}
     assert music.recommended_version(hardware).id == "turbo"
 
     hardware = computer(monkeypatch, ram=8.0)
@@ -451,9 +465,17 @@ FAKE_ACESTEP = {
                 out.writeframes(b"\\0\\x40\\0\\x40" * 96000 + b"\\0\\0\\0\\0" * 96000)
             progress(0.9, desc="Decoding")
             with open(os.path.join(os.environ["ACESTEP_PROJECT_ROOT"], "demandes.jsonl"), "a") as out:
+                source = getattr(params, "src_audio", None)
                 out.write(json.dumps({"lyrics": params.lyrics, "seed": params.seed, "retake_seed": params.retake_seed,
                                       "retake_variance": params.retake_variance,
-                                      "reference_audio": params.reference_audio}) + "\\n")
+                                      "reference_audio": params.reference_audio,
+                                      "task_type": getattr(params, "task_type", "text2music"),
+                                      "src_audio": source, "src_audio_exists": bool(source and os.path.isfile(source)),
+                                      "repainting": [getattr(params, "repainting_start", None),
+                                                     getattr(params, "repainting_end", None)],
+                                      "chunk_mask_mode": getattr(params, "chunk_mask_mode", None),
+                                      "fade_out": params.fade_out_duration, "steps": params.inference_steps,
+                                      "guidance": params.guidance_scale, "shift": params.shift}) + "\\n")
             used = {"duration": params.duration, "cot_bpm": 96, "cot_keyscale": "A minor", "caption": params.caption,
                     "instrumental": params.instrumental, "seed": params.seed}
             return SimpleNamespace(success=True, error=None, status_message="", audios=[{"path": path, "params": used}])
@@ -620,6 +642,73 @@ def test_plan_reference_and_variants_reach_ace_step(fake_engine, tmp_path):
         fake_engine.start({"prompt": "x", "version": "turbo", "reference": True}, "fr")
 
 
+def set_duration(track_id, seconds):
+    """Le faux ACE-Step ne fait que 2 s de son : la bibliothèque est corrigée à la main."""
+    tracks = json.loads(music_library.index_path().read_text(encoding="utf-8"))
+    for track in tracks:
+        if track["id"] == track_id:
+            track["duration"] = seconds
+    music_library.index_path().write_text(json.dumps(tracks), encoding="utf-8")
+
+
+def test_a_passage_can_be_redone(fake_engine):
+    task = fake_engine.start({"prompt": "soft piano", "duration": 30, "version": "turbo"}, "fr")
+    assert wait_for(task) == "termine", task.error
+    original = music_library.get_track(task.tracks[0])
+    set_duration(original["id"], 30.0)
+    for passage, message in [({"track": original["id"], "start": 0, "end": 2}, "entre 3 secondes"),
+                             ({"track": original["id"], "start": 0, "end": 120}, "entre 3 secondes"),
+                             ({"track": original["id"], "start": "0", "end": 5}, "Passage invalide")]:
+        with pytest.raises(ValueError, match=message):
+            music_generation.parse_request({"prompt": "x", "passage": passage})
+    with pytest.raises(ValueError, match="Passage invalide"):  # pas à la fois une variante et un passage
+        music_generation.parse_request({"prompt": "x", "passage": {"track": "a", "start": 0, "end": 5},
+                                        "variant": {"track": "a"}})
+    with pytest.raises(music.MusicError, match="dépasse la fin"):
+        fake_engine.start({"prompt": "x", "version": "turbo",
+                           "passage": {"track": original["id"], "start": 0, "end": 40}}, "fr")
+
+    task = fake_engine.start({"prompt": "soft piano, drum fill", "version": "turbo", "count": 2,
+                              "passage": {"track": original["id"], "start": 24.5, "end": 30}}, "fr")
+    assert task.to_dict()["passage_of"] == "Soft piano 1" and task.to_dict()["variant_of"] == ""
+    assert wait_for(task) == "termine", task.error
+    sent = sent_to_ace_step()[-2:]
+    # « repaint » d'ACE-Step, sur une copie du morceau d'origine (effacée ensuite), la fin comprise.
+    assert {s["task_type"] for s in sent} == {"repaint"} and all(s["src_audio_exists"] for s in sent)
+    assert sent[0]["repainting"] == [24.5, 30.0] and sent[0]["chunk_mask_mode"] == "explicit"
+    assert sent[0]["fade_out"] == 1.5 and sent[0]["seed"] != sent[1]["seed"]
+    assert not Path(sent[0]["src_audio"]).exists() and Path(original["path"]).is_file()
+    assert not list((music.music_root() / "travail").iterdir())
+    redone = [music_library.get_track(track_id) for track_id in task.tracks]
+    assert [t["title"] for t in redone] == ["Soft piano 1 – passage refait 1", "Soft piano 1 – passage refait 2"]
+    assert redone[0]["passage"] == {"of": original["id"], "start": 24.5, "end": 30.0}
+    assert redone[0]["composer"] is None and task.composer is None  # le compositeur ne sert pas ici
+
+    # Un passage au milieu garde la fin d'origine : pas de fondu ajouté.
+    task = fake_engine.start({"prompt": "x", "version": "turbo",
+                              "passage": {"track": original["id"], "start": 10, "end": 20}}, "fr")
+    assert wait_for(task) == "termine", task.error
+    assert sent_to_ace_step()[-1]["fade_out"] == 0.0
+    music_library.delete_track(original["id"])
+    with pytest.raises(music.MusicError, match="n'existe plus"):
+        fake_engine.start({"prompt": "x", "version": "turbo",
+                           "passage": {"track": original["id"], "start": 0, "end": 5}}, "fr")
+
+
+def test_detailed_versions_reach_ace_step_with_their_settings(fake_engine):
+    for name in music.get_version("detaillee").components:
+        (music.checkpoints_dir() / name).mkdir(parents=True, exist_ok=True)
+    task = fake_engine.start({"prompt": "piano", "version": "detaillee"}, "fr")
+    assert wait_for(task) == "termine", task.error
+    sent = sent_to_ace_step()[-1]
+    assert (sent["steps"], sent["guidance"], sent["shift"]) == (50, 7.0, 3.0)
+    settings = json.loads((music.music_root() / "reglages.json").read_text(encoding="utf-8"))
+    assert settings["config_path"] == "acestep-v15-sft"
+    task = fake_engine.start({"prompt": "piano", "version": "turbo"}, "fr")
+    assert wait_for(task) == "termine", task.error
+    assert (sent_to_ace_step()[-1]["steps"], sent_to_ace_step()[-1]["shift"]) == (8, 1.0)
+
+
 def test_a_composer_left_out_for_lack_of_memory_is_reported(fake_engine, monkeypatch):
     monkeypatch.setenv("FAUX_CUDA", "1")  # une carte graphique, mais trop petite pour le compositeur
     task = fake_engine.start({"prompt": "piano", "version": "turbo"}, "fr")
@@ -651,7 +740,8 @@ def client(monkeypatch, tmp_path):
 
 def test_music_state_and_tracks_endpoints(client):
     state = client.get("/api/music").json()
-    assert state["hardware"]["kind"] == "cpu" and [v["id"] for v in state["versions"]] == ["turbo", "xl", "xl-max"]
+    assert state["hardware"]["kind"] == "cpu" and [v["id"] for v in state["versions"]] == [
+        "turbo", "detaillee", "xl", "xl-detaillee", "xl-max"]
     assert state["versions"][0]["recommended"] and state["styles"][0]["id"] == "lofi"
     assert state["plans"][0]["id"] == "montee" and state["plans"][0]["text"].startswith("[Intro")
     assert state["tracks"] == [] and state["task"] is None

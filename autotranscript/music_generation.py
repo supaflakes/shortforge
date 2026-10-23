@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
 from . import i18n, models, music, music_library
@@ -33,6 +34,7 @@ MAX_STRUCTURE = 1000
 # Variante d'un morceau : même point de départ, mélangé avec un nouveau
 # (« retake » d'ACE-Step) ; 0 : le même morceau, 1 : un morceau tout autre.
 VARIATIONS = {"tres_proche": 0.15, "proche": 0.3, "differente": 0.5}
+MIN_PASSAGE, MAX_PASSAGE = 3, 90  # passage refait : de 3 s à 1 min 30 (conseil d'ACE-Step)
 
 
 class WorkerStopped(Exception):
@@ -104,8 +106,9 @@ class Worker:
 @dataclass
 class MusicTask:
     """Une demande : `count` morceaux d'après la même description. `origin` :
-    pour des variantes, le morceau d'origine ; `reference` : nom du morceau
-    de référence, s'il sert."""
+    le morceau d'origine, pour des variantes ou pour refaire un de ses
+    passages (`passage` : début et fin, en secondes) ; `reference` : nom du
+    morceau de référence, s'il sert."""
 
     prompt: str
     style: str
@@ -118,6 +121,7 @@ class MusicTask:
     reference: str = ""
     origin: Optional[dict] = None
     variation: str = ""  # écart des variantes (VARIATIONS)
+    passage: Optional[tuple[float, float]] = None
     composer: Optional[bool] = None  # le compositeur a-t-il préparé les morceaux ? (connu au chargement)
     composer_reason: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -145,7 +149,8 @@ class MusicTask:
             "device": self.device,
             "composer": self.composer,
             "composer_reason": self.composer_reason,
-            "variant_of": self.origin["title"] if self.origin else "",
+            "variant_of": self.origin["title"] if self.origin and not self.passage else "",
+            "passage_of": self.origin["title"] if self.origin and self.passage else "",
             "elapsed": round(time.time() - self.started_at, 1),
             "prompt": self.prompt,
             "duration": self.duration,
@@ -171,6 +176,16 @@ def parse_request(body: dict) -> dict:
                 or variant.get("amount", "proche") not in VARIATIONS:
             raise ValueError("Variante invalide.")
         variant = {"track": variant["track"], "amount": variant.get("amount", "proche")}
+    passage = body.get("passage")
+    if passage is not None:
+        if not isinstance(passage, dict) or variant is not None or not isinstance(passage.get("track"), str):
+            raise ValueError("Passage invalide.")
+        start, end = passage.get("start"), passage.get("end")
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (start, end)):
+            raise ValueError("Passage invalide.")
+        if start < 0 or not MIN_PASSAGE <= end - start <= MAX_PASSAGE:
+            raise ValueError(f"Le passage doit durer entre {MIN_PASSAGE} secondes et 1 min 30.")
+        passage = {"track": passage["track"], "start": round(float(start), 2), "end": round(float(end), 2)}
     duration = body.get("duration", 60)
     if isinstance(duration, bool) or not isinstance(duration, (int, float)):
         raise ValueError("Durée invalide.")
@@ -192,6 +207,7 @@ def parse_request(body: dict) -> dict:
         "version": str(body.get("version") or ""),
         "reference": bool(body.get("reference")),
         "variant": variant,
+        "passage": passage,
     }
 
 
@@ -231,13 +247,24 @@ class MusicGenerator:
             if track is None:
                 raise music.MusicError("Le morceau d'origine de cette variante n'existe plus.")
             origin = {"id": track["id"], "title": track["title"], "seed": int(track.get("seed") or 0)}
+        passage = None
+        if request["passage"]:
+            track = music_library.get_track(request["passage"]["track"])
+            if track is None:
+                raise music.MusicError("Ce morceau n'existe plus.")
+            start, end = request["passage"]["start"], request["passage"]["end"]
+            if end > float(track.get("duration") or 0) + 0.5:
+                raise music.MusicError("Le passage dépasse la fin du morceau.")
+            origin = {"id": track["id"], "title": track["title"], "path": track["path"],
+                      "duration": float(track.get("duration") or 0)}
+            passage = (start, end)
         with self._lock:
             if self.busy():
                 raise music.MusicBusy("Une création de musique est déjà en cours.")
             task = MusicTask(prompt=request["prompt"], style=request["style"], structure=request["structure"],
                              duration=request["duration"], bpm=request["bpm"], count=request["count"],
                              version=request["version"], lang=lang, reference=reference, origin=origin,
-                             variation=request["variant"]["amount"] if origin else "")
+                             variation=request["variant"]["amount"] if request["variant"] else "", passage=passage)
             self.task = task
             self._cancel_idle()
         threading.Thread(target=self._run, args=(task, version), daemon=True).start()
@@ -280,8 +307,9 @@ class MusicGenerator:
                     task.index, task.fraction = index, 0.0
                     worker = self._worker_for(version, task)
                     task.device = worker.device
-                    task.composer, task.composer_reason = worker.lm, worker.lm_reason
                     self.composer = {"version": version.id, "used": worker.lm, "reason": worker.lm_reason}
+                    if not task.passage:  # un passage refait n'utilise jamais le compositeur (ACE-Step)
+                        task.composer, task.composer_reason = worker.lm, worker.lm_reason
                     self._make_track(task, version, worker)
             except WorkerStopped:
                 status, error = "erreur", ("La création de musique s'est arrêtée (mémoire insuffisante ?). "
@@ -304,42 +332,62 @@ class MusicGenerator:
     def _make_track(self, task: MusicTask, version: music.MusicVersion, worker: Worker) -> None:
         folder = music_library.library_dir()
         folder.mkdir(parents=True, exist_ok=True)
-        if task.origin:
+        if task.passage:
+            base = music_library.passage_title(task.origin["title"], task.lang)
+        elif task.origin:
             base = music_library.variant_title(task.origin["title"], task.lang)
         else:
             base = music_library.base_title(task.prompt, task.style, task.lang)
         title = music_library.numbered_title(base, music_library.taken_titles())
         output = music_library.free_path(folder, title)
         # Une variante part du point de départ de son morceau d'origine, mélangé à un nouveau.
-        seed = task.origin["seed"] if task.origin else random.randint(0, 2**31 - 1)
+        variant = task.origin is not None and not task.passage
+        seed = task.origin["seed"] if variant else random.randint(0, 2**31 - 1)
         variation = None
-        if task.origin:
+        if variant:
             variation = {"of": task.origin["id"], "seed": random.randint(0, 2**31 - 1),
                          "amount": VARIATIONS[task.variation]}
-        worker.send({
-            "prompt": task.prompt, "structure": task.structure, "duration": task.duration, "bpm": task.bpm,
-            "seed": seed, "retake_seed": variation["seed"] if variation else None,
-            "retake_variance": variation["amount"] if variation else 0.0,
-            "reference": str(music_library.reference_path()) if task.reference else None,
-            "output": str(output), "work": str(music.music_root() / "travail"),
-        })
-        while True:
-            event = worker.read()
-            kind = event.get("event")
-            if kind == "progress":
-                task.stage = str(event.get("stage") or task.stage)
-                task.fraction = float(event.get("fraction") or 0.0)
-            elif kind == "error":
-                raise music.MusicError(f"La création du morceau a échoué : {event.get('message', '')}")
-            elif kind == "done":
-                break
+        work = music.music_root() / "travail"
+        passage = None
+        if task.passage:
+            # Une copie du morceau d'origine : il peut être renommé ou supprimé pendant ce temps.
+            source = work / f"origine-{task.id}.wav"
+            try:
+                work.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(task.origin["path"], source)
+            except OSError:
+                raise music.MusicError("Le morceau d'origine est introuvable.") from None
+            passage = {"source": str(source), "start": task.passage[0], "end": task.passage[1],
+                       "ending": task.passage[1] >= task.origin["duration"] - 1}  # la fin aussi est refaite
+        try:
+            worker.send({
+                "prompt": task.prompt, "structure": task.structure, "duration": task.duration, "bpm": task.bpm,
+                "seed": seed, "retake_seed": variation["seed"] if variation else None,
+                "retake_variance": variation["amount"] if variation else 0.0,
+                "reference": str(music_library.reference_path()) if task.reference else None,
+                "passage": passage, **version.settings, "output": str(output), "work": str(work),
+            })
+            while True:
+                event = worker.read()
+                kind = event.get("event")
+                if kind == "progress":
+                    task.stage = str(event.get("stage") or task.stage)
+                    task.fraction = float(event.get("fraction") or 0.0)
+                elif kind == "error":
+                    raise music.MusicError(f"La création du morceau a échoué : {event.get('message', '')}")
+                elif kind == "done":
+                    break
+        finally:
+            if passage:
+                Path(passage["source"]).unlink(missing_ok=True)
         if not output.is_file():
             raise music.MusicError("Le morceau créé est introuvable.")
         track = music_library.add_track(
             title=title, path=output, prompt=task.prompt, style=task.style, structure=task.structure,
             reference=task.reference, duration=event.get("duration") or task.duration, bpm=event.get("bpm"),
-            keyscale=event.get("keyscale", ""), seed=seed, version=version.id, composer=worker.lm,
-            variation=variation)
+            keyscale=event.get("keyscale", ""), seed=seed, version=version.id,
+            composer=None if task.passage else worker.lm, variation=variation,
+            passage={"of": task.origin["id"], "start": task.passage[0], "end": task.passage[1]} if task.passage else None)
         task.tracks.append(track["id"])
         task.fraction = 1.0
 

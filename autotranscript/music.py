@@ -17,7 +17,10 @@ s'installe à la demande, dans le dossier des modèles (« modeles/musique ») :
   Hugging Face (« checkpoints »). Une version, c'est un modèle qui crée le
   son (le « DiT »), un « compositeur » (un modèle de langage qui prépare la
   structure du morceau) et des pièces communes (VAE, lecture du texte). Une
-  pièce commune à plusieurs versions n'est téléchargée qu'une fois.
+  pièce commune à plusieurs versions n'est téléchargée qu'une fois. Les
+  versions « détaillées » utilisent le DiT « SFT » d'ACE-Step : 50 étapes au
+  lieu de 8, et un guidage qui suit mieux la description ; plus lentes,
+  elles ne sont jamais « Conseillées ».
 
 Les versions proposées dépendent de l'ordinateur (`detect_hardware`) : la
 mémoire de la carte graphique (sur Mac, la moitié de la mémoire vive, que la
@@ -130,6 +133,8 @@ COMPONENTS = {c.name: c for c in (
     Component("acestep-5Hz-lm-1.7B", HF_REPO, "acestep-5Hz-lm-1.7B", 3753),
     Component("acestep-5Hz-lm-4B", "ACE-Step/acestep-5Hz-lm-4B", "", 8430),
     Component("acestep-v15-xl-turbo", "ACE-Step/acestep-v15-xl-turbo", "", 19960),
+    Component("acestep-v15-sft", "ACE-Step/acestep-v15-sft", "", 4792),
+    Component("acestep-v15-xl-sft", "ACE-Step/acestep-v15-xl-sft", "", 19953),
 )}
 SHARED = ("vae", "Qwen3-Embedding-0.6B")  # pièces de toutes les versions
 
@@ -142,6 +147,14 @@ class MusicVersion:
     dit: str  # modèle qui crée le son
     lm: str  # compositeur
     min_gb: float  # mémoire de carte graphique nécessaire (Go)
+    detailed: bool = False  # DiT « SFT » : réglages ci-dessous (ceux que conseille ACE-Step)
+
+    @property
+    def settings(self) -> dict:
+        """Étapes de calcul, guidage et « shift » du DiT."""
+        if self.detailed:
+            return {"steps": 50, "guidance": 7.0, "shift": 3.0}
+        return {"steps": 8, "guidance": 7.0, "shift": 1.0}  # Turbo : le guidage ne sert pas
 
     @property
     def components(self) -> tuple[str, ...]:
@@ -152,9 +165,17 @@ VERSIONS = (
     MusicVersion("turbo", "ACE-Step Turbo",
                  "Rapide, avec un très bon son. Convient à la plupart des ordinateurs.",
                  "acestep-v15-turbo", "acestep-5Hz-lm-0.6B", MIN_CARD_GB),
+    MusicVersion("detaillee", "ACE-Step Détaillée",
+                 "Plus de détails, et la description mieux suivie : 50 étapes de calcul au lieu de 8, "
+                 "donc beaucoup plus lente que Turbo.",
+                 "acestep-v15-sft", "acestep-5Hz-lm-0.6B", 8, detailed=True),
     MusicVersion("xl", "ACE-Step XL",
                  "Un modèle deux fois plus gros : un son plus riche et plus précis.",
                  "acestep-v15-xl-turbo", "acestep-5Hz-lm-1.7B", 16),
+    MusicVersion("xl-detaillee", "ACE-Step XL Détaillée",
+                 "La version XL, en plus détaillé : 50 étapes de calcul au lieu de 8, "
+                 "donc beaucoup plus lente que XL.",
+                 "acestep-v15-xl-sft", "acestep-5Hz-lm-1.7B", 16, detailed=True),
     MusicVersion("xl-max", "ACE-Step XL Max",
                  "La meilleure qualité : un compositeur plus puissant, des morceaux mieux construits.",
                  "acestep-v15-xl-turbo", "acestep-5Hz-lm-4B", 24),
@@ -229,8 +250,9 @@ def fit(version: MusicVersion, hardware: Hardware) -> str:
 
 
 def recommended_version(hardware: Hardware) -> Optional[MusicVersion]:
-    """La version conseillée : la meilleure qui tourne sur cet ordinateur."""
-    usable = [v for v in VERSIONS if fit(v, hardware) in ("ok", "lent")]
+    """La version conseillée : la meilleure qui tourne sur cet ordinateur (une
+    version détaillée, bien plus lente, reste un choix de l'utilisateur)."""
+    usable = [v for v in VERSIONS if not v.detailed and fit(v, hardware) in ("ok", "lent")]
     return usable[-1] if usable else None
 
 
@@ -659,6 +681,7 @@ class MusicDownloads:
                 "name": version.name,
                 "description": version.description,
                 "fit": fit(version, hardware),
+                "detailed": version.detailed,
                 "recommended": recommended is not None and version.id == recommended.id,
                 "installed": ready,
                 "size_mb": sum(COMPONENTS[c].size_mb for c in set(version.components)),

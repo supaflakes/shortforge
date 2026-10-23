@@ -278,6 +278,30 @@
             </div>
             <small class="hint">La variante part du même point de départ que le morceau d'origine. Vous pouvez aussi changer la description ou le plan.</small>
           </section>
+          <!-- Refaire un passage d'un morceau de la bibliothèque : le reste est gardé -->
+          <section class="music-variant music-passage" id="music-passage" aria-labelledby="music-passage-title" hidden>
+            <div class="music-variant-head">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M19 12h2M7 5h10v14H7zM10 9v6M12 7v10M14 9v6"/></svg>
+              <span class="music-variant-title" id="music-passage-title"></span>
+              <button type="button" class="icon-btn" id="music-passage-close" aria-label="Ne plus refaire de passage" title="Ne plus refaire de passage">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+            <div class="music-passage-bar" aria-hidden="true"><div id="music-passage-zone"></div></div>
+            <div class="field">
+              <span class="field-row"><label for="music-passage-start">Début du passage</label><span class="value" id="music-passage-start-value"></span></span>
+              <input type="range" class="rng" id="music-passage-start" min="0" max="60" step="0.5" value="0">
+            </div>
+            <div class="field">
+              <span class="field-row"><label for="music-passage-end">Fin du passage</label><span class="value" id="music-passage-end-value"></span></span>
+              <input type="range" class="rng" id="music-passage-end" min="0" max="60" step="0.5" value="10">
+            </div>
+            <button type="button" class="btn small" id="music-passage-play">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+              <span id="music-passage-play-text">Écouter ce passage</span>
+            </button>
+            <small class="hint">Seul ce passage est recréé (de 3 secondes à 1 min 30) : le reste du morceau est gardé. Le nouveau passage suit la description ci-dessous.</small>
+          </section>
           <div class="field">
             <label class="field-label" for="music-version">Version du modèle</label>
             <span class="select"><select id="music-version"></select></span>
@@ -324,7 +348,7 @@
             <input type="file" id="music-reference-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac" hidden>
             <small class="hint">L'IA reprend le son de ce morceau (instruments, mixage, ambiance), pas sa mélodie. Utilisez un morceau que vous avez le droit d'utiliser.</small>
           </div>
-          <div class="field">
+          <div class="field" id="music-duration-field">
             <span class="field-row"><label for="music-duration">Durée</label><span class="value" id="music-duration-value"></span></span>
             <input type="range" class="rng" id="music-duration" min="10" max="300" step="5" value="60">
             <div class="range-scale"><span>10 s</span><span>5 min</span></div>

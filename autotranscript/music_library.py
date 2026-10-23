@@ -189,6 +189,11 @@ def variant_title(title: str, lang: str = "fr") -> str:
     return f"{title} – {'variation' if lang == 'en' else 'variante'}"
 
 
+def passage_title(title: str, lang: str = "fr") -> str:
+    """« Lo-fi chill 1 – passage refait » : un morceau dont un passage a été refait."""
+    return f"{title} – {'reworked section' if lang == 'en' else 'passage refait'}"
+
+
 def numbered_title(base: str, taken: set[str]) -> str:
     """« Lo-fi chill 3 » : le premier numéro libre pour ce titre."""
     base = clean_title(base) or "Morceau"
@@ -251,11 +256,13 @@ def taken_titles() -> set[str]:
 
 def add_track(*, title: str, path: Path, prompt: str, style: str, duration: float, bpm: Optional[int],
               keyscale: str, seed: int, version: str, structure: str = "", reference: str = "",
-              composer: Optional[bool] = None, variation: Optional[dict] = None) -> dict:
+              composer: Optional[bool] = None, variation: Optional[dict] = None,
+              passage: Optional[dict] = None) -> dict:
     """Range un morceau créé. `seed` : son point de départ (celui du morceau
     d'origine pour une variante, `variation` disant alors de combien elle
-    s'en écarte) ; `reference` : nom du morceau de référence ; `composer` :
-    le compositeur a-t-il préparé le morceau ?"""
+    s'en écarte) ; `passage` : pour un passage refait, le morceau d'origine et
+    le passage ; `reference` : nom du morceau de référence ; `composer` : le
+    compositeur a-t-il préparé le morceau ? (None : sans objet)"""
     track = {
         "id": uuid.uuid4().hex[:12],
         "title": clean_title(title),
@@ -269,6 +276,7 @@ def add_track(*, title: str, path: Path, prompt: str, style: str, duration: floa
         "keyscale": str(keyscale or ""),
         "seed": int(seed),
         "variation": variation,
+        "passage": passage,
         "version": version,
         "composer": composer,
         "created_at": time.time(),

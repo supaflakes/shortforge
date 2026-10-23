@@ -7,10 +7,11 @@
 // À droite : les versions du modèle (proposées d'après la carte graphique ou
 // la mémoire de l'ordinateur, à télécharger une fois) puis la demande (style,
 // description, plan du morceau, morceau de référence, durée, tempo, nombre de
-// morceaux ; ou une variante d'un morceau de la bibliothèque). À gauche : la
-// création en cours et la bibliothèque (écoute, recherche, favoris, variante,
-// renommer, enregistrer, supprimer). Les morceaux sont des fichiers WAV rangés
-// dans le dossier Musique de l'ordinateur.
+// morceaux ; ou une variante d'un morceau de la bibliothèque, ou un de ses
+// passages à refaire). À gauche : la création en cours et la bibliothèque
+// (écoute, recherche, favoris, variante, passage, renommer, enregistrer,
+// supprimer). Les morceaux sont des fichiers WAV rangés dans le dossier
+// Musique de l'ordinateur.
 // ---------------------------------------------------------------------------
 
 const MUSIC_PREFS_KEY = "auto-transcript-music";
@@ -40,7 +41,10 @@ Object.assign(ICONS, {
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   variant: "M4 7h11l-3-3M20 17H9l3 3M18 7a3 3 0 0 1 0 6M6 17a3 3 0 0 1 0-6",
+  passage: "M3 12h2M19 12h2M7 5h10v14H7zM10 9v6M12 7v10M14 9v6",
 });
+const MIN_PASSAGE = 3; // secondes (comme music_generation.py)
+const MAX_PASSAGE = 90;
 
 const music = {
   data: null, // état reçu de l'application (/api/music)
@@ -55,6 +59,8 @@ const music = {
   pendingPlan: "",
   pendingVersion: "",
   variant: null, // variante en préparation : morceau d'origine { id, title }
+  passage: null, // passage à refaire : { id, title, duration, start, end }
+  preview: null, // écoute du passage choisi
   referenceBusy: false, // morceau de référence en cours de préparation
   versionsKey: null, // listes reconstruites seulement quand elles changent
   listKey: null,
@@ -120,6 +126,7 @@ function openMusic() {
 function closeMusic() {
   music.open = false;
   stopTrack();
+  stopPreview();
   showOnly("setup-card");
 }
 
@@ -158,6 +165,7 @@ function renderMusic() {
   renderReference(data.reference);
   renderComposer();
   renderVariant();
+  renderPassage();
   renderTask(data.task);
   renderTracks();
   updateMusicStart();
@@ -186,7 +194,7 @@ function renderHardware(data) {
 // ---------------------------------------------------------------------------
 
 function versionItem(version, blocked) {
-  const name = el("div", { class: "model-name" }, version.name);
+  const name = el("div", { class: "model-name" }, tr(version.name));
   if (version.recommended) name.append(el("span", { class: "badge" }, tr("Conseillée pour cet ordinateur")));
   const actions = el("div", { class: "model-actions" });
   const item = el("li", { class: "model", "data-model": version.id, "data-state": version.status }, name, actions);
@@ -246,7 +254,7 @@ function renderVersionSelect(installed) {
   if (select.dataset.key === key) return;
   select.dataset.key = key;
   const previous = select.value || music.pendingVersion;
-  select.replaceChildren(...installed.map((v) => el("option", { value: v.id }, v.name)));
+  select.replaceChildren(...installed.map((v) => el("option", { value: v.id }, tr(v.name))));
   const best = installed.find((v) => v.recommended) || installed[installed.length - 1];
   if (installed.some((v) => v.id === previous)) select.value = previous;
   else if (best) select.value = best.id;
@@ -430,9 +438,8 @@ function renderComposer() {
   note.classList.toggle("off", !known.used);
 }
 
-// Variante : le formulaire reprend les réglages du morceau d'origine.
-function startVariant(track) {
-  music.variant = { id: track.id, title: track.title };
+// Variante ou passage refait : le formulaire reprend les réglages du morceau d'origine.
+function fillFromTrack(track) {
   $("music-prompt").value = track.prompt || "";
   for (const chip of $("music-styles").children) chip.setAttribute("aria-pressed", String(chip.dataset.style === track.style));
   $("music-duration").value = Math.round(track.duration / 5) * 5;
@@ -446,6 +453,12 @@ function startVariant(track) {
   showStructure();
   if ([...$("music-version").options].some((o) => o.value === track.version)) $("music-version").value = track.version;
   saveMusicPrefs();
+}
+
+function startVariant(track) {
+  closePassage(false);
+  music.variant = { id: track.id, title: track.title };
+  fillFromTrack(track);
   renderMusic();
   $("music-variant").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -453,6 +466,99 @@ function startVariant(track) {
 function closeVariant() {
   music.variant = null;
   renderMusic();
+}
+
+// Refaire un passage : par défaut, 10 secondes au milieu du morceau.
+function startPassage(track) {
+  music.variant = null;
+  stopPreview();
+  const duration = Math.floor(track.duration * 2) / 2;
+  const length = Math.min(10, duration);
+  const start = Math.max(0, Math.round(duration - length) / 2);
+  music.passage = { id: track.id, title: track.title, duration, start, end: Math.min(duration, start + length) };
+  fillFromTrack(track);
+  for (const input of [$("music-passage-start"), $("music-passage-end")]) input.max = duration;
+  renderMusic();
+  $("music-passage").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function closePassage(render = true) {
+  stopPreview();
+  music.passage = null;
+  if (render) renderMusic();
+}
+
+// Les deux curseurs : le passage dure de 3 s à 1 min 30 ; celui qu'on ne
+// touche pas suit si besoin.
+function movePassage(which) {
+  const passage = music.passage;
+  const value = Number($(`music-passage-${which}`).value);
+  const limit = Math.min(MIN_PASSAGE, passage.duration);
+  if (which === "start") {
+    passage.start = Math.min(value, passage.duration - limit);
+    passage.end = Math.min(Math.max(passage.end, passage.start + limit), passage.start + MAX_PASSAGE, passage.duration);
+  } else {
+    passage.end = Math.max(value, limit);
+    passage.start = Math.max(Math.min(passage.start, passage.end - limit), passage.end - MAX_PASSAGE, 0);
+  }
+  stopPreview();
+  renderPassage();
+}
+
+function renderPassage() {
+  const passage = music.passage;
+  if (passage && !music.data.tracks.some((t) => t.id === passage.id)) music.passage = null; // morceau supprimé
+  $("music-passage").hidden = !music.passage;
+  $("music-duration-field").hidden = Boolean(music.passage); // la durée reste celle du morceau
+  if (!music.passage) return;
+  $("music-passage-title").textContent = tr("Refaire un passage de « {name} »", { name: passage.title });
+  for (const which of ["start", "end"]) {
+    const input = $(`music-passage-${which}`);
+    input.value = passage[which];
+    paintRange(input);
+    $(`music-passage-${which}-value`).textContent = formatCueTime(passage[which]);
+  }
+  const zone = $("music-passage-zone");
+  zone.style.left = `${(passage.start / passage.duration) * 100}%`;
+  zone.style.width = `${((passage.end - passage.start) / passage.duration) * 100}%`;
+  $("music-passage-play-text").textContent = music.preview ? tr("Arrêter l'écoute") : tr("Écouter ce passage");
+}
+
+// Écoute du passage choisi, dans le morceau d'origine.
+function togglePreview() {
+  if (music.preview) {
+    stopPreview();
+    renderPassage();
+    return;
+  }
+  stopTrack();
+  const passage = music.passage;
+  const audio = new Audio(`/api/music/tracks/${passage.id}/audio`);
+  music.preview = audio;
+  audio.addEventListener("loadedmetadata", () => {
+    audio.currentTime = passage.start;
+  });
+  audio.addEventListener("timeupdate", () => {
+    if (audio.currentTime >= passage.end) {
+      stopPreview();
+      renderPassage();
+    }
+  });
+  audio.play().catch(() => {
+    if (music.preview !== audio) return; // écoute arrêtée avant de commencer : pas une erreur
+    stopPreview();
+    renderPassage();
+    showError(tr("Ce morceau ne peut pas être lu."));
+  });
+  renderPassage();
+}
+
+function stopPreview() {
+  if (!music.preview) return;
+  music.preview.pause();
+  music.preview.removeAttribute("src");
+  music.preview.load();
+  music.preview = null;
 }
 
 function renderVariant() {
@@ -482,6 +588,7 @@ function updateMusicStart() {
   button.disabled = Boolean(hint) || !$("music-version").value;
   const count = Number(radioValue("music-number")) || 1;
   if (music.variant) button.textContent = count > 1 ? tr("Créer {n} variantes", { n: count }) : tr("Créer la variante");
+  else if (music.passage) button.textContent = count > 1 ? tr("Refaire le passage {n} fois", { n: count }) : tr("Refaire le passage");
   else button.textContent = count > 1 ? tr("Créer {n} morceaux", { n: count }) : tr("Créer la musique");
   $("music-start-hint").textContent = hint;
 }
@@ -499,6 +606,8 @@ async function startMusic() {
     count: Number(radioValue("music-number")) || 1,
   };
   if (music.variant) body.variant = { track: music.variant.id, amount: radioValue("music-variation") || "proche" };
+  if (music.passage) body.passage = { track: music.passage.id, start: music.passage.start, end: music.passage.end };
+  stopPreview();
   $("music-notice").hidden = true;
   try {
     const task = await (await api("/api/music/generate", {
@@ -534,7 +643,11 @@ function renderTask(task) {
   music.taskId = task.id;
   box.hidden = false;
   let title;
-  if (task.variant_of) {
+  if (task.passage_of) {
+    title = task.count > 1
+      ? tr("Passage refait {index} sur {count} de « {name} »", { index: task.index + 1, count: task.count, name: task.passage_of })
+      : tr("Passage refait de « {name} »", { name: task.passage_of });
+  } else if (task.variant_of) {
     title = task.count > 1
       ? tr("Variante {index} sur {count} de « {name} »", { index: task.index + 1, count: task.count, name: task.variant_of })
       : tr("Variante de « {name} »", { name: task.variant_of });
@@ -635,10 +748,13 @@ function trackItem(track) {
   const variant = el("button", { class: "icon-btn", type: "button", title: tr("Créer une variante de ce morceau"),
     "aria-label": tr("Créer une variante de « {name} »", { name: track.title }) }, icon("variant"));
   variant.addEventListener("click", () => startVariant(track));
+  const passage = el("button", { class: "icon-btn", type: "button", title: tr("Refaire un passage de ce morceau"),
+    "aria-label": tr("Refaire un passage de « {name} »", { name: track.title }) }, icon("passage"));
+  passage.addEventListener("click", () => startPassage(track));
   const save = el("button", { class: "icon-btn", type: "button", title: tr("Enregistrer une copie…"),
     "aria-label": tr("Enregistrer une copie…") }, icon("download"));
   save.addEventListener("click", () => saveFile({ name: track.file, url: `/api/music/tracks/${track.id}/audio` }));
-  const actions = el("div", { class: "history-actions" }, favorite, variant, rename, save);
+  const actions = el("div", { class: "history-actions" }, favorite, variant, passage, rename, save);
   const desktop = desktopApi();
   if (desktop && desktop.reveal) {
     const reveal = el("button", { class: "icon-btn", type: "button", title: tr("Afficher dans le dossier"),
@@ -724,6 +840,10 @@ function toggleTrack(track) {
     return;
   }
   stopTrack();
+  if (music.preview) {
+    stopPreview();
+    renderPassage();
+  }
   const audio = new Audio(`/api/music/tracks/${track.id}/audio`);
   music.audio = audio;
   music.playing = track.id;
@@ -819,4 +939,8 @@ function initMusic() {
     if (file) sendReference(`?name=${encodeURIComponent(file.name)}`, file);
   });
   $("music-variant-close").addEventListener("click", closeVariant);
+  $("music-passage-close").addEventListener("click", () => closePassage());
+  $("music-passage-start").addEventListener("input", () => movePassage("start"));
+  $("music-passage-end").addEventListener("input", () => movePassage("end"));
+  $("music-passage-play").addEventListener("click", togglePreview);
 }

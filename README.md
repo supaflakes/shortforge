@@ -341,8 +341,15 @@ qu'elle a trouvé dans votre ordinateur et propose les versions qui peuvent y to
 | Version | Pour qui | À télécharger |
 |---|---|---|
 | **ACE-Step Turbo** | La plupart des ordinateurs : carte graphique NVIDIA avec 4 Go de mémoire ou plus, Mac à puce Apple, ou, à défaut, le processeur (lent) | 8 à 11 Go |
+| **ACE-Step Détaillée** | Carte graphique avec 8 Go de mémoire ou plus (ou Mac avec 16 Go) : plus de détails et la description mieux suivie, mais beaucoup plus lente que Turbo | 8 à 11 Go |
 | **ACE-Step XL** | Carte graphique avec 16 Go de mémoire ou plus (ou Mac avec 32 Go) : un son plus riche | 26 à 29 Go |
+| **ACE-Step XL Détaillée** | Comme XL, en plus détaillé, mais beaucoup plus lente que XL | 26 à 29 Go |
 | **ACE-Step XL Max** | Carte graphique avec 24 Go de mémoire ou plus (ou Mac avec 48 Go) : un « compositeur » plus puissant, des morceaux mieux construits | 30 à 34 Go |
+
+Les versions **détaillées** utilisent un autre modèle de son d'ACE-Step (« SFT ») : il fait
+50 étapes de calcul au lieu de 8, avec un guidage qui suit mieux la description. Le son est
+plus fouillé, mais chaque morceau prend plusieurs fois plus de temps ; elles ne sont donc
+jamais « Conseillées » : à vous de les essayer pour les morceaux qui comptent.
 
 Une seule version suffit. Le téléchargement comprend le **moteur de calcul** (la bibliothèque
 PyTorch, environ 3,5 Go avec une carte NVIDIA, beaucoup moins sur Mac ou sans carte) et le
@@ -403,9 +410,19 @@ de départ que lui, plus ou moins modifié (*Très proche*, *Proche*, *Assez dif
 pouvez aussi changer la description ou le plan. Elles sont nommées « … – variante 1 »,
 « … – variante 2 »… La croix du cadre « Variante de … » revient à des morceaux tout neufs.
 
+**Refaire un passage.** Un morceau est bon, sauf à un endroit ? Le bouton **passage** (les
+barres entre crochets) ouvre le cadre « Refaire un passage de … » : choisissez le début et la
+fin du passage avec les deux curseurs (de 3 secondes à 1 min 30), écoutez-le avec **« Écouter
+ce passage »**, changez si besoin la description (par exemple `soft piano interlude`), puis
+**« Refaire le passage »**. Seul ce passage est recréé, le reste du morceau est gardé tel quel ;
+le résultat est un nouveau morceau, « … – passage refait 1 », et l'original reste dans la
+bibliothèque. Avec « Nombre de morceaux », vous obtenez plusieurs versions du passage pour
+choisir la meilleure. Le compositeur ne sert pas ici : ACE-Step travaille directement sur le
+son du morceau.
+
 **La bibliothèque**, à gauche, garde tous vos morceaux : ▶ pour écouter (cliquez sur la barre
-pour avancer), l'étoile pour les **favoris**, les deux flèches pour une **variante**, le
-crayon pour **renommer**, la flèche pour
+pour avancer), l'étoile pour les **favoris**, les deux flèches pour une **variante**, les
+barres entre crochets pour **refaire un passage**, le crayon pour **renommer**, la flèche pour
 **enregistrer une copie** ailleurs, la corbeille pour supprimer. La **recherche** trouve un
 morceau par son titre, son style ou un mot de sa description (« piano », « drums »…). Les
 morceaux sont des fichiers **WAV** (qualité CD, acceptés par tous les logiciels de montage),
@@ -627,12 +644,12 @@ Organisation du code (dossier `autotranscript/`) :
 | `fonts.py` | Polices des sous-titres et largeur du texte |
 | `thumbnail.py` | Miniature : styles prêts à l'emploi et styles enregistrés, vérification des réglages, images et titres proposés |
 | `video.py` | Analyse de la vidéo, aperçu exact, image pour la miniature, création de la vidéo sous-titrée (processeur ou carte graphique, miniature au début) |
-| `music.py` | Musique : versions du modèle selon l'ordinateur, installation du moteur (pip) et des modèles |
+| `music.py` | Musique : versions du modèle selon l'ordinateur (dont les versions détaillées et leurs réglages), installation du moteur (pip) et des modèles |
 | `music_generation.py`, `music_worker.py` | Musique : création des morceaux (une demande à la fois), dans un processus séparé qui fait tourner ACE-Step |
 | `music_library.py` | Musique : bibliothèque des morceaux (fichiers WAV, liste, titres), styles et plans proposés, morceau de référence |
 | `awake.py` | Empêche la mise en veille pendant un calcul |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan, file d'attente (une transcription à la fois, dans l'ordre) |
-| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `music.js` : écran Musique (versions, création, plan, morceau de référence, variantes, bibliothèque) ; `frame.js` : boutons et bords de la fenêtre) |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `music.js` : écran Musique (versions, création, plan, morceau de référence, variantes, passages refaits, bibliothèque) ; `frame.js` : boutons et bords de la fenêtre) |
 | `static/i18n.js`, `static/i18n-en*.js` | Interface en anglais : le texte français sert de clé dans les dictionnaires anglais (`tr("…")` dans les scripts ; les textes de `index.html` sont traduits au démarrage). Un texte ajouté à l'interface doit avoir sa traduction (le test `tests/test_i18n.py` le vérifie) |
 | `i18n.py` | Langue de l'interface côté Python : textes des fichiers exportés et des fenêtres de l'ordinateur |
 | `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtres « Ouvrir » et « Enregistrer sous », notifications, confirmation avant de fermer |

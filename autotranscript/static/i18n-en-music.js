@@ -16,6 +16,8 @@ Object.assign(I18N.en, {
   "Finition…": "Finishing…",
   "Variante de « {name} »": "Variation of “{name}”",
   "Variante {index} sur {count} de « {name} »": "Variation {index} of {count} of “{name}”",
+  "Passage refait de « {name} »": "Reworked section of “{name}”",
+  "Passage refait {index} sur {count} de « {name} »": "Reworked section {index} of {count} of “{name}”",
   "Musique prête": "Music ready",
   "{n} morceau créé.": "{n} track created.",
   "{n} morceaux créés.": "{n} tracks created.",
@@ -47,6 +49,8 @@ Object.assign(I18N.en, {
   "Enregistrer une copie…": "Save a copy…",
   "Créer une variante de ce morceau": "Create a variation of this track",
   "Créer une variante de « {name} »": "Create a variation of “{name}”",
+  "Refaire un passage de ce morceau": "Rework a section of this track",
+  "Refaire un passage de « {name} »": "Rework a section of “{name}”",
   "réf. {name}": "ref. {name}",
   "sans compositeur": "without composer",
   "Supprimer « {name} »": "Delete “{name}”",
@@ -83,6 +87,12 @@ Object.assign(I18N.en, {
   "Un modèle deux fois plus gros : un son plus riche et plus précis.": "A model twice as big: richer, more precise sound.",
   "La meilleure qualité : un compositeur plus puissant, des morceaux mieux construits.":
     "The best quality: a more powerful composer, better-structured tracks.",
+  "ACE-Step Détaillée": "ACE-Step Detailed",
+  "ACE-Step XL Détaillée": "ACE-Step XL Detailed",
+  "Plus de détails, et la description mieux suivie : 50 étapes de calcul au lieu de 8, donc beaucoup plus lente que Turbo.":
+    "More detail, and the description followed more closely: 50 computing steps instead of 8, so much slower than Turbo.",
+  "La version XL, en plus détaillé : 50 étapes de calcul au lieu de 8, donc beaucoup plus lente que XL.":
+    "The XL version, with more detail: 50 computing steps instead of 8, so much slower than XL.",
   "Sans carte graphique adaptée, la musique est créée par le processeur : comptez plusieurs minutes par morceau.":
     "Without a suitable graphics card, music is created by the processor: expect several minutes per track.",
   "Trop lourde pour cet ordinateur.": "Too heavy for this computer.",
@@ -115,6 +125,17 @@ Object.assign(I18N.en, {
   "Choisissez un style ou écrivez une description.": "Choose a style or write a description.",
   "Créer la variante": "Create the variation",
   "Créer {n} variantes": "Create {n} variations",
+  "Refaire le passage": "Rework the section",
+  "Refaire le passage {n} fois": "Rework the section {n} times",
+
+  // Refaire un passage
+  "Ne plus refaire de passage": "Stop reworking a section",
+  "Début du passage": "Section start",
+  "Fin du passage": "Section end",
+  "Écouter ce passage": "Play this section",
+  "Arrêter l'écoute": "Stop playing",
+  "Seul ce passage est recréé (de 3 secondes à 1 min 30) : le reste du morceau est gardé. Le nouveau passage suit la description ci-dessous.":
+    "Only this section is recreated (from 3 seconds to 1 min 30): the rest of the track is kept. The new section follows the description below.",
 
   // Plan du morceau
   "Plan du morceau": "Track structure",
@@ -209,6 +230,10 @@ Object.assign(I18N.en, {
   "Modification impossible : {detail}": "Can't change it: {detail}",
   "Le fichier est utilisé par un autre logiciel : fermez-le, puis réessayez.": "The file is used by another program: close it, then try again.",
   "Plan du morceau invalide.": "Invalid track structure.",
+  "Passage invalide.": "Invalid section.",
+  "Le passage doit durer entre 3 secondes et 1 min 30.": "The section must last between 3 seconds and 1 min 30.",
+  "Le passage dépasse la fin du morceau.": "The section goes past the end of the track.",
+  "Le morceau d'origine est introuvable.": "The original track can't be found.",
   "Variante invalide.": "Invalid variation.",
   "Le morceau de référence est introuvable : choisissez-le à nouveau.": "The reference track can't be found: choose it again.",
   "Le morceau d'origine de cette variante n'existe plus.": "The original track of this variation no longer exists.",

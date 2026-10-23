@@ -12,10 +12,13 @@ Lancé par : python -m autotranscript.music_worker <moteur> <checkpoints> <dit> 
   modèles chargés (sans compositeur, « lm_reason » dit pourquoi : « processeur »,
   « memoire » ou « erreur ») ;
 - il lit une demande : {"prompt": "…", "structure": "[Intro]\n…", "duration": 60, "bpm": null,
-  "seed": 123, "retake_seed": null, "retake_variance": 0.0, "reference": null,
-  "output": "…/morceau.wav", "work": "dossier de travail"} (« structure » : le plan
-  du morceau, "" pour laisser le modèle décider ; « retake_… » : pour une variante ;
-  « reference » : le morceau de référence, en WAV) ;
+  "seed": 123, "retake_seed": null, "retake_variance": 0.0, "reference": null, "passage": null,
+  "steps": 8, "guidance": 7.0, "shift": 1.0, "output": "…/morceau.wav", "work": "dossier de travail"}
+  (« structure » : le plan du morceau, "" pour laisser le modèle décider ; « retake_… » :
+  pour une variante ; « reference » : le morceau de référence, en WAV ; « passage » :
+  {"source": "…/origine.wav", "start": 12.0, "end": 20.0, "ending": false} pour refaire ce
+  passage d'un morceau en gardant le reste (« ending » : il va jusqu'à la fin) ; « steps », « guidance », « shift » : réglages du DiT,
+  selon la version) ;
 - il écrit l'avancement : {"event": "progress", "stage": "composition", "fraction": 0.4}
   (étapes : « composition », la structure par le compositeur ; « creation », le son ;
   « finition », le fichier audio) ;
@@ -145,6 +148,12 @@ def _generate(handler, llm, request: dict) -> dict:
     from acestep.inference import GenerationConfig, GenerationParams, generate_music
 
     with_lm = llm is not None
+    # Refaire un passage (« repaint ») : le reste du morceau est gardé ; ACE-Step
+    # se passe alors du compositeur.
+    passage = request.get("passage") or {}
+    repaint = {"task_type": "repaint", "src_audio": passage["source"], "repainting_start": float(passage["start"]),
+               "repainting_end": float(passage["end"]), "chunk_mask_mode": "explicit"} if passage else {}
+    composing = with_lm and not passage
 
     def progress(value, desc=None, **kwargs):
         try:
@@ -152,11 +161,12 @@ def _generate(handler, llm, request: dict) -> dict:
         except (TypeError, ValueError):
             return
         stage = "composition" if value < 0.5 else "creation" if value < 0.8 else "finition"
-        if not with_lm:  # sans compositeur, ACE-Step commence à 0,5
+        if not composing:  # sans compositeur, ACE-Step commence à 0,5
             value = max(0.0, (value - 0.5) / 0.5)
         send("progress", stage=stage, fraction=round(min(max(value, 0.0), 1.0), 3))
 
     params = GenerationParams(
+        **repaint,
         caption=request["prompt"],
         # Le plan du morceau prend la place des paroles : des étapes entre crochets, sans mots à chanter.
         lyrics=request.get("structure") or "[Instrumental]",
@@ -167,9 +177,13 @@ def _generate(handler, llm, request: dict) -> dict:
         retake_seed=request.get("retake_seed"),
         retake_variance=float(request.get("retake_variance") or 0.0),
         reference_audio=request.get("reference") or None,
+        inference_steps=int(request.get("steps") or 8),
+        guidance_scale=float(request.get("guidance") or 7.0),
+        shift=float(request.get("shift") or 1.0),
         thinking=with_lm,
         use_cot_caption=with_lm,  # le compositeur précise la description (et la traduit si besoin)
-        fade_out_duration=1.5,  # une fin propre, sans coupure sèche
+        # Une fin propre, sans coupure sèche (un passage refait au milieu garde la fin d'origine).
+        fade_out_duration=1.5 if not passage or passage.get("ending") else 0.0,
     )
     config = GenerationConfig(batch_size=1, use_random_seed=False, seeds=[int(request["seed"])],
                               audio_format="wav")
