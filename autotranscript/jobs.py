@@ -317,11 +317,10 @@ class JobManager:
         placeholder = None if job.transcribed else job.transcript
         with self._run_lock:
             if job.cancel_event.is_set():
-                job.status, job.stage = "annule", "Annulé"
                 if placeholder is not None:
-                    job.transcript = placeholder
-                    job.status, job.stage, job.progress = "termine", "Terminé", 1.0
+                    self._back_to_project(job, placeholder)
                 else:
+                    job.status, job.stage = "annule", "Annulé"
                     shutil.rmtree(job.work_dir, ignore_errors=True)
                 return
             job.status = "en_cours"
@@ -342,22 +341,34 @@ class JobManager:
             except (JobCancelled, TranscriptionCancelled, DiarizationCancelled,
 
                     models.DownloadCancelled):
-                job.status = "annule"
-                job.stage = "Annulé"
+                if placeholder is not None:
+                    self._back_to_project(job, placeholder)
+                else:
+                    job.status = "annule"
+                    job.stage = "Annulé"
             except Exception as exc:
-                job.status = "erreur"
-                job.error = _friendly_error(exc)
+                if placeholder is not None:
+                    self._back_to_project(job, placeholder, _friendly_error(exc))
+                else:
+                    job.error = _friendly_error(exc)
+                    job.status = "erreur"
                 traceback.print_exc()
             finally:
                 job.eta_seconds = None
                 job.finished_at = job.finished_at or time.time()
-                if placeholder is not None and job.status != "termine":
-                    job.transcript, job.transcribe_error = placeholder, job.error
-                    job.status, job.stage, job.progress, job.error = "termine", "Terminé", 1.0, ""
                 if (job.video is None and job.audio is None) or job.status != "termine":
                     job.video = job.audio = None
                     shutil.rmtree(job.work_dir, ignore_errors=True)
 
+
+    @staticmethod
+    def _back_to_project(job: Job, placeholder: Transcript, error: str = "") -> None:
+        """Transcription échouée ou annulée d'une vidéo ouverte sans transcription :
+        le projet redevient tel qu'il était, sans passer par « erreur » ou « annulé »
+        (la page, qui suit l'avancement, y verrait une transcription perdue)."""
+        job.transcript, job.transcribe_error = placeholder, error
+        job.stage, job.progress, job.error = "Terminé", 1.0, ""
+        job.status = "termine"
 
     def _pipeline(self, job: Job) -> Transcript:
         options = job.options
