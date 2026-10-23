@@ -379,7 +379,10 @@ class MusicGenerator:
                     break
         finally:
             if passage:
-                Path(passage["source"]).unlink(missing_ok=True)
+                try:
+                    Path(passage["source"]).unlink(missing_ok=True)
+                except OSError:
+                    pass  # encore ouvert (Windows) : le dossier de travail est vidé au prochain lancement
         if not output.is_file():
             raise music.MusicError("Le morceau créé est introuvable.")
         track = music_library.add_track(
