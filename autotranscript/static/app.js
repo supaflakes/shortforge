@@ -197,7 +197,6 @@ function savePrefs() {
     sentences: $("opt-sentences").checked,
     pause: $("opt-pause").value,
     notify: $("notify").checked,
-    check_updates: $("check-updates").checked,
   };
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -213,7 +212,6 @@ function applyPrefs() {
   if (p.diarize !== undefined) $("diarize").checked = p.diarize;
   if (p.speakers !== undefined) setRadio("speakers", p.speakers);
   if (p.notify !== undefined) $("notify").checked = p.notify;
-  if (p.check_updates !== undefined) $("check-updates").checked = p.check_updates;
   if (p.format) {
     const radio = document.querySelector(`input[name="format"][value="${p.format}"]`);
     if (radio) radio.checked = true;
@@ -1585,50 +1583,6 @@ async function newTranscription() {
 }
 
 // ---------------------------------------------------------------------------
-// Nouvelle version publiée sur GitHub (réglage « Chercher les nouvelles versions »)
-// ---------------------------------------------------------------------------
-
-const UPDATE_DISMISSED_KEY = "auto-transcript-update-dismissed";
-
-async function checkForUpdate() {
-  $("update-banner").hidden = true;
-  if (!$("check-updates").checked) return;
-  let data;
-  try {
-    data = await (await api("/api/update")).json();
-  } catch {
-    return; // pas d'Internet : rien à signaler
-  }
-  if (!data.available || !$("check-updates").checked) return;
-  let dismissed = "";
-  try {
-    dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY) || "";
-  } catch {
-    /* stockage indisponible */
-  }
-  if (dismissed === data.version) return; // « Plus tard » pour cette version
-  $("update-detail").textContent = tr("ShortForge {version} est sortie (vous avez la version {current}).",
-    { version: data.version, current: data.current });
-  $("update-open").onclick = () => openReleases(data.url);
-  $("update-dismiss").onclick = () => {
-    try {
-      localStorage.setItem(UPDATE_DISMISSED_KEY, data.version);
-    } catch {
-      /* stockage indisponible : le bandeau reviendra au prochain démarrage */
-    }
-    $("update-banner").hidden = true;
-  };
-  $("update-banner").hidden = false;
-}
-
-// La page des versions, dans le navigateur de l'ordinateur.
-function openReleases(url) {
-  const desktop = desktopApi();
-  if (desktop && desktop.open_releases) desktop.open_releases(url);
-  else window.open(url, "_blank", "noopener");
-}
-
-// ---------------------------------------------------------------------------
 // Démarrage
 // ---------------------------------------------------------------------------
 
@@ -1656,10 +1610,6 @@ async function init() {
   $("translate").addEventListener("change", () => {
     updateStartButton();
     savePrefs();
-  });
-  $("check-updates").addEventListener("change", () => {
-    savePrefs();
-    checkForUpdate();
   });
   $("models-btn").addEventListener("click", () => $("models-dialog").showModal());
   $("gpu-tip-close").addEventListener("click", dismissGpuTip);
@@ -1706,7 +1656,6 @@ async function init() {
   await refreshModels();
   refreshHistory();
   refreshQueue(); // une file d'attente en route avant un rechargement de la page
-  checkForUpdate();
 }
 
 

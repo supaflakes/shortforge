@@ -42,8 +42,6 @@ FRAMELESS = sys.platform == "win32"  # fenêtre sans barre de titre
 MEDIA_PATTERNS = ("*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.mts;*.mp3;*.wav;*.m4a;*.aac;"
                   "*.flac;*.ogg;*.opus;*.wma;*.aiff;*.aif")
 MEDIA_FILTER = f"Fichiers audio et vidéo ({MEDIA_PATTERNS})"
-# Page des nouvelles versions : la seule adresse Internet que la page peut faire ouvrir.
-RELEASES_URL = "https://github.com/supaflakes/shortforge/releases/"
 # Textes des boîtes de dialogue de pywebview, en français.
 LOCALIZATION = {
     "global.quitConfirmation": "Voulez-vous vraiment quitter ?",
@@ -199,15 +197,6 @@ class Api:
         """Un seul fichier (voir choose_files), ou None."""
         chosen = self.choose_files(multiple=False)
         return chosen[0] if chosen else None
-
-    # --- Page des nouvelles versions, dans le navigateur de l'ordinateur ---
-
-    def open_releases(self, url: str) -> bool:
-        if not isinstance(url, str) or not url.startswith(RELEASES_URL):
-            return False
-        import webbrowser
-
-        return webbrowser.open(url)
 
     # --- Prévenir quand un calcul est terminé ---
 

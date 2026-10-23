@@ -57,17 +57,6 @@
         </button>
       </header>
 
-      <!-- Nouvelle version publiée sur GitHub (réglage « Chercher les nouvelles versions ») -->
-      <div class="update-banner" id="update-banner" role="status" hidden>
-        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
-        <span class="update-text"><strong>Nouvelle version disponible</strong> <span id="update-detail"></span></span>
-        <span class="spacer"></span>
-        <button type="button" class="btn small primary" id="update-open">Voir la nouvelle version</button>
-        <button type="button" class="icon-btn" id="update-dismiss" aria-label="Plus tard" title="Plus tard : ne plus l'afficher pour cette version">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-        </button>
-      </div>
-
       <label class="dropzone" id="dropzone">
         <input type="file" id="file-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac" multiple>
         <span class="dz-icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span>
@@ -860,13 +849,6 @@
 
       <section class="app-settings" aria-labelledby="app-title">
         <h3 class="section-label" id="app-title">Application</h3>
-        <label class="switch-row">
-          <span>
-            Chercher les nouvelles versions
-            <small>Au démarrage, sur la page GitHub de l'application. Rien d'autre n'est envoyé.</small>
-          </span>
-          <input type="checkbox" class="switch" id="check-updates" checked>
-        </label>
         <footer class="foot mono" id="foot"></footer>
       </section>
     </div>

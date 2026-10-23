@@ -42,7 +42,7 @@ Ce que l'application sait faire :
 - **réécouter** le fichier dans l'application (forme d'onde, lecture au clavier), **rechercher**
   un mot ou une phrase et aller directement à ce moment ;
 - garder un **historique** des transcriptions, pour rouvrir un texte sans refaire le calcul ;
-- s'afficher **en français ou en anglais**, et signaler quand une **nouvelle version** est sortie ;
+- s'afficher **en français ou en anglais** ;
 
 - exporter le texte en :
   - **Texte** (`.txt`) ;
@@ -171,12 +171,6 @@ préviennent quand toute la file est passée. Les transcriptions terminées rejo
 anglais (ou en français). Au premier démarrage, l'application prend la langue de
 l'ordinateur. Les noms par défaut dans les fichiers exportés suivent aussi (« Personne 1 »
 ou « Speaker 1 »).
-
-**Nouvelles versions.** Quand une nouvelle version de ShortForge est publiée, un bandeau
-le signale en haut de l'accueil, avec un lien vers la page de téléchargement. Pour cela,
-l'application consulte au démarrage la page publique des versions sur GitHub (rien d'autre
-n'est envoyé). Décochez **« Chercher les nouvelles versions »** (dans « Gérer les modèles… »,
-partie « Application ») pour ne plus le faire.
 
 **Projets récents.** Le texte de chaque transcription est gardé sur votre ordinateur
 (les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Ouvrir une
@@ -524,7 +518,6 @@ Organisation du code (dossier `autotranscript/`) :
 | `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `frame.js` : boutons et bords de la fenêtre) |
 | `static/i18n.js`, `static/i18n-en*.js` | Interface en anglais : le texte français sert de clé dans les dictionnaires anglais (`tr("…")` dans les scripts ; les textes de `index.html` sont traduits au démarrage). Un texte ajouté à l'interface doit avoir sa traduction (le test `tests/test_i18n.py` le vérifie) |
 | `i18n.py` | Langue de l'interface côté Python : textes des fichiers exportés et des fenêtres de l'ordinateur |
-| `updates.py` | Recherche d'une nouvelle version publiée sur GitHub |
 | `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtres « Ouvrir » et « Enregistrer sous », notifications, confirmation avant de fermer |
 
 L'installateur Windows est fabriqué automatiquement par GitHub Actions

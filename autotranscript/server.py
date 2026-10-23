@@ -22,7 +22,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, acceleration, history, i18n, models, review, subtitles, thumbnail, updates, video
+from . import __version__, acceleration, history, i18n, models, review, subtitles, thumbnail, video
 
 from .exporters import (
     FORMATS,
@@ -335,15 +335,6 @@ async def list_queue(request: Request) -> Response:
 async def clear_queue(request: Request) -> Response:
     jobs.clear_queue()
     return JSONResponse({"ok": True})
-
-
-# --------------------------------------------------------------------------
-# Nouvelle version publiée sur GitHub
-# --------------------------------------------------------------------------
-
-
-async def check_update(request: Request) -> Response:
-    return JSONResponse(await run_in_threadpool(updates.check))
 
 
 async def set_names(request: Request) -> Response:
@@ -1025,7 +1016,6 @@ routes = [
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
     Route("/api/queue", list_queue),
     Route("/api/queue/clear", clear_queue, methods=["POST"]),
-    Route("/api/update", check_update),
     Route("/api/jobs/{job_id}/names", set_names, methods=["POST"]),
     Route("/api/jobs/{job_id}/cues", set_cues, methods=["PUT"]),
     Route("/api/file-info", file_info),

@@ -263,14 +263,3 @@ def test_dialogs_follow_the_interface_language(tmp_path):
     desktop.closing_guard(window, lambda: "The transcription of “a.mp4” is in progress.")()
     assert window.localization["global.quitConfirmation"].endswith("Close anyway? The work in progress will be lost.")
     assert window.localization["global.quit"] == "Close"
-
-
-def test_only_the_releases_page_can_be_opened(monkeypatch):
-    import webbrowser
-
-    opened = []
-    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or True)
-    api = desktop.Api("http://127.0.0.1:1")
-    assert api.open_releases("https://exemple.com/piege") is False
-    assert api.open_releases(desktop.RELEASES_URL + "tag/v9.0.0") is True
-    assert opened == [desktop.RELEASES_URL + "tag/v9.0.0"]

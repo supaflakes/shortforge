@@ -316,8 +316,3 @@ def test_page_language_for_exports_and_dialogs(client, finished_job):
     client.get("/api/info", headers=english)  # la page dit sa langue au démarrage
     assert i18n.language() == "en"
     assert i18n.settings_path().read_text() == "en"  # retenue pour le prochain démarrage
-
-
-def test_update_endpoint(client, monkeypatch):
-    monkeypatch.setattr(server.updates, "check", lambda: {"available": True, "version": "9.0.0"})
-    assert client.get("/api/update").json() == {"available": True, "version": "9.0.0"}

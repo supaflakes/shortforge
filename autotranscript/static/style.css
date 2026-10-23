@@ -432,22 +432,6 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 
 .foot { color: var(--faint); font-size: 11px; overflow-wrap: anywhere; }
 
-/* Nouvelle version disponible, en haut de l'accueil */
-.update-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 24px 16px;
-  padding: 8px 8px 8px 14px;
-  border-radius: 12px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: 13px;
-}
-.update-banner > svg.i { width: 16px; height: 16px; flex: none; }
-.update-text { min-width: 0; color: var(--text); }
-.update-text strong { color: var(--accent-text); font-weight: 600; }
-
 /* Bouton de langue (FR / EN), à côté du thème */
 .lang-btn { width: auto; min-width: 32px; padding: 0 6px; font-family: var(--mono); font-size: 12px; font-weight: 600; }
 

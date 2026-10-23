@@ -8,10 +8,6 @@ Object.assign(I18N.en, {
   "Langue de l'interface": "Interface language",
   "Thème": "Theme",
   "Thème : automatique": "Theme: automatic",
-  "Nouvelle version disponible": "New version available",
-  "Voir la nouvelle version": "See the new version",
-  "Plus tard": "Later",
-  "Plus tard : ne plus l'afficher pour cette version": "Later: don't show it again for this version",
   "Glissez une vidéo ou un fichier audio": "Drop a video or an audio file",
   "Un fichier, ou plusieurs à la suite. Tout se fait sur votre ordinateur, sans Internet.":
     "One file, or several in a row. Everything happens on your computer, without the Internet.",
@@ -51,9 +47,6 @@ Object.assign(I18N.en, {
     "A model is downloaded only once. After that, everything works without the Internet.",
   "Vitesse": "Speed",
   "Application": "Application",
-  "Chercher les nouvelles versions": "Check for new versions",
-  "Au démarrage, sur la page GitHub de l'application. Rien d'autre n'est envoyé.":
-    "At startup, on the app's GitHub page. Nothing else is sent.",
 
   // index.html : progression
   "Transcription en cours": "Transcription in progress",
@@ -382,8 +375,7 @@ Object.assign(I18N.en, {
     "The video keeps being created. To save it, reopen this project later from “Recent projects”.",
   "Revenir à l'accueil": "Back to home",
 
-  // app.js : nouvelle version et démarrage
-  "ShortForge {version} est sortie (vous avez la version {current}).": "ShortForge {version} is out (you have version {current}).",
+  // app.js : démarrage
   "ShortForge {version} · Modèles enregistrés dans : {folder}": "ShortForge {version} · Models saved in: {folder}",
   "Impossible de joindre l'application. Relancez-la puis rechargez cette page.": "Can't reach the app. Restart it, then reload this page.",
 });
