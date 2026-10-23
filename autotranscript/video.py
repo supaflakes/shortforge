@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -354,23 +355,52 @@ def render_frame(input_path: Path, work_dir: Path, cues: list[Cue], style: Subti
                  info: VideoInfo, time_s: float, max_height: int = 1280) -> bytes:
     """Image JPEG de la vidéo au temps `time_s`, avec les sous-titres dessinés par FFmpeg."""
     prepare(work_dir, cues, style, info, PREVIEW_ASS_FILE)
+    return _grab_frame(input_path, work_dir, info, time_s, PREVIEW_ASS_FILE, max_height,
+                       ["-c:v", "mjpeg", "-q:v", "3"], "L'aperçu n'a pas pu être créé : ")
+
+
+def capture_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: float,
+                  cues: Optional[list[Cue]] = None, style: Optional[SubtitleStyle] = None,
+                  max_height: Optional[int] = None) -> bytes:
+    """Image de la vidéo au temps `time_s`, pour la miniature : en PNG et en
+    pleine taille (sans perte), ou en petit JPEG si `max_height` est donné
+    (images proposées). Avec les sous-titres si `cues` et `style` sont donnés."""
+    codec = ["-c:v", "mjpeg", "-q:v", "4"] if max_height else ["-c:v", "png", "-pix_fmt", "rgb24"]
+    failure = "L'image de la vidéo n'a pas pu être lue : "
+    if cues is None or style is None:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        return _grab_frame(input_path, work_dir, info, time_s, None, max_height, codec, failure)
+    # Un fichier de sous-titres par image : deux demandes en même temps ne se gênent pas.
+    ass_file = f"miniature-{uuid.uuid4().hex[:8]}.ass"
+    prepare(work_dir, cues, style, info, ass_file)
+    try:
+        return _grab_frame(input_path, work_dir, info, time_s, ass_file, max_height, codec, failure)
+    finally:
+        (work_dir / ass_file).unlink(missing_ok=True)
+
+
+def _grab_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: float, ass_file: Optional[str],
+                max_height: Optional[int], codec: list[str], failure: str) -> bytes:
     time_s = max(0.0, time_s)
     if info.duration > 0:
         time_s = min(time_s, max(info.duration - 0.05, 0.0))
+    # Après le saut au temps voulu, l'image a le temps 0 : on lui redonne
+    # son vrai temps pour que les sous-titres correspondent.
+    filters = [f"setpts=PTS+{time_s:.3f}/TB"]
+    if ass_file:
+        filters.append(_subtitles_filter(ass_file))
+    if max_height:
+        filters.append(f"scale=-2:'min(ih,{max_height})'")
     command = [
         ffmpeg_exe(), "-hide_banner", "-nostdin", "-loglevel", "error",
         "-ss", f"{time_s:.3f}", "-i", str(input_path),
-        "-frames:v", "1",
-        # Après le saut au temps voulu, l'image a le temps 0 : on lui redonne
-        # son vrai temps pour que les sous-titres correspondent.
-        "-vf", f"setpts=PTS+{time_s:.3f}/TB,{_subtitles_filter(PREVIEW_ASS_FILE)},scale=-2:'min(ih,{max_height})'",
-        "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "pipe:1",
+        "-frames:v", "1", "-vf", ",".join(filters),
+        "-f", "image2pipe", *codec, "pipe:1",
     ]
     result = subprocess.run(command, cwd=work_dir, capture_output=True, timeout=60,
                             creationflags=_creation_flags())
     if result.returncode != 0 or not result.stdout:
-        raise VideoError("L'aperçu n'a pas pu être créé : "
-                         + (result.stderr.decode("utf-8", "replace").strip()[-300:] or "erreur inconnue"))
+        raise VideoError(failure + (result.stderr.decode("utf-8", "replace").strip()[-300:] or "erreur inconnue"))
     return result.stdout
 
 
@@ -379,20 +409,45 @@ def render_frame(input_path: Path, work_dir: Path, cues: list[Cue], style: Subti
 # --------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class Intro:
+    """Miniature posée sur les premières images de la vidéo."""
+
+    file: str  # image PNG, dans le dossier de travail
+    frames: int  # nombre de premières images recouvertes
+
+
+def intro_frame_count(info: VideoInfo, seconds: float) -> int:
+    """Nombre d'images de la vidéo recouvertes par la miniature (au moins une)."""
+    fps = info.fps if info.fps > 0 else 30.0
+    return max(1, round(seconds * fps))
+
+
+def _picture_args(work_dir: Path, info: VideoInfo, intro: Optional[Intro]) -> list[str]:
+    """Image de la vidéo : les sous-titres, et la miniature posée sur les
+    premières images (rien n'est décalé : le son, les sous-titres et le nombre
+    d'images restent ceux de l'original)."""
+    if intro is None or intro.frames <= 0 or not (work_dir / intro.file).exists():
+        return ["-map", "0:v:0", "-map", "0:a?", "-vf", _subtitles_filter()]
+    graph = (f"[0:v:0]{_subtitles_filter()}[sub];[1:v]scale={info.width}:{info.height},setsar=1[intro];"
+             f"[sub][intro]overlay=0:0:format=auto:enable='lt(n,{intro.frames})'[video]")
+    return ["-i", intro.file, "-filter_complex", graph, "-map", "[video]", "-map", "0:a?"]
+
+
 def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
          info: VideoInfo, on_progress: Optional[Callable[[float], None]] = None,
-         cancel_event: Optional[threading.Event] = None, hardware: Optional[str] = None) -> None:
+         cancel_event: Optional[threading.Event] = None, hardware: Optional[str] = None,
+         intro: Optional[Intro] = None) -> None:
     """Crée la vidéo finale avec les sous-titres incrustés.
 
     `hardware` : encodeur de la carte graphique (clé de HARDWARE_ENCODERS), ou
-    None pour le processeur."""
+    None pour le processeur. `intro` : la miniature à poser sur les premières images."""
     prepare(work_dir, cues, style, info)
     extension = output_path.suffix.lower()
     command = [
         ffmpeg_exe(), "-hide_banner", "-nostdin", "-y",
         "-i", str(input_path),
-        "-map", "0:v:0", "-map", "0:a?",
-        "-vf", _subtitles_filter(),
+        *_picture_args(work_dir, info, intro),
         *video_args(info, hardware),
         *audio_args(info, extension),
         "-fps_mode", "passthrough",  # garde exactement les mêmes images
@@ -464,10 +519,12 @@ class Render:
         self.hardware: Optional[str] = None  # encodeur de la carte graphique demandé
         self.hardware_used = False  # la vidéo a bien été encodée par la carte graphique
         self.note = ""  # remarque pour l'utilisateur (carte graphique inutilisable…)
+        self.intro: Optional[Intro] = None  # miniature posée sur les premières images
 
     def start(self, input_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
-              info: VideoInfo, hardware: Optional[str] = None) -> None:
+              info: VideoInfo, hardware: Optional[str] = None, intro: Optional[Intro] = None) -> None:
         self.hardware = hardware
+        self.intro = intro
         args = (input_path, work_dir, cues, style, info)
         threading.Thread(target=self._run, args=args, daemon=True).start()
 
@@ -488,7 +545,7 @@ class Render:
                 if self.hardware:
                     try:
                         burn(input_path, self.output_path, work_dir, cues, style, info,
-                             self._update, self.cancel_event, self.hardware)
+                             self._update, self.cancel_event, self.hardware, self.intro)
                         self.hardware_used = True
                     except VideoError as exc:
                         # Carte graphique indisponible (pilote, autre programme…) :
@@ -499,10 +556,10 @@ class Render:
                         self.progress, self.eta_seconds = 0.0, None
                         self.started_at = time.monotonic()
                         burn(input_path, self.output_path, work_dir, cues, style, info,
-                             self._update, self.cancel_event)
+                             self._update, self.cancel_event, intro=self.intro)
                 else:
                     burn(input_path, self.output_path, work_dir, cues, style, info,
-                         self._update, self.cancel_event)
+                         self._update, self.cancel_event, intro=self.intro)
                 self.status = "termine"
             except RenderCancelled:
                 self.status = "annule"

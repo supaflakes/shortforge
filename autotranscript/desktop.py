@@ -446,7 +446,9 @@ class _WindowsFrame:
 
 def _default_folder(extension: str) -> Path:
     home = Path.home()
-    for name in (("Videos", "Vidéos", "Movies") if extension in (".mp4", ".mov") else ()) + ("Downloads", "Téléchargements"):
+    preferred = {".mp4": ("Videos", "Vidéos", "Movies"), ".mov": ("Videos", "Vidéos", "Movies"),
+                 ".jpg": ("Pictures", "Images"), ".png": ("Pictures", "Images")}.get(extension, ())
+    for name in preferred + ("Downloads", "Téléchargements"):
         if (home / name).is_dir():
             return home / name
     return home

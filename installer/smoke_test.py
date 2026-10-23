@@ -99,6 +99,21 @@ def check_video(audio_path: str, model_id: str) -> None:
         assert result.audio_codecs == ["aac"], result
         print(f"[ok] vidéo sous-titrée « {preset['name']} » en {time.monotonic() - started:.0f} s "
               f"({output.stat().st_size // 1000} ko, {len(cues)} sous-titres)")
+
+    # Miniature : images proposées, image en pleine taille, miniature au début de la vidéo.
+    from autotranscript import thumbnail
+
+    proposals = thumbnail.propose_frames(job.input_path, job.video.duration)
+    assert proposals and any(p["best"] for p in proposals), proposals
+    image = video.capture_frame(job.input_path, job.work_dir, job.video, proposals[0]["time"], cues, style)
+    assert image[:4] == b"\x89PNG", "l'image de la miniature n'est pas un PNG"
+    (job.work_dir / "miniature-debut-essai.png").write_bytes(image)
+    output = job.work_dir / "sortie-miniature.mp4"
+    video.burn(job.input_path, output, job.work_dir, cues, style, job.video,
+               intro=video.Intro("miniature-debut-essai.png", 3))
+    result = video.probe(output)
+    assert abs(result.duration - job.video.duration) < 0.2 and result.audio_codecs == ["aac"], result
+    print(f"[ok] miniature : {len(proposals)} images proposées, posée au début de la vidéo")
     jobs.cleanup()
     assert not job.work_dir.exists(), "les fichiers de travail n'ont pas été supprimés"
 

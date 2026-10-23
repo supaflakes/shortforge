@@ -1411,8 +1411,8 @@ function showResult(job) {
   $("opt-speakers-wrap").hidden = !result.has_speakers;
 
 
-  // Vidéo : modules Sous-titres (ouvert d'abord) et Transcription ; fichier
-  // audio : Transcription seulement, avec le texte cliquable à gauche.
+  // Vidéo : modules Sous-titres (ouvert d'abord), Transcription et Miniature ;
+  // fichier audio : Transcription seulement, avec le texte cliquable à gauche.
   const isVideo = Boolean(result.video);
   $("result-card").classList.toggle("is-video", isVideo);
   $("result-card").classList.toggle("is-audio", !isVideo);
@@ -1424,6 +1424,7 @@ function showResult(job) {
   showOnly("result-card");
   updateExportOptions();
   setupStudio(job); // lecteur, sous-titres incrustés (fichiers vidéo) : studio.js
+  setupThumbnail(job); // miniature de la vidéo : thumbnail.js
   setupTranscript(); // texte cliquable (fichiers audio) : transcript.js
   setupReview(); // mots à vérifier : review.js
   refreshModels(); // le modèle de séparation des voix a pu être téléchargé entre-temps
@@ -1439,6 +1440,7 @@ function selectModule(name) {
     button.setAttribute("aria-pressed", String(button.dataset.module === name));
   }
   if (name === "transcript") schedulePreview();
+  thumbnailModuleChanged(name === "thumbnail"); // aperçu de la miniature (thumbnail.js)
 }
 
 function updateExportOptions() {

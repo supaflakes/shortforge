@@ -435,6 +435,7 @@ function updateTimeUi() {
   $("wave-played").style.clipPath = `inset(0 ${(100 - percent).toFixed(2)}% 0 0)`; // partie déjà lue
   $("play-icon").setAttribute("d", videoEl().paused ? "M8 5v14l11-7z" : "M6 5h4v14H6zM14 5h4v14h-4z");
   syncTranscript(t); // le texte cliquable suit la lecture (fichiers audio : transcript.js)
+  thumbTimeChanged(t); // l'image de la miniature suit le moment choisi (thumbnail.js)
 }
 
 function seekTo(t) {
@@ -1626,17 +1627,27 @@ function showRenderNotice(content, kind = "") {
 }
 
 async function startRender() {
-  if (!studio.cues.length) return;
+  const intro = thumbnailIntroWanted(); // miniature au tout début de la vidéo (thumbnail.js)
+  if (!studio.cues.length && !intro) return;
   videoEl().pause();
   prepareNotifications();
   $("render-btn").disabled = true;
   $("render-notice").hidden = true;
   const hardware = Boolean(studio.hardware && studio.useHardware);
   try {
+    const body = { cues: studio.cues, style: studio.style, hardware };
+    if (intro) {
+      try {
+        const seconds = await prepareIntro(); // la miniature, au format de la vidéo, envoyée à l'application
+        if (seconds !== null) body.intro = seconds;
+      } catch (error) {
+        throw new Error(tr("La miniature du début de la vidéo n'a pas pu être préparée : {message}", { message: error.message }));
+      }
+    }
     await api(`/api/jobs/${state.jobId}/render`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cues: studio.cues, style: studio.style, hardware }),
+      body: JSON.stringify(body),
     });
     studio.rendering = true;
     $("render-progress").hidden = false;
@@ -1967,6 +1978,7 @@ async function initStudio() {
   $("srt-link").addEventListener("click", downloadSrt);
   new ResizeObserver(fitPlayer).observe($("stage-body"));
   new ResizeObserver(drawWave).observe($("timeline"));
+  initThumbnail(); // module Miniature (thumbnail.js) : il utilise les polices chargées ici
 }
 
 // Raccourcis clavier du studio : Espace (lecture / pause), ← et → (1 seconde,
@@ -1980,6 +1992,10 @@ function onStudioKey(event) {
     if (key === "f") { // recherche dans le texte
       event.preventDefault();
       openSearch();
+    } else if (!typing && thumb.active && (key === "z" || key === "y")) { // module Miniature (thumbnail.js)
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) redoThumb();
+      else undoThumb();
     } else if (!typing && studio.video && key === "z") { // annuler, rétablir (Maj+Z)
       event.preventDefault();
       if (event.shiftKey) redoEdit();
@@ -2100,6 +2116,7 @@ function resetStudio() {
   closeSubtitleEditor(false);
   if (studio.saveTimer) saveCues(); // corrections en attente : enregistrées avant de passer à autre chose
   closeSearch();
+  resetThumbnail(); // (thumbnail.js)
   const v = videoEl();
   v.pause();
   v.removeAttribute("src");

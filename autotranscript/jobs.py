@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import history, i18n, models
+from . import history, i18n, models, thumbnail
 from .audio import SAMPLE_RATE, AudioError, decode_audio, peaks
 from .awake import keep_awake
 from .diarize import DiarizationCancelled, DiarizationError, diarize
@@ -71,6 +71,10 @@ class Job:
         self.cues: Optional[list[Cue]] = None  # sous-titres corrigés à la main (None : aucun)
         self.style: Optional[dict] = None  # style des sous-titres choisi pour cette vidéo
         self.render: Optional[Render] = None  # export de la vidéo avec les sous-titres
+        self.thumbnail: Optional[dict] = None  # réglages de la miniature (thumbnail.py)
+        self.proposals: Optional[list] = None  # images proposées pour la miniature (calculées une fois)
+        self.intro_file = ""  # miniature à poser au début de la vidéo (image du dossier de travail)
+        self.thumbnail_file: Optional[tuple[Path, str]] = None  # miniature à enregistrer : (fichier, nom proposé)
         # Fait partie de la file d'attente affichée sur l'accueil (plusieurs fichiers à la suite).
         self.queued = False
 
@@ -161,7 +165,7 @@ class JobManager:
 
     def restore(self, job_id: str) -> Optional[Job]:
         """Rouvre une transcription de l'historique : le texte, les sous-titres
-        corrigés et le style, et le fichier audio ou vidéo s'il avait été lu
+        corrigés et le style, la miniature, et le fichier audio ou vidéo s'il avait été lu
         là où il est et qu'il n'a pas bougé (sinon, texte seulement)."""
         data = history.load(job_id)
         if data is None:
@@ -184,6 +188,7 @@ class JobManager:
             style = data.get("style")
             if isinstance(style, dict):
                 job.style = SubtitleStyle.from_dict(style).to_dict()
+            job.thumbnail = thumbnail.clean_design(data.get("thumbnail"))  # None : miniature à faire
         except (KeyError, TypeError, ValueError):
             traceback.print_exc()
             return None

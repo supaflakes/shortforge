@@ -10,6 +10,7 @@ import contextlib
 import subprocess
 import traceback
 import urllib.parse
+import uuid
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -21,7 +22,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, acceleration, history, i18n, models, review, subtitles, updates, video
+from . import __version__, acceleration, history, i18n, models, review, subtitles, thumbnail, updates, video
 
 from .exporters import (
     FORMATS,
@@ -258,6 +259,7 @@ def _result(job: Job) -> dict:
         # Sous-titres corrigés à la main et style, gardés avec la transcription.
         "cues": [cue_to_json(c) for c in job.cues] if job.cues is not None else None,
         "style": job.style,
+        "thumbnail": job.thumbnail,  # réglages de la miniature (None : pas encore faite)
     }
 
 
@@ -745,6 +747,8 @@ async def list_encoders(request: Request) -> Response:
 
 
 async def start_render(request: Request) -> Response:
+    """Crée la vidéo avec les sous-titres ; « intro » (en secondes, 0 pour une
+    seule image) : la miniature envoyée juste avant est posée sur le début."""
     job = _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
@@ -752,16 +756,24 @@ async def start_render(request: Request) -> Response:
         body = await request.json()
         cues, style = _edited(body, job)
         hardware = bool(body.get("hardware", False))
+        intro = None
+        if body.get("intro") is not None:
+            if isinstance(body["intro"], bool) or not isinstance(body["intro"], (int, float)):
+                raise TypeError("durée de la miniature invalide")
+            if not job.intro_file or not (job.work_dir / job.intro_file).exists():
+                return _error("La miniature du début de la vidéo n'a pas été préparée.")
+            seconds = subtitles.clamp(float(body["intro"]), 0.0, 5.0)
+            intro = video.Intro(job.intro_file, video.intro_frame_count(job.video, seconds))
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Réglages invalides : {exc}")
-    if not cues:
+    if not cues and intro is None:
         return _error("Il n'y a aucun sous-titre à incruster.")
     profile = await run_in_threadpool(video.hardware_encoder) if hardware else None
     if job.render is not None:
         job.render.cancel_event.set()
         job.render.output_path.unlink(missing_ok=True)
     job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video, _lang(request)))
-    job.render.start(job.input_path, job.work_dir, cues, style, job.video, profile)
+    job.render.start(job.input_path, job.work_dir, cues, style, job.video, profile, intro)
     return JSONResponse(job.render.to_dict())
 
 
@@ -786,6 +798,185 @@ async def render_file(request: Request) -> Response:
         return _error("La vidéo n'est pas disponible.", 404)
     return FileResponse(render.output_path, filename=render.output_path.name,
                         media_type=_video_type(render.output_path))
+
+
+# --------------------------------------------------------------------------
+# Miniature : image de la vidéo, styles, titres et images proposés
+# --------------------------------------------------------------------------
+
+MAX_IMAGE_BYTES = 40_000_000
+IMAGE_TYPES = {"jpg": ("image/jpeg", b"\xff\xd8\xff"), "png": ("image/png", b"\x89PNG\r\n\x1a\n")}
+
+
+async def list_thumbnail_styles(request: Request) -> Response:
+    """Styles prêts à l'emploi et styles enregistrés, avec les valeurs de chaque calque."""
+    mine = await run_in_threadpool(thumbnail.load_styles)
+    return JSONResponse({
+        "builtin": thumbnail.builtin_styles(),
+        "mine": mine,
+        "default_style": thumbnail.DEFAULT_STYLE,
+        "layer_defaults": thumbnail.LAYER_DEFAULTS,
+        "filter_defaults": thumbnail.FILTER_DEFAULTS,
+    })
+
+
+async def save_thumbnail_style(request: Request) -> Response:
+    try:
+        body = await request.json()
+        style, mine = await run_in_threadpool(thumbnail.save_style, body)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Style invalide : {exc}")
+    except OSError as exc:
+        return _error(f"Le style n'a pas pu être enregistré : {exc}", 500)
+    return JSONResponse({"style": style, "mine": mine})
+
+
+async def delete_thumbnail_style(request: Request) -> Response:
+    try:
+        mine = await run_in_threadpool(thumbnail.delete_style, request.path_params["style_id"])
+    except OSError as exc:
+        return _error(f"Le style n'a pas pu être supprimé : {exc}", 500)
+    return JSONResponse({"mine": mine})
+
+
+async def set_thumbnail(request: Request) -> Response:
+    """Réglages de la miniature, gardés avec la transcription (« design » : null pour les oublier)."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise TypeError("corps invalide")
+        job.thumbnail = thumbnail.clean_design(body.get("design"))
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Réglages de la miniature invalides : {exc}")
+    await run_in_threadpool(_remember, job)
+    return JSONResponse({"ok": True})
+
+
+def _frame_time(job: Job, value) -> float:
+    return subtitles.clamp(float(value), 0.0, max(job.video.duration, job.transcript.duration, 0.0))
+
+
+async def thumbnail_frame(request: Request) -> Response:
+    """L'image de la vidéo choisie pour la miniature, en pleine taille (PNG),
+    avec les sous-titres si « subtitles » (et « cues », « style »)."""
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    try:
+        body = await request.json()
+        time_s = _frame_time(job, body.get("time", 0))
+        cues, style = _edited(body, job) if body.get("subtitles") else (None, None)
+        image = await run_in_threadpool(
+            video.capture_frame, job.input_path, job.work_dir, job.video, time_s, cues, style
+        )
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Réglages invalides : {exc}")
+    except video.VideoError as exc:
+        return _error(str(exc), 500)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _error(f"L'image de la vidéo n'a pas pu être lue : {exc}", 500)
+    return Response(image, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+async def thumbnail_small_frame(request: Request) -> Response:
+    """Petite image de la vidéo (images proposées), en JPEG."""
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    try:
+        time_s = _frame_time(job, request.query_params.get("time", "0"))
+        height = int(subtitles.clamp(float(request.query_params.get("height", "240")), 60, 720))
+        image = await run_in_threadpool(
+            video.capture_frame, job.input_path, job.work_dir, job.video, time_s, None, None, height
+        )
+    except ValueError as exc:
+        return _error(f"Demande invalide : {exc}")
+    except video.VideoError as exc:
+        return _error(str(exc), 500)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _error(f"L'image de la vidéo n'a pas pu être lue : {exc}", 500)
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+async def thumbnail_proposals(request: Request) -> Response:
+    """Moments de la vidéo qui feraient une bonne miniature (calculés une fois par vidéo)."""
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    if job.proposals is None:
+        duration = max(job.video.duration, job.transcript.duration)
+        try:
+            job.proposals = await run_in_threadpool(thumbnail.propose_frames, job.input_path, duration)
+        except Exception:  # vidéo illisible par PyAV : pas de proposition, le reste fonctionne
+            traceback.print_exc()
+            job.proposals = []
+    return JSONResponse({"frames": job.proposals})
+
+
+async def thumbnail_titles(request: Request) -> Response:
+    """Titres proposés : des phrases courtes de la transcription (« time » : moment de l'image)."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    try:
+        at = float(request.query_params["time"]) if request.query_params.get("time") else None
+    except ValueError:
+        at = None
+    titles = await run_in_threadpool(thumbnail.title_suggestions, list(job.transcript.words), at)
+    return JSONResponse({"titles": titles})
+
+
+async def upload_thumbnail_image(request: Request) -> Response:
+    """La miniature dessinée par la page : à enregistrer (« kind=export »), ou à
+    poser au début de la vidéo (« kind=intro », en PNG)."""
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    params = request.query_params
+    kind = params.get("kind", "")
+    image_format = params.get("format", "")
+    if kind not in ("export", "intro") or image_format not in IMAGE_TYPES or (kind == "intro" and image_format != "png"):
+        return _error("Demande invalide.")
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > MAX_IMAGE_BYTES:
+            return _error("Image trop volumineuse.")
+    if not data.startswith(IMAGE_TYPES[image_format][1]):
+        return _error("Image invalide.")
+    # Un nom de fichier à chaque fois : une vidéo en cours de création garde la sienne.
+    name = f"miniature-{'debut' if kind == 'intro' else 'export'}-{uuid.uuid4().hex[:8]}.{image_format}"
+
+    def write() -> None:
+        job.work_dir.mkdir(parents=True, exist_ok=True)
+        (job.work_dir / name).write_bytes(bytes(data))
+
+    try:
+        await run_in_threadpool(write)
+    except OSError as exc:
+        return _error(f"La miniature n'a pas pu être préparée : {exc}", 500)
+    if kind == "intro":
+        job.intro_file = name
+        return JSONResponse({"ok": True})
+    if job.thumbnail_file is not None:
+        job.thumbnail_file[0].unlink(missing_ok=True)
+    size = params.get("size", "9:16") if params.get("size") in thumbnail.FORMATS else "9:16"
+    filename = thumbnail.image_name(job.source_name, image_format, size, _lang(request))
+    job.thumbnail_file = (job.work_dir / name, filename)
+    return JSONResponse({"filename": filename, "size": len(data)})
+
+
+async def thumbnail_image(request: Request) -> Response:
+    """La dernière miniature préparée (« kind=export »), à enregistrer sur l'ordinateur."""
+    job = _job_or_404(request)
+    saved = job.thumbnail_file if job is not None else None
+    if saved is None or not saved[0].exists():
+        return _error("La miniature n'est pas disponible.", 404)
+    media_type = IMAGE_TYPES["png" if saved[0].suffix == ".png" else "jpg"][0]
+    return FileResponse(saved[0], filename=saved[1], media_type=media_type)
 
 
 # --------------------------------------------------------------------------
@@ -858,6 +1049,16 @@ routes = [
     Route("/api/jobs/{job_id}/render", render_status, methods=["GET"]),
     Route("/api/jobs/{job_id}/render/cancel", cancel_render, methods=["POST"]),
     Route("/api/jobs/{job_id}/render/file", render_file),
+    Route("/api/thumbnail/styles", list_thumbnail_styles, methods=["GET"]),
+    Route("/api/thumbnail/styles", save_thumbnail_style, methods=["POST"]),
+    Route("/api/thumbnail/styles/{style_id}", delete_thumbnail_style, methods=["DELETE"]),
+    Route("/api/jobs/{job_id}/thumbnail", set_thumbnail, methods=["PUT"]),
+    Route("/api/jobs/{job_id}/thumbnail/frame", thumbnail_frame, methods=["POST"]),
+    Route("/api/jobs/{job_id}/thumbnail/frame", thumbnail_small_frame, methods=["GET"]),
+    Route("/api/jobs/{job_id}/thumbnail/proposals", thumbnail_proposals),
+    Route("/api/jobs/{job_id}/thumbnail/titles", thumbnail_titles),
+    Route("/api/jobs/{job_id}/thumbnail/image", upload_thumbnail_image, methods=["PUT"]),
+    Route("/api/jobs/{job_id}/thumbnail/image", thumbnail_image, methods=["GET"]),
     Mount("/static", InterfaceFiles(directory=STATIC_DIR), name="static"),
 ]
 

@@ -202,7 +202,7 @@
     </div>
   </section>
 
-  <!-- Résultat : le studio. Vidéo : modules Sous-titres et Transcription ; fichier audio : Transcription. -->
+  <!-- Résultat : le studio. Vidéo : modules Sous-titres, Transcription et Miniature ; fichier audio : Transcription. -->
   <section class="view result" id="result-card" data-module="subtitles" hidden>
     <!-- Modules : chaque outil a son bouton dans cette colonne et son panneau à droite -->
     <nav class="modules" aria-label="Modules">
@@ -217,7 +217,11 @@
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></svg>
         <span>Transcription</span>
       </button>
-      <span class="module-btn soon" title="Bientôt : voix sans hésitations, musique de fond, filtres, miniature">
+      <button type="button" class="module-btn video-only" data-module="thumbnail" aria-pressed="false" title="Miniature de la vidéo : une image de la vidéo, un style et votre titre">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-10 9"/></svg>
+        <span>Miniature</span>
+      </button>
+      <span class="module-btn soon" title="Bientôt : voix sans hésitations, musique de fond, filtres">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         <span>Bientôt</span>
       </span>
@@ -277,6 +281,13 @@
           <span class="exact-label" id="exact-label" hidden>Aperçu exact (image de la vidéo finale)</span>
           <p class="player-note" id="player-note" hidden>Ce format de vidéo ne peut pas être lu dans l'aperçu. Les sous-titres s'affichent quand même, et le bouton « Aperçu exact » montre l'image réelle.</p>
         </div>
+        <!-- Module Miniature : l'aperçu de la miniature, dessiné par thumbnail.js (la vidéo reste dessous) -->
+        <div class="thumb-view thumbnail-only video-only" id="thumb-view">
+          <div class="thumb-frame" id="thumb-frame">
+            <canvas class="thumb-canvas" id="thumb-canvas" aria-label="Aperçu de la miniature"></canvas>
+            <span class="thumb-loading" id="thumb-loading" hidden>Chargement de l'image…</span>
+          </div>
+        </div>
         <!-- Fichier audio : le texte complet, cliquable et corrigeable (transcript.js) -->
         <div class="transcript-view audio-only slot" id="transcript-view">
           <div class="tr-head">
@@ -315,9 +326,17 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M8 5.5v13l10.5-6.5z"/></svg>
           </button>
           <span class="time" id="time">0:00 / 0:00</span>
+          <span class="frame-step thumbnail-only">
+            <button type="button" class="icon-btn raised" id="tb-prev-frame" aria-label="Image précédente" title="Image précédente (touche ,)">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <button type="button" class="icon-btn raised" id="tb-next-frame" aria-label="Image suivante" title="Image suivante (touche .)">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+          </span>
           <span class="keys" aria-hidden="true" title="Raccourcis clavier : Espace pour lire ou mettre en pause, flèches pour avancer ou reculer d'une seconde (5 secondes avec Maj)"><kbd>Espace</kbd> lecture <kbd>←</kbd><kbd>→</kbd> 1 s</span>
           <span class="spacer"></span>
-          <span class="select small video-only" id="safe-zone-wrap" title="Affiche sur l'aperçu les zones de l'image souvent cachées par l'application (boutons, nom, légende, barres) : placez le sous-titre en dehors. Repères approximatifs, prévus pour les vidéos verticales ; ils n'apparaissent jamais dans la vidéo.">
+          <span class="select small video-only no-thumbnail" id="safe-zone-wrap" title="Affiche sur l'aperçu les zones de l'image souvent cachées par l'application (boutons, nom, légende, barres) : placez le sous-titre en dehors. Repères approximatifs, prévus pour les vidéos verticales ; ils n'apparaissent jamais dans la vidéo.">
             <select id="safe-zone" aria-label="Repères des zones cachées par les applications">
               <option value="">Repères : aucun</option>
               <option value="tiktok">TikTok</option>
@@ -326,11 +345,15 @@
               <option value="youtube">YouTube Shorts</option>
             </select>
           </span>
-          <button type="button" class="btn raised small video-only" id="exact-btn" title="Montre l'image exacte de la vidéo finale à cet instant">
+          <button type="button" class="btn raised small video-only no-thumbnail" id="exact-btn" title="Montre l'image exacte de la vidéo finale à cet instant">
 
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg>
             Aperçu exact
           </button>
+          <label class="chip-check thumbnail-only" title="Montre sur l'aperçu ce que cachent les applications : en vertical, ce qui dépasse de la grille du profil (TikTok, Instagram) ; en horizontal, la durée affichée par YouTube. Jamais dans l'image enregistrée.">
+            <input type="checkbox" id="tb-guides" checked>
+            <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>Repères</span>
+          </label>
         </div>
       </div>
     </section>
@@ -342,15 +365,20 @@
           <button type="button" role="tab" class="tab-btn" data-tab="style" aria-selected="false">Style</button>
         </div>
         <h2 class="panel-title transcript-only">Exporter le texte</h2>
+        <h2 class="panel-title thumbnail-only">Miniature</h2>
         <span class="spacer"></span>
-        <button type="button" class="btn primary video-only" id="render-btn"
+        <button type="button" class="btn primary thumbnail-only" id="tb-save-btn" title="Enregistre la miniature sur l'ordinateur, en pleine qualité">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          Enregistrer la miniature
+        </button>
+        <button type="button" class="btn primary video-only no-thumbnail" id="render-btn"
           title="Même taille et même fluidité que la vidéo d'origine, son d'origine conservé, qualité visuellement identique.">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>
           Créer la vidéo
         </button>
       </header>
 
-      <div class="render-status video-only">
+      <div class="render-status video-only no-thumbnail">
         <div class="render-progress" id="render-progress" hidden>
           <div class="render-row">
             <span id="render-stage">Préparation…</span>
@@ -551,6 +579,13 @@
               </span>
               <input type="checkbox" class="switch" id="vs-hardware" checked disabled>
             </label>
+            <label class="switch-row">
+              <span>
+                Miniature au tout début de la vidéo
+                <small>La miniature du module Miniature recouvre les toutes premières images.</small>
+              </span>
+              <input type="checkbox" class="switch" id="vs-intro">
+            </label>
           </section>
         </div>
       </div>
@@ -650,6 +685,131 @@
           </div>
         </details>
       </div>
+
+      <!-- Module Miniature : le format, l'image, le style, le texte et l'enregistrement (thumbnail.js) -->
+      <div class="thumbnail-only video-only thumb-panel" id="thumb-panel">
+        <div class="thumb-scroll">
+          <p class="notice" id="tb-notice" hidden></p>
+
+          <section class="tb-section">
+            <h3 class="section-label" id="tb-format-label">Format</h3>
+            <div class="segmented" role="radiogroup" aria-labelledby="tb-format-label">
+              <label><input type="radio" name="tb-format" value="9:16" checked><span>Vertical 9:16</span></label>
+              <label><input type="radio" name="tb-format" value="16:9"><span>Horizontal 16:9</span></label>
+            </div>
+            <small class="hint" id="tb-format-hint">TikTok, Instagram Reels, YouTube Shorts.</small>
+          </section>
+
+          <section class="tb-section">
+            <h3 class="section-label">Image</h3>
+            <p class="hint">Choisissez le moment sur la frise, sous l'aperçu, ou cliquez sur une image proposée.</p>
+            <div class="tb-strip" id="tb-strip" aria-label="Images proposées"></div>
+            <label class="switch-row">
+              <span>Avec les sous-titres <small>Les sous-titres de ce moment, dans le style choisi (module Sous-titres).</small></span>
+              <input type="checkbox" class="switch" id="tb-subtitles">
+            </label>
+            <div class="field">
+              <span class="field-label" id="tb-fit-label">Cadrage</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="tb-fit-label">
+                <label><input type="radio" name="tb-fit" value="fill" checked><span>Remplir</span></label>
+                <label><input type="radio" name="tb-fit" value="blur"><span>Image entière, fond flou</span></label>
+              </div>
+            </div>
+            <label class="field">
+              <span class="field-row"><span>Agrandir l'image</span><span class="value"><span id="tb-zoom-value">100</span> %</span></span>
+              <input type="range" class="rng" id="tb-zoom" min="100" max="300" step="5" value="100">
+            </label>
+            <div class="tb-line">
+              <small class="hint">Glissez l'image sur l'aperçu pour choisir la partie visible.</small>
+              <button type="button" class="btn quiet small" id="tb-recenter">Recentrer</button>
+            </div>
+          </section>
+
+          <section class="tb-section">
+            <h3 class="section-label">Styles prêts à l'emploi</h3>
+            <div class="tb-styles" id="tb-styles"></div>
+            <div class="tb-line tb-mine-head">
+              <h3 class="section-label">Mes styles</h3>
+              <span class="spacer"></span>
+              <button type="button" class="btn quiet small" id="tb-save-style">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                Enregistrer comme style…
+              </button>
+            </div>
+            <div class="tb-styles" id="tb-mystyles"></div>
+            <p class="hint" id="tb-mystyles-empty">Réglez une miniature à votre goût, puis « Enregistrer comme style… » : vous la retrouverez ici pour vos prochaines vidéos.</p>
+          </section>
+
+          <section class="tb-section">
+            <h3 class="section-label">Texte</h3>
+            <div class="tb-texts" id="tb-texts"></div>
+            <p class="hint">Mettez des mots entre *étoiles* pour les mettre en valeur. Glissez un texte sur l'aperçu pour le déplacer.</p>
+          </section>
+
+          <section class="tb-section">
+            <div class="tb-line">
+              <h3 class="section-label">Retouche de l'image</h3>
+              <span class="spacer"></span>
+              <button type="button" class="btn quiet small" id="tb-filters-reset" title="Revenir aux retouches du style choisi">Réinitialiser</button>
+            </div>
+            <div class="tb-sliders">
+              <label class="field">
+                <span class="field-row"><span>Luminosité</span><span class="value" id="tb-brightness-value">100</span></span>
+                <input type="range" class="rng" id="tb-brightness" min="50" max="150" value="100">
+              </label>
+              <label class="field">
+                <span class="field-row"><span>Contraste</span><span class="value" id="tb-contrast-value">100</span></span>
+                <input type="range" class="rng" id="tb-contrast" min="50" max="150" value="100">
+              </label>
+              <label class="field">
+                <span class="field-row"><span>Couleurs</span><span class="value" id="tb-saturation-value">100</span></span>
+                <input type="range" class="rng" id="tb-saturation" min="0" max="200" value="100">
+              </label>
+              <label class="field">
+                <span class="field-row"><span>Bords assombris</span><span class="value" id="tb-vignette-value">0</span></span>
+                <input type="range" class="rng" id="tb-vignette" min="0" max="100" value="0">
+              </label>
+            </div>
+          </section>
+
+          <section class="tb-section">
+            <h3 class="section-label">Enregistrement</h3>
+            <div class="field">
+              <span class="field-label" id="tb-type-label">Type de fichier</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="tb-type-label">
+                <label><input type="radio" name="tb-type" value="jpg" checked><span>JPG</span></label>
+                <label><input type="radio" name="tb-type" value="png"><span>PNG</span></label>
+              </div>
+              <small class="hint">JPG : léger, accepté partout (YouTube : 2 Mo au plus). PNG : sans aucune perte, plus lourd.</small>
+            </div>
+            <label class="switch-row">
+              <span>Mettre la miniature au tout début de la vidéo <small>Certaines applications (TikTok…) ne laissent choisir comme couverture qu'une image de la vidéo : vous choisirez alors la toute première.</small></span>
+              <input type="checkbox" class="switch" id="tb-intro">
+            </label>
+            <div class="field" id="tb-intro-options" hidden>
+              <span class="field-label" id="tb-intro-label">Durée à l'écran</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="tb-intro-label">
+                <label><input type="radio" name="tb-intro-seconds" value="0" checked><span>Une image</span></label>
+                <label><input type="radio" name="tb-intro-seconds" value="0.5"><span>0,5 s</span></label>
+                <label><input type="radio" name="tb-intro-seconds" value="1"><span>1 s</span></label>
+              </div>
+              <small class="hint" id="tb-intro-hint">Ajoutée quand vous créez la vidéo (module Sous-titres, « Créer la vidéo »). Elle recouvre le tout début de la vidéo, sans rien décaler.</small>
+            </div>
+          </section>
+        </div>
+        <div class="list-foot">
+          <span class="hint" title="L'image choisie, le style et les textes sont gardés avec le projet.">Tout est gardé avec le projet.</span>
+          <span class="spacer"></span>
+          <span class="undo-group">
+            <button type="button" class="icon-btn" id="tb-undo" aria-label="Annuler la dernière modification" title="Annuler (Ctrl+Z)" disabled>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="tb-redo" aria-label="Rétablir la modification annulée" title="Rétablir (Ctrl+Maj+Z)" disabled>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+            </button>
+          </span>
+        </div>
+      </div>
     </main>
   </section>
 
@@ -712,6 +872,26 @@
     </div>
   </dialog>
 
+  <!-- Miniature : nom d'un style enregistré (« Enregistrer comme style… ») -->
+  <dialog class="dialog small" id="tb-style-dialog" aria-labelledby="tb-style-dialog-title">
+    <div class="dialog-head">
+      <h2 id="tb-style-dialog-title">Enregistrer comme style</h2>
+      <button type="button" class="icon-btn" id="tb-style-close" aria-label="Fermer" title="Fermer">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="dialog-content">
+      <p class="hint">Le style garde la mise en page, les polices, les couleurs et les retouches de cette miniature, ainsi que le texte secondaire et l'étiquette. Le titre, lui, change pour chaque vidéo.</p>
+      <input type="text" id="tb-style-name" maxlength="40" placeholder="Mon style" aria-label="Nom du style" spellcheck="false" autocomplete="off">
+      <p class="hint">Un style du même nom est remplacé.</p>
+      <p class="notice error" id="tb-style-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn quiet" id="tb-style-cancel">Annuler</button>
+        <button type="button" class="btn primary" id="tb-style-ok">Enregistrer</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Question avec deux boutons (suppression d'un modèle, nouveau découpage…) -->
   <dialog class="dialog small confirm" id="confirm-dialog" aria-labelledby="confirm-title">
     <div class="dialog-content">
@@ -731,10 +911,12 @@
   <script src="/static/i18n-en-server.js"></script>
   <script src="/static/i18n-en-studio.js"></script>
   <script src="/static/i18n-en-review.js"></script>
+  <script src="/static/i18n-en-thumbnail.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/studio.js"></script>
   <script src="/static/review.js"></script>
   <script src="/static/transcript.js"></script>
+  <script src="/static/thumbnail.js"></script>
   <script src="/static/frame.js"></script>
 </body>
 </html>

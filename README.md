@@ -4,8 +4,9 @@
 
 ShortForge est un atelier pour vos vidéos courtes, qui fonctionne entièrement sur votre
 ordinateur. Chaque outil est un **module** : aujourd'hui **Sous-titres** (incrustés dans la
-vidéo) et **Transcription** (le texte en Texte, Word, Dialogue ou .srt). D'autres modules
-arriveront petit à petit : voix sans hésitations, musique de fond, filtres, miniature.
+vidéo), **Transcription** (le texte en Texte, Word, Dialogue ou .srt) et **Miniature** (l'image
+de couverture de la vidéo). D'autres modules arriveront petit à petit : voix sans
+hésitations, musique de fond, filtres.
 
 Transformez un fichier **audio ou vidéo** en texte, directement sur votre ordinateur.
 Rien n'est envoyé sur Internet : la transcription est faite par un modèle **Whisper**
@@ -28,6 +29,10 @@ Ce que l'application sait faire :
   chaque sous-titre apparaît en « pop », avec des styles prêts à l'emploi. Vous corrigez
   le texte (directement sur la vidéo si vous voulez), vous choisissez le style, et
   l'application crée la vidéo finale, en qualité identique à l'original ;
+- **créer la miniature de la vidéo** (sa couverture), façon TikTok : vous choisissez une
+  image de la vidéo (ou une image proposée), un style prêt à l'emploi ou un des vôtres, et
+  votre titre (proposé d'après la transcription), en vertical 9:16 ou en horizontal 16:9 ;
+  la miniature peut aussi être placée au tout début de la vidéo ;
 - **distinguer les personnes** qui parlent (Personne 1, Personne 2…), et vous laisser
   les renommer (« Marie », « Paul »…) ;
 - **signaler les mots douteux** (mal entendus, noms propres incertains, mots répétés) :
@@ -109,7 +114,7 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
    là où il est, sans copie : la transcription pourra être rouverte plus tard avec sa vidéo,
    tant que le fichier n'a pas été déplacé.
 3. Choisissez la **langue** (ou laissez « Détection automatique »). Si vos fichiers
-   contiennent des noms propres rares, ajoutez-les au **Lexique** (voir la partie 5).
+   contiennent des noms propres rares, ajoutez-les au **Lexique** (voir la partie 6).
    Pour obtenir le texte **en anglais** (une interview en espagnol, par exemple), activez
    **« Traduire en anglais »** : Whisper traduit pendant la transcription, et le texte, les
    sous-titres et les exports sont en anglais. *Whisper Large V3 Turbo* ne sait pas traduire :
@@ -120,14 +125,15 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 5. Cliquez sur **Lancer la transcription** et patientez. L'écran montre l'avancement, les
    grandes étapes (lecture, modèle, transcription, pauses, personnes), le temps écoulé,
    une estimation du temps restant, et ce qui fait le calcul (processeur, carte graphique
-   NVIDIA ou puce Apple : voir la partie 7). Vous pouvez faire autre chose pendant ce temps : un
+   NVIDIA ou puce Apple : voir la partie 8). Vous pouvez faire autre chose pendant ce temps : un
    son vous prévient quand c'est terminé, et une notification si la fenêtre n'est pas au
    premier plan (réglage **« Prévenir quand c'est terminé »**). L'ordinateur ne se met pas
    en veille pendant le calcul, et l'application demande confirmation si vous la fermez
    avant la fin.
 6. Une fois terminé :
    - pour une **vidéo**, le studio s'ouvre sur le module **Sous-titres** (voir la partie 4).
-     Le module **Transcription**, dans la colonne de gauche, exporte le texte ;
+     Le module **Transcription**, dans la colonne de gauche, exporte le texte, et le module
+     **Miniature** crée l'image de couverture (voir la partie 5) ;
    - pour un **fichier audio**, le lecteur (la forme d'onde du son, avec un trait de couleur
      par personne) s'affiche au-dessus du **texte cliquable** : le mot prononcé se surligne
      pendant la lecture ; un clic sur un mot (ou sur l'horaire d'un paragraphe) va à ce
@@ -138,7 +144,7 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
      rétablissent chaque correction. L'export du texte (module **Transcription**) est à
      droite, avec un aperçu du fichier replié dessous (« Aperçu du fichier exporté »).
 
-   Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 5),
+   Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 6),
    et la loupe en haut à gauche (ou **Ctrl+F**) cherche un mot ou une phrase dans le texte :
    chaque passage trouvé est affiché avec son horaire, cliquez dessus (ou Entrée) pour y
    aller.
@@ -175,7 +181,7 @@ partie « Application ») pour ne plus le faire.
 **Projets récents.** Le texte de chaque transcription est gardé sur votre ordinateur
 (les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Ouvrir une
 transcription affiche à nouveau le texte, les mots à vérifier, les noms des personnes, les
-sous-titres corrigés (avec leurs mots en couleur et le style choisi) et les exports, sans
+sous-titres corrigés (avec leurs mots en couleur et le style choisi), la miniature et les exports, sans
 refaire le calcul. Une transcription faite dans la fenêtre de l'application retrouve aussi
 son fichier audio ou vidéo, tant qu'il n'a pas été déplacé ni supprimé (l'application n'en
 fait pas de copie ; la liste indique « fichier déplacé » sinon). Un fichier envoyé depuis un
@@ -253,6 +259,8 @@ colonne des modules, puis la vidéo, et à droite les réglages du module choisi
   est créée bien plus vite, pour une qualité équivalente. Si la carte graphique ne répond
   pas, la vidéo est créée par le processeur et l'application le signale. Les vidéos ProRes
   et 10 bits sont toujours créées par le processeur.
+  Juste dessous, **« Miniature au tout début de la vidéo »** place la miniature sur les
+  toutes premières images (voir la partie 5).
 
 
 Cliquez ensuite sur **« Créer la vidéo »** (en haut à droite), puis sur **« Enregistrer la vidéo »**. La vidéo
@@ -265,7 +273,60 @@ son vous prévient quand la vidéo est prête. Vous pouvez revenir à l'accueil 
 depuis « Projets récents », vous retrouvez son avancement ou le bouton pour
 l'enregistrer.
 
-## 5. Mots à vérifier et lexique
+## 5. Miniature de la vidéo
+
+La miniature est l'image qui donne envie de regarder la vidéo : la « couverture » sur TikTok,
+la vignette sur YouTube. Dans le studio d'une vidéo, choisissez le module **Miniature**, dans
+la colonne de gauche : l'aperçu de la miniature prend la place de la vidéo.
+
+- **Format** : **Vertical 9:16** (TikTok, Instagram Reels, YouTube Shorts) ou
+  **Horizontal 16:9** (YouTube). Vous pouvez faire les deux : chaque format garde la place
+  de ses textes.
+- **Image** : choisissez le moment sur la frise, sous l'aperçu (les boutons ‹ › ou les
+  touches **,** et **.** avancent image par image), ou cliquez sur une **image proposée** :
+  l'application repère des images nettes, bien éclairées et colorées, réparties dans la
+  vidéo (la « Conseillée » est prise d'office la première fois). **« Avec les
+  sous-titres »** montre les sous-titres de ce moment, dans leur style. Si l'image n'a pas la
+  forme du format (une vidéo verticale en 16:9, par exemple), **« Remplir »** la recadre et
+  **« Image entière, fond flou »** la montre en entier sur un fond flou. **« Agrandir
+  l'image »** zoome ; glissez l'image sur l'aperçu pour choisir la partie visible.
+- **Styles prêts à l'emploi** : *Gros titre*, *Bandeau*, *Citation*, *Minimal*, *Surligneur*,
+  *Néon*, *BD* et *Cadre*. Chaque vignette montre le style posé sur votre image, avec votre
+  titre ; un clic l'applique. Un style, c'est une mise en page (dégradé sombre, bandeau,
+  cadre…), des polices, des couleurs et des retouches de l'image.
+- **Texte** : le titre est proposé d'après la transcription (en général la phrase
+  d'accroche) ; **« Proposer un titre »** passe à une autre phrase. Écrivez ce que vous
+  voulez, sur plusieurs lignes si besoin. Mettez des mots **entre étoiles** pour les mettre en
+  valeur : `Comment *doubler* ses ventes` (en couleur, ou sur un fond de couleur selon le
+  style). Selon le style, un **texte secondaire** et une **étiquette** (« Nouveau »,
+  « Partie 1 ») s'ajoutent. Pour chaque texte : police, taille, couleurs, majuscules.
+  **Glissez un texte sur l'aperçu** pour le déplacer ; un double-clic dessus va à son champ.
+- **Retouche de l'image** : luminosité, contraste, couleurs, bords assombris.
+- **Repères** (sous l'aperçu) : en vertical, le haut et le bas sont assombris : ils dépassent
+  de la **grille du profil** (TikTok et Instagram y montrent la couverture en 3:4), gardez
+  votre titre entre les deux. En horizontal, l'emplacement de la durée affichée par YouTube.
+  Les repères n'apparaissent jamais dans l'image enregistrée.
+- **Mes styles** : **« Enregistrer comme style… »** garde votre mise en page, vos polices,
+  vos couleurs et vos retouches (avec le texte secondaire et l'étiquette, mais pas le titre)
+  pour vos prochaines vidéos. Un style du même nom est remplacé ; la corbeille, sur sa
+  vignette, le supprime.
+
+Cliquez sur **« Enregistrer la miniature »** (en haut à droite) : l'image est créée en pleine
+qualité (1080 × 1920 en vertical, 1920 × 1080 en horizontal), en **JPG** (léger, accepté
+partout ; YouTube demande 2 Mo au plus) ou en **PNG** (sans aucune perte). Les flèches en bas
+(ou **Ctrl+Z** / **Ctrl+Maj+Z**) annulent et rétablissent chaque modification. Tout est gardé
+avec le projet : en le rouvrant, vous retrouvez votre miniature.
+
+**La miniature au tout début de la vidéo.** Certaines applications (TikTok notamment) ne
+laissent choisir comme couverture qu'une image de la vidéo. Activez **« Mettre la miniature
+au tout début de la vidéo »** (en bas du module Miniature, ou dans l'onglet Style du module
+Sous-titres) : quand vous cliquez sur **« Créer la vidéo »**, la miniature recouvre les toutes
+premières images (une seule image, 0,5 s ou 1 s). Rien n'est décalé : le son, les
+sous-titres et la durée restent ceux de la vidéo. Dans l'application, choisissez ensuite la
+toute première image comme couverture. La miniature est mise au format de la vidéo (les
+textes reprennent leur place pour ce format).
+
+## 6. Mots à vérifier et lexique
 
 Whisper se trompe parfois, surtout sur les noms propres qu'il ne connaît pas :
 « Hotuarii » peut devenir « Hotu Ali ». L'application repère les mots douteux et les
@@ -310,7 +371,7 @@ Mettez seulement des mots rares : une liste trop longue peut gêner Whisper. Le 
 enregistré sur votre ordinateur, dans le fichier `lexique.json` du dossier des données de
 l'application (`%LOCALAPPDATA%\ShortForge` sous Windows).
 
-## 6. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
+## 7. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
 
 1. Dans l'application, choisissez **Sous-titres** dans l'export du texte (module
    **Transcription**), réglez le nombre
@@ -335,7 +396,7 @@ finir par un petit mot qui annonce la suite (« de », « la », « et », « po
 de préférence après une virgule. Les mots avec une apostrophe ou un trait d'union
 (« s'est », « aujourd'hui », « peut-être ») ne sont jamais coupés.
 
-## 7. Bon à savoir
+## 8. Bon à savoir
 
 - **La fenêtre** (Windows) n'a pas de barre de titre : pour la déplacer, faites glisser
   le haut de la fenêtre ; double-cliquez dessus pour l'agrandir. Les boutons réduire,
@@ -363,8 +424,9 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   pendant une transcription qui l'utilise).
 - **Où est l'historique ?** Dans le dossier `historique` des données de l'application
   (`%LOCALAPPDATA%\ShortForge` sous Windows), un fichier par transcription. Il contient
-  le texte, les sous-titres corrigés, le style et l'emplacement du fichier d'origine, mais
-  pas le son ni la vidéo.
+  le texte, les sous-titres corrigés, le style, les réglages de la miniature et l'emplacement
+  du fichier d'origine, mais pas le son ni la vidéo. Vos styles de miniature sont dans le
+  fichier `styles-miniature.json` du même dossier de données.
 - **Mise en veille** : l'ordinateur ne se met pas en veille pendant une transcription, la
   création d'une vidéo ou le téléchargement d'un modèle (l'écran, lui, peut s'éteindre).
 - **Fermer pendant un calcul** : l'application demande confirmation ; le calcul en cours
@@ -376,7 +438,7 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   fois que vous activez « Distinguer les personnes ». Elle fonctionne mieux quand les voix sont
   bien distinctes et que les personnes ne parlent pas en même temps.
 
-## 8. En cas de problème
+## 9. En cas de problème
 
 - **« Python est introuvable »** : installez Python 3.12 (voir plus haut). Sur Windows,
   pensez à cocher « Add python.exe to PATH ».
@@ -431,6 +493,11 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   Bangers, Luckiest Guy, Bebas Neue, Lilita One, Permanent Marker. L'interface utilise
   Geist et Geist Mono (même dossier). Pour ajouter une police : la copier dans ce dossier
   avec sa licence, l'ajouter dans `outils/mesurer_polices.py`, puis lancer ce script.
+- **Miniature** : dessinée par la page elle-même, sur un *canvas* (une zone de dessin) : ce
+  que vous voyez est exactement l'image enregistrée. L'image de la vidéo est lue par FFmpeg
+  en pleine qualité (avec les sous-titres si demandé) ; les images proposées sont choisies
+  avec [PyAV](https://pyav.org) d'après leur netteté, leur éclairage et leurs couleurs. La
+  miniature posée au début de la vidéo est ajoutée par FFmpeg au moment de créer la vidéo.
 - **Interface** : une page web servie uniquement sur votre ordinateur (`127.0.0.1`), elle n'est
   pas accessible depuis le réseau. Elle s'affiche dans une fenêtre de l'ordinateur grâce à
   [pywebview](https://pywebview.flowrl.com) (Edge WebView2 sous Windows, WebKit sur Mac).
@@ -446,14 +513,15 @@ Organisation du code (dossier `autotranscript/`) :
 | `diarize.py` | Séparation des voix |
 | `transcript.py` | Mots, personnes, répliques et paragraphes |
 | `review.py` | Mots à vérifier, corrections, lexique et recherche dans le texte |
-| `history.py` | Historique des transcriptions (texte, sous-titres corrigés, style et emplacement du fichier, gardés sur l'ordinateur) |
+| `history.py` | Historique des transcriptions (texte, sous-titres corrigés, style, miniature et emplacement du fichier, gardés sur l'ordinateur) |
 | `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt`, découpage en sous-titres |
 | `subtitles.py` | Style et effets des sous-titres incrustés, fichier `.ass` |
 | `fonts.py` | Polices des sous-titres et largeur du texte |
-| `video.py` | Analyse de la vidéo, aperçu exact, création de la vidéo sous-titrée (processeur ou carte graphique) |
+| `thumbnail.py` | Miniature : styles prêts à l'emploi et styles enregistrés, vérification des réglages, images et titres proposés |
+| `video.py` | Analyse de la vidéo, aperçu exact, image pour la miniature, création de la vidéo sous-titrée (processeur ou carte graphique, miniature au début) |
 | `awake.py` | Empêche la mise en veille pendant un calcul |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan, file d'attente (une transcription à la fois, dans l'ordre) |
-| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `frame.js` : boutons et bords de la fenêtre) |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `frame.js` : boutons et bords de la fenêtre) |
 | `static/i18n.js`, `static/i18n-en*.js` | Interface en anglais : le texte français sert de clé dans les dictionnaires anglais (`tr("…")` dans les scripts ; les textes de `index.html` sont traduits au démarrage). Un texte ajouté à l'interface doit avoir sa traduction (le test `tests/test_i18n.py` le vérifie) |
 | `i18n.py` | Langue de l'interface côté Python : textes des fichiers exportés et des fenêtres de l'ordinateur |
 | `updates.py` | Recherche d'une nouvelle version publiée sur GitHub |

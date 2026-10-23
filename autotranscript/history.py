@@ -9,7 +9,7 @@ Chaque transcription est rangée dans le dossier « historique » des données d
 l'application (« <id>.json »), et le fichier « index.json » en garde la liste.
 
 Avec le texte sont gardés : les noms des personnes, les sous-titres corrigés à
-la main et le style choisi (pour retrouver le travail en cours), et le chemin
+la main, le style choisi et la miniature (pour retrouver le travail en cours), et le chemin
 du fichier d'origine quand il a été lu directement là où il est : s'il n'a pas
 bougé, la transcription rouverte retrouve sa vidéo.
 """
@@ -29,7 +29,7 @@ from .subtitles import cue_to_json
 from .transcript import Transcript, Word
 
 MAX_ENTRIES = 30
-VERSION = 2  # 2 : sous-titres corrigés, style et chemin du fichier d'origine
+VERSION = 3  # 2 : sous-titres corrigés, style et chemin du fichier d'origine ; 3 : miniature
 
 _lock = threading.Lock()
 
@@ -155,6 +155,7 @@ def save(job) -> None:
         # Sous-titres corrigés à la main (None : aucun, ils sont recréés à l'ouverture).
         "cues": [cue_to_json(c) for c in job.cues] if job.cues is not None else None,
         "style": job.style,
+        "thumbnail": job.thumbnail,  # réglages de la miniature (None : pas encore faite)
         "transcript": transcript_to_dict(job.transcript),
     }
     with _lock:
