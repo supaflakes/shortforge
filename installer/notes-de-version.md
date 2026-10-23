@@ -1,17 +1,24 @@
-## Nouveautés de la version 3.0.0
+## Nouveautés de la version 3.1.0
 
-- **Auto Transcript devient ShortForge.** L'application va accueillir d'autres outils pour
-  les vidéos courtes. Installez simplement ShortForge : il remplace Auto Transcript et garde
-  vos modèles déjà téléchargés, vos projets récents, votre lexique et vos réglages.
-- **Studio à modules** : une colonne à gauche, un bouton par outil. Pour une vidéo,
-  **Sous-titres** (texte et style, comme avant) et **Transcription** (l'export du texte en
-  Texte, Word, Dialogue ou .srt, qui remplace la fenêtre « Exporter le texte ») ; pour un
-  fichier audio, Transcription. D'autres modules arriveront petit à petit : voix sans
-  hésitations, musique de fond, filtres, miniature.
-- « Transcriptions récentes » devient **« Projets récents »**.
-- Dans une fenêtre étroite, les boutons sous la vidéo ne débordent plus.
-- Et depuis la version 2.10 : un accueil plus lisible (les modèles sont rangés dans
-  « Gérer les modèles… »), et l'accélération NVIDIA proposée quand elle n'est pas installée.
+- **Nouveau module Miniature** : créez l'image de couverture de votre vidéo, façon TikTok.
+  - Choisissez le moment sur la frise (image par image si besoin), ou une des **images
+    proposées** : nettes, bien éclairées et colorées.
+  - **8 styles prêts à l'emploi** (Gros titre, Bandeau, Citation, Minimal, Surligneur, Néon,
+    BD, Cadre), montrés directement sur votre image.
+  - Un **titre proposé** d'après la transcription ; des mots *entre étoiles* mis en valeur ;
+    textes à glisser sur l'aperçu, avec leur police, leur taille et leurs couleurs.
+  - Format **vertical 9:16** (TikTok, Reels, Shorts) ou **horizontal 16:9** (YouTube), avec
+    un fond flou si l'image n'a pas la bonne forme, et des repères pour la grille du profil.
+  - Retouche de l'image (luminosité, contraste, couleurs, bords assombris), et les
+    sous-titres de ce moment si vous le souhaitez.
+  - **Mes styles** : enregistrez vos réglages pour vos prochaines vidéos.
+  - Enregistrement en **JPG ou PNG**, en pleine qualité.
+  - La miniature peut aussi être **placée au tout début de la vidéo** créée : pratique pour
+    la choisir comme couverture dans les applications qui ne proposent qu'une image de la
+    vidéo. Rien n'est décalé (son, sous-titres, durée).
+- La miniature est gardée avec le projet : en le rouvrant, vous la retrouvez.
+- Et depuis la version 3.0 : Auto Transcript devient **ShortForge**, avec son studio à
+  modules (Sous-titres, Transcription, et maintenant Miniature).
 
 ## Installer ShortForge sur Windows
 
