@@ -1,19 +1,16 @@
-## Nouveautés de la version 3.3.0
+## Nouveautés de la version 3.4.0
 
-Des morceaux plus riches dans le module **Musique** :
+Dans le module **Musique** :
 
-- **Plan du morceau** : choisissez les étapes du morceau (*Montée progressive*, *Couplets et
-  refrains*, *Montée et drop*, *Épique*…) ou écrivez les vôtres, pour un morceau qui évolue
-  au lieu de tourner en rond. La musique reste toujours instrumentale.
-- **Morceau de référence** : donnez un fichier audio (ou une vidéo) dont l'IA reprend le son
-  (instruments, mixage, ambiance), sans sa mélodie.
-- **Variantes** : un morceau vous plaît presque ? Le bouton *variante* en crée d'autres
-  versions à partir du même point de départ, très proches ou assez différentes.
-- **Compositeur** : l'application dit maintenant si le « compositeur » (le modèle qui prépare
-  la structure des morceaux) a pu travailler, et sinon pourquoi (pas de carte graphique, ou
-  pas assez de mémoire). Les morceaux créés sans lui sont marqués dans la bibliothèque.
-- Et depuis la version 3.2 : le module **Musique** lui-même, pour créer des morceaux
-  instrumentaux sur votre ordinateur avec l'IA **ACE-Step 1.5**.
+- **Refaire un passage** : un morceau est bon sauf à un endroit ? Choisissez le passage
+  (de 3 secondes à 1 min 30), écoutez-le, et faites-le recréer, éventuellement avec une autre
+  description. Le reste du morceau est gardé tel quel, et l'original reste dans la
+  bibliothèque.
+- **Versions détaillées** : *ACE-Step Détaillée* (carte graphique de 8 Go ou plus) et
+  *ACE-Step XL Détaillée* (16 Go ou plus). Elles font 50 étapes de calcul au lieu de 8 : plus
+  de détails et une description mieux suivie, mais beaucoup plus lentes.
+- Et depuis la version 3.3 : le plan du morceau, le morceau de référence, les variantes, et
+  l'indication du compositeur.
 
 ## Installer ShortForge sur Windows
 
