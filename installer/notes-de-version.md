@@ -1,3 +1,10 @@
+## Correction de la version 3.4.2
+
+- Au lancement, la liste des modèles restait parfois vide (il fallait attendre ou relancer
+  l'application) : la vérification de la carte NVIDIA, lente la première fois, bloquait
+  l'application. Elle se fait maintenant à part : la liste affiche « Chargement des
+  modèles… » le temps qu'il faut, puis les modèles, sans relancer.
+
 ## Correction de la version 3.4.1
 
 - Dans la fenêtre de l'application, **« Enregistrer »** (la vidéo, les sous-titres, le texte,
