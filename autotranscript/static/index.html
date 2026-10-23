@@ -44,6 +44,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7"/><path d="M7 9v6M10 7v10M13 10v4M16 8v8"/></svg>
           <span>ShortForge</span>
         </div>
+        <!-- Module Musique : morceaux instrumentaux créés sur l'ordinateur (music.js) -->
+        <button type="button" class="btn quiet small music-open" id="music-open" title="Créer des morceaux de musique instrumentale pour vos vidéos">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
+          Musique
+        </button>
         <span class="spacer"></span>
         <span class="privacy">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
@@ -164,6 +169,146 @@
           <div class="start">
             <button class="btn primary big" id="start-btn" disabled>Lancer la transcription</button>
             <small class="hint" id="start-hint">Choisissez d'abord un fichier.</small>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- Musique : morceaux instrumentaux créés sur l'ordinateur par ACE-Step, et leur bibliothèque (music.js) -->
+  <section class="view home music" id="music-card" hidden>
+    <main class="home-main">
+      <header class="topbar drag">
+        <button type="button" class="icon-btn raised" id="music-back" aria-label="Retour à l'accueil" title="Retour à l'accueil">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="brand">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7"/><path d="M10 16.5V7.5l7-1.5v9M10 16.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 15a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg>
+          <span>Musique</span>
+        </div>
+        <span class="spacer"></span>
+        <span class="privacy">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          Tout reste sur votre ordinateur
+        </span>
+      </header>
+
+      <!-- Création en cours -->
+      <section class="music-task" id="music-task" aria-live="polite" hidden>
+        <div class="music-task-row">
+          <span class="history-kind current">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>
+          </span>
+          <div class="music-task-text">
+            <div class="history-name" id="music-task-title"></div>
+            <div class="history-meta" id="music-task-stage"></div>
+          </div>
+          <span class="mono faint" id="music-task-percent"></span>
+          <button type="button" class="btn small" id="music-cancel">Annuler</button>
+        </div>
+        <div class="meter"><div id="music-task-bar"></div></div>
+      </section>
+
+      <!-- Bibliothèque : les morceaux créés, rangés dans le dossier Musique de l'ordinateur -->
+      <section class="history music-library" id="music-library" aria-labelledby="music-library-title">
+        <div class="section-head">
+          <h2 id="music-library-title">Bibliothèque</h2>
+          <span class="mono faint" id="music-count"></span>
+          <span class="spacer"></span>
+        </div>
+        <div class="music-tools" id="music-tools" hidden>
+          <label class="music-search">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+            <input type="search" id="music-search" placeholder="Rechercher : titre, style, instrument…" aria-label="Rechercher un morceau" spellcheck="false" autocomplete="off">
+          </label>
+          <label class="chip-check" title="Afficher seulement les favoris">
+            <input type="checkbox" id="music-favorites">
+            <span>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+              Favoris
+            </span>
+          </label>
+          <button type="button" class="btn quiet small" id="music-folder" title="Ouvrir le dossier des morceaux">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            Ouvrir le dossier
+          </button>
+        </div>
+        <ul class="history-list music-list" id="music-list"></ul>
+        <p class="hint music-none" id="music-none" hidden>Aucun morceau ne correspond.</p>
+        <div class="music-empty" id="music-empty" hidden>
+          <span class="dz-icon">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
+          </span>
+          <span class="dz-title">Vos morceaux apparaîtront ici</span>
+          <span class="dz-sub" id="music-empty-ready">Choisissez un style ou décrivez une ambiance, puis cliquez sur « Créer la musique ». Chaque morceau est unique, instrumental, et libre de droits pour vos vidéos.</span>
+          <span class="dz-sub" id="music-empty-setup" hidden>Commencez par télécharger une version du modèle (à droite) : une seule fois, ensuite tout se fait sans Internet. Chaque morceau sera unique, instrumental, et libre de droits pour vos vidéos.</span>
+        </div>
+      </section>
+    </main>
+
+    <aside class="side">
+      <header class="topbar drag edge-right"><h2 class="side-title">Créer un morceau</h2></header>
+      <div class="side-body">
+        <!-- Versions du modèle (ACE-Step), proposées d'après la carte graphique ou la mémoire de l'ordinateur -->
+        <section class="music-setup" id="music-setup" aria-labelledby="music-setup-title" hidden>
+          <div class="section-head">
+            <h3 class="section-label" id="music-setup-title">Versions du modèle</h3>
+          </div>
+          <p class="hint" id="music-setup-intro">La musique est créée sur votre ordinateur par ACE-Step, un modèle gratuit et libre (licence MIT). Choisissez la version à télécharger : une seule suffit.</p>
+          <p class="music-hardware" id="music-hardware"></p>
+          <p class="notice" id="music-blocker" hidden></p>
+          <ul class="model-list" id="music-versions"></ul>
+        </section>
+
+        <div class="settings" id="music-form" hidden>
+          <div class="field">
+            <label class="field-label" for="music-version">Version du modèle</label>
+            <span class="select"><select id="music-version"></select></span>
+            <button type="button" class="link-btn" id="music-versions-btn" aria-expanded="false">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+              Gérer les versions…
+            </button>
+          </div>
+          <div class="field">
+            <span class="field-label" id="music-styles-label">Style</span>
+            <div class="music-styles" id="music-styles" role="group" aria-labelledby="music-styles-label"></div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="music-prompt">Description</label>
+            <textarea id="music-prompt" rows="4" maxlength="500" spellcheck="false" placeholder="Ex. : calm lo-fi beat, soft piano, warm, relaxed"></textarea>
+            <small class="hint">Le style, l'ambiance et les instruments, de préférence en anglais. La musique est toujours instrumentale (sans voix).</small>
+          </div>
+          <div class="field">
+            <span class="field-row"><label for="music-duration">Durée</label><span class="value" id="music-duration-value"></span></span>
+            <input type="range" class="rng" id="music-duration" min="10" max="300" step="5" value="60">
+            <div class="range-scale"><span>10 s</span><span>5 min</span></div>
+          </div>
+          <label class="field">
+            <span class="field-label">Tempo</span>
+            <span class="select"><select id="music-bpm">
+              <option value="">Automatique (selon le style)</option>
+              <option value="70">Lent · 70 BPM</option>
+              <option value="90">Posé · 90 BPM</option>
+              <option value="110">Modéré · 110 BPM</option>
+              <option value="128">Entraînant · 128 BPM</option>
+              <option value="150">Rapide · 150 BPM</option>
+            </select></span>
+          </label>
+          <div class="field">
+            <span class="field-label" id="music-number-label">Nombre de morceaux</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="music-number-label">
+              <label><input type="radio" name="music-number" value="1" checked><span>1</span></label>
+              <label><input type="radio" name="music-number" value="2"><span>2</span></label>
+              <label><input type="radio" name="music-number" value="3"><span>3</span></label>
+              <label><input type="radio" name="music-number" value="5"><span>5</span></label>
+              <label><input type="radio" name="music-number" value="10"><span>10</span></label>
+            </div>
+            <small class="hint">Avec la même description, chaque morceau est différent : pratique pour choisir, ou pour remplir votre bibliothèque.</small>
+          </div>
+          <p class="notice" id="music-notice" hidden></p>
+          <div class="start">
+            <button type="button" class="btn primary big" id="music-start" disabled>Créer la musique</button>
+            <small class="hint" id="music-start-hint"></small>
           </div>
         </div>
       </div>
@@ -894,11 +1039,13 @@
   <script src="/static/i18n-en-studio.js"></script>
   <script src="/static/i18n-en-review.js"></script>
   <script src="/static/i18n-en-thumbnail.js"></script>
+  <script src="/static/i18n-en-music.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/studio.js"></script>
   <script src="/static/review.js"></script>
   <script src="/static/transcript.js"></script>
   <script src="/static/thumbnail.js"></script>
+  <script src="/static/music.js"></script>
   <script src="/static/frame.js"></script>
 </body>
 </html>

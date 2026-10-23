@@ -1,0 +1,161 @@
+"use strict";
+// Interface en anglais : module Musique (music.js, son écran dans index.html, messages de music*.py).
+Object.assign(I18N.en, {
+  // Accueil et en-tête
+  "Musique": "Music",
+  "Créer des morceaux de musique instrumentale pour vos vidéos": "Create instrumental music tracks for your videos",
+  "Retour à l'accueil": "Back to home",
+
+  // Création en cours
+  "Création du morceau": "Creating the track",
+  "Création du morceau {index} sur {count}": "Creating track {index} of {count}",
+  "Chargement du modèle…": "Loading the model…",
+  "(la première fois, une minute ou plus)": "(the first time, a minute or more)",
+  "Composition…": "Composing…",
+  "Création du son…": "Creating the sound…",
+  "Finition…": "Finishing…",
+  "Musique prête": "Music ready",
+  "{n} morceau créé.": "{n} track created.",
+  "{n} morceaux créés.": "{n} tracks created.",
+  "Création annulée : {n} morceau a été gardé.": "Creation canceled: {n} track was kept.",
+  "Création annulée : {n} morceaux ont été gardés.": "Creation canceled: {n} tracks were kept.",
+
+  // Bibliothèque
+  "Bibliothèque": "Library",
+  "{n} morceau": "{n} track",
+  "{n} morceaux": "{n} tracks",
+  "Rechercher : titre, style, instrument…": "Search: title, style, instrument…",
+  "Rechercher un morceau": "Search for a track",
+  "Afficher seulement les favoris": "Show favorites only",
+  "Favoris": "Favorites",
+  "Ouvrir le dossier des morceaux": "Open the tracks folder",
+  "Ouvrir le dossier": "Open folder",
+  "Aucun morceau ne correspond.": "No matching track.",
+  "Vos morceaux apparaîtront ici": "Your tracks will appear here",
+  "Choisissez un style ou décrivez une ambiance, puis cliquez sur « Créer la musique ». Chaque morceau est unique, instrumental, et libre de droits pour vos vidéos.":
+    "Choose a style or describe a mood, then click “Create music”. Each track is unique, instrumental, and royalty-free for your videos.",
+  "Commencez par télécharger une version du modèle (à droite) : une seule fois, ensuite tout se fait sans Internet. Chaque morceau sera unique, instrumental, et libre de droits pour vos vidéos.":
+    "Start by downloading a version of the model (on the right): only once, then everything works without the internet. Each track will be unique, instrumental, and royalty-free for your videos.",
+  "Écouter": "Play",
+  "Pause": "Pause",
+  "Ajouter aux favoris": "Add to favorites",
+  "Retirer des favoris": "Remove from favorites",
+  "Renommer": "Rename",
+  "Nouveau titre": "New title",
+  "Enregistrer une copie…": "Save a copy…",
+  "Supprimer « {name} »": "Delete “{name}”",
+  "Supprimer « {name} » ?": "Delete “{name}”?",
+  "Le fichier sera supprimé de l'ordinateur.": "The file will be deleted from the computer.",
+  "Aller à ce moment": "Go to this point",
+  "Ce morceau ne peut pas être lu.": "This track can't be played.",
+  "Les morceaux sont dans : {folder}": "The tracks are in: {folder}",
+
+  // Versions du modèle
+  "Créer un morceau": "Create a track",
+  "Versions du modèle": "Model versions",
+  "La musique est créée sur votre ordinateur par ACE-Step, un modèle gratuit et libre (licence MIT). Choisissez la version à télécharger : une seule suffit.":
+    "Music is created on your computer by ACE-Step, a free and open model (MIT license). Choose the version to download: one is enough.",
+  "Votre ordinateur : {name}, {memory} Go de mémoire graphique.": "Your computer: {name}, {memory} GB of graphics memory.",
+  "Votre ordinateur : Mac à puce Apple ({memory} Go utilisables pour la musique).":
+    "Your computer: Mac with Apple silicon ({memory} GB usable for music).",
+  "Votre ordinateur : pas de carte graphique adaptée, la musique sera créée par le processeur (lent).":
+    "Your computer: no suitable graphics card, music will be created by the processor (slow).",
+  "Conseillée pour cet ordinateur": "Recommended for this computer",
+  "Installée": "Installed",
+  "Supprimer cette version": "Delete this version",
+  "Supprimer la version {name}": "Delete version {name}",
+  "Supprimer la version « {name} » ?": "Delete version “{name}”?",
+  "Il faudra la télécharger à nouveau pour l'utiliser. Les morceaux déjà créés sont gardés.":
+    "You'll need to download it again to use it. Tracks already created are kept.",
+  "C'est la seule version installée : le moteur de calcul est supprimé aussi. Les morceaux déjà créés sont gardés.":
+    "This is the only installed version: the computing engine is deleted too. Tracks already created are kept.",
+  "{size} à télécharger": "{size} to download",
+  "Télécharger {name} ?": "Download {name}?",
+  "Environ {size} à télécharger, une seule fois. Ensuite, la musique se crée sans Internet.":
+    "About {size} to download, only once. After that, music is created without the internet.",
+  "Rapide, avec un très bon son. Convient à la plupart des ordinateurs.": "Fast, with very good sound. Suits most computers.",
+  "Un modèle deux fois plus gros : un son plus riche et plus précis.": "A model twice as big: richer, more precise sound.",
+  "La meilleure qualité : un compositeur plus puissant, des morceaux mieux construits.":
+    "The best quality: a more powerful composer, better-structured tracks.",
+  "Sans carte graphique adaptée, la musique est créée par le processeur : comptez plusieurs minutes par morceau.":
+    "Without a suitable graphics card, music is created by the processor: expect several minutes per track.",
+  "Trop lourde pour cet ordinateur.": "Too heavy for this computer.",
+  "Gérer les versions…": "Manage versions…",
+
+  // Demande
+  "Version du modèle": "Model version",
+  "Style": "Style",
+  "Description": "Description",
+  "Ex. : calm lo-fi beat, soft piano, warm, relaxed": "E.g.: calm lo-fi beat, soft piano, warm, relaxed",
+  "Le style, l'ambiance et les instruments, de préférence en anglais. La musique est toujours instrumentale (sans voix).":
+    "The style, mood and instruments, preferably in English. The music is always instrumental (no vocals).",
+  "Durée": "Duration",
+  "10 s": "10 s",
+  "5 min": "5 min",
+  "Tempo": "Tempo",
+  "Automatique (selon le style)": "Automatic (based on the style)",
+  "Lent · 70 BPM": "Slow · 70 BPM",
+  "Posé · 90 BPM": "Relaxed · 90 BPM",
+  "Modéré · 110 BPM": "Moderate · 110 BPM",
+  "Entraînant · 128 BPM": "Upbeat · 128 BPM",
+  "Rapide · 150 BPM": "Fast · 150 BPM",
+  "Nombre de morceaux": "Number of tracks",
+  "Avec la même description, chaque morceau est différent : pratique pour choisir, ou pour remplir votre bibliothèque.":
+    "With the same description, each track is different: handy to pick one, or to fill your library.",
+  "Créer la musique": "Create music",
+  "Créer {n} morceaux": "Create {n} tracks",
+  "Une création est en cours.": "A creation is in progress.",
+  "Attendez la fin du téléchargement.": "Wait for the download to finish.",
+  "Choisissez un style ou écrivez une description.": "Choose a style or write a description.",
+
+  // Styles proposés
+  "Lo-fi chill": "Lo-fi chill",
+  "Pop joyeuse": "Happy pop",
+  "Cinématique épique": "Epic cinematic",
+  "Électro / EDM": "Electro / EDM",
+  "Hip-hop / Trap": "Hip-hop / Trap",
+  "Acoustique douce": "Soft acoustic",
+  "Ambiance calme": "Calm ambient",
+  "Motivant": "Uplifting",
+  "Suspense": "Suspense",
+  "Rock énergique": "Energetic rock",
+  "Jazz lounge": "Jazz lounge",
+  "Funk groovy": "Groovy funk",
+
+  // Messages de l'application (music.py, music_generation.py, server.py)
+  "Il faut un Mac à puce Apple (M1 ou plus récent).": "You need a Mac with Apple silicon (M1 or later).",
+  "Cet ordinateur n'est pas pris en charge.": "This computer isn't supported.",
+  "Il faut une carte graphique NVIDIA (4 Go de mémoire ou plus), un Mac à puce Apple, ou au moins 16 Go de mémoire vive.":
+    "You need an NVIDIA graphics card (4 GB of memory or more), a Mac with Apple silicon, or at least 16 GB of RAM.",
+  "La musique a besoin de Python 3.11 ou 3.12 (ici : Python {version}). Installez Python 3.12, supprimez le dossier « .venv » de l'application, puis relancez-la.":
+    "Music needs Python 3.11 or 3.12 (here: Python {version}). Install Python 3.12, delete the app's “.venv” folder, then restart it.",
+  "L'outil d'installation pip est introuvable : réinstallez l'application.": "The pip installer can't be found: reinstall the app.",
+  "Cette version est trop lourde pour cet ordinateur.": "This version is too heavy for this computer.",
+  "Une autre version de la musique est en cours de téléchargement.": "Another music version is being downloaded.",
+  "Impossible de télécharger le moteur de musique. Vérifiez votre connexion Internet et réessayez.":
+    "Can't download the music engine. Check your internet connection and try again.",
+  "L'installation du moteur de musique a échoué ({detail}).": "Installing the music engine failed ({detail}).",
+  "Le code d'ACE-Step téléchargé est incomplet : réessayez.": "The downloaded ACE-Step code is incomplete: try again.",
+  "Le dépôt {repo} ne contient pas le modèle attendu.": "The {repo} repository doesn't contain the expected model.",
+  "Version inconnue.": "Unknown version.",
+  "Une création de musique est en cours : attendez la fin ou annulez-la.": "Music is being created: wait for it to finish or cancel it.",
+  "Une création de musique est déjà en cours.": "Music is already being created.",
+  "Attendez la fin du téléchargement de la musique.": "Wait for the music download to finish.",
+  "Choisissez une version du modèle de musique.": "Choose a version of the music model.",
+  "La version {name} n'est pas installée.": "Version {name} isn't installed.",
+  "Décrivez la musique, ou choisissez un style.": "Describe the music, or choose a style.",
+  "Durée invalide.": "Invalid duration.",
+  "Le tempo doit être entre 30 et 300 BPM.": "The tempo must be between 30 and 300 BPM.",
+  "Le nombre de morceaux doit être entre 1 et {max}.": "The number of tracks must be between 1 and {max}.",
+  "Demande invalide.": "Invalid request.",
+  "La création de musique s'est arrêtée (mémoire insuffisante ?). Essayez une durée plus courte ou une version plus légère.":
+    "Music creation stopped (not enough memory?). Try a shorter duration or a lighter version.",
+  "Le modèle de musique n'a pas pu être chargé : {detail}": "The music model couldn't be loaded: {detail}",
+  "Le modèle de musique n'a pas pu être chargé.": "The music model couldn't be loaded.",
+  "La création du morceau a échoué : {detail}": "Creating the track failed: {detail}",
+  "La création de musique a échoué : {detail}": "Music creation failed: {detail}",
+  "Le morceau créé est introuvable.": "The created track can't be found.",
+  "Ce morceau n'existe plus.": "This track no longer exists.",
+  "Modification impossible : {detail}": "Can't change it: {detail}",
+  "Le fichier est utilisé par un autre logiciel : fermez-le, puis réessayez.": "The file is used by another program: close it, then try again.",
+});

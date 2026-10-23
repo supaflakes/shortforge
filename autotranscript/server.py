@@ -22,7 +22,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, acceleration, history, i18n, models, review, subtitles, thumbnail, video
+from . import (__version__, acceleration, history, i18n, models, music, music_generation, music_library, review,
+               subtitles, thumbnail, video)
 
 from .exporters import (
     FORMATS,
@@ -47,6 +48,14 @@ PREVIEW_CHARS = 20000
 
 downloads = models.DownloadManager()
 jobs = JobManager(downloads)
+music_downloads = music.MusicDownloads()
+music_maker = music_generation.MusicGenerator(music_downloads)
+
+
+def busy_with() -> str | None:
+    """Ce qui est en cours (transcription, vidéo, musique), en une phrase :
+    pour demander confirmation avant de fermer l'application."""
+    return jobs.busy_with() or music_maker.busy_with()
 
 
 def _error(message: str, status: int = 400) -> JSONResponse:
@@ -971,6 +980,132 @@ async def thumbnail_image(request: Request) -> Response:
 
 
 # --------------------------------------------------------------------------
+# Musique : versions du modèle, création des morceaux, bibliothèque
+# --------------------------------------------------------------------------
+
+
+def _music_state() -> dict:
+    task = music_maker.task
+    return {
+        **music_downloads.describe(),
+        "styles": music_library.styles(),
+        "tracks": music_library.list_tracks(),
+        "folder": str(music_library.library_dir()),
+        "task": task.to_dict() if task is not None else None,
+        "limits": {"duration": [music_generation.MIN_DURATION, music_generation.MAX_DURATION],
+                   "count": music_generation.MAX_COUNT, "prompt": music_generation.MAX_PROMPT},
+    }
+
+
+async def music_state(request: Request) -> Response:
+    return JSONResponse(await run_in_threadpool(_music_state))
+
+
+def _version_id(request: Request) -> str:
+    version_id = request.path_params["version_id"]
+    music.get_version(version_id)  # KeyError si inconnue
+    return version_id
+
+
+async def download_music_version(request: Request) -> Response:
+    if music_maker.busy():
+        return _error("Une création de musique est en cours : attendez la fin ou annulez-la.", 409)
+    music_maker.stop_worker()  # le moteur peut être mis à jour : il ne doit plus servir
+    try:
+        music_downloads.start(_version_id(request))
+    except KeyError:
+        return _error("Version inconnue.", 404)
+    except music.MusicBusy as exc:
+        return _error(str(exc), 409)
+    except music.MusicError as exc:
+        return _error(str(exc))
+    return JSONResponse({"ok": True})
+
+
+async def cancel_music_download(request: Request) -> Response:
+    try:
+        music_downloads.cancel(_version_id(request))
+    except KeyError:
+        return _error("Version inconnue.", 404)
+    return JSONResponse({"ok": True})
+
+
+async def delete_music_version(request: Request) -> Response:
+    try:
+        version_id = _version_id(request)
+    except KeyError:
+        return _error("Version inconnue.", 404)
+    if music_maker.busy():
+        return _error("Une création de musique est en cours : attendez la fin ou annulez-la.", 409)
+    music_maker.stop_worker()  # les fichiers du modèle ne doivent plus être ouverts
+    await run_in_threadpool(music_downloads.delete, version_id)
+    return JSONResponse({"ok": True})
+
+
+async def start_music(request: Request) -> Response:
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("Demande invalide.")
+        task = music_maker.start(body, _lang(request))
+    except music.MusicBusy as exc:
+        return _error(str(exc), 409)
+    except (music.MusicError, ValueError) as exc:
+        return _error(str(exc))
+    return JSONResponse(task.to_dict())
+
+
+async def music_task(request: Request) -> Response:
+    task = music_maker.task
+    return JSONResponse(task.to_dict() if task is not None else None)
+
+
+async def cancel_music(request: Request) -> Response:
+    music_maker.cancel()
+    return JSONResponse({"ok": True})
+
+
+async def list_music_tracks(request: Request) -> Response:
+    return JSONResponse(await run_in_threadpool(music_library.list_tracks))
+
+
+async def update_music_track(request: Request) -> Response:
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("demande invalide")
+        title = body.get("title")
+        favorite = body.get("favorite")
+        if title is not None and not isinstance(title, str):
+            raise ValueError("titre invalide")
+        if favorite is not None and not isinstance(favorite, bool):
+            raise ValueError("favori invalide")
+        track = await run_in_threadpool(music_library.update_track, request.path_params["track_id"], title, favorite)
+    except KeyError:
+        return _error("Ce morceau n'existe plus.", 404)
+    except ValueError as exc:
+        return _error(f"Modification impossible : {exc}")
+    return JSONResponse(track)
+
+
+async def delete_music_track(request: Request) -> Response:
+    try:
+        await run_in_threadpool(music_library.delete_track, request.path_params["track_id"])
+    except KeyError:
+        return _error("Ce morceau n'existe plus.", 404)
+    except OSError:
+        return _error("Le fichier est utilisé par un autre logiciel : fermez-le, puis réessayez.", 409)
+    return JSONResponse({"ok": True})
+
+
+async def music_track_audio(request: Request) -> Response:
+    track = await run_in_threadpool(music_library.get_track, request.path_params["track_id"])
+    if track is None:
+        return _error("Ce morceau n'existe plus.", 404)
+    return FileResponse(track["path"], media_type="audio/wav", filename=Path(track["path"]).name)
+
+
+# --------------------------------------------------------------------------
 # Protection : seule la page de l'application peut déclencher des actions.
 # --------------------------------------------------------------------------
 
@@ -1049,6 +1184,17 @@ routes = [
     Route("/api/jobs/{job_id}/thumbnail/titles", thumbnail_titles),
     Route("/api/jobs/{job_id}/thumbnail/image", upload_thumbnail_image, methods=["PUT"]),
     Route("/api/jobs/{job_id}/thumbnail/image", thumbnail_image, methods=["GET"]),
+    Route("/api/music", music_state),
+    Route("/api/music/versions/{version_id}/download", download_music_version, methods=["POST"]),
+    Route("/api/music/versions/{version_id}/cancel", cancel_music_download, methods=["POST"]),
+    Route("/api/music/versions/{version_id}", delete_music_version, methods=["DELETE"]),
+    Route("/api/music/generate", start_music, methods=["POST"]),
+    Route("/api/music/task", music_task),
+    Route("/api/music/cancel", cancel_music, methods=["POST"]),
+    Route("/api/music/tracks", list_music_tracks),
+    Route("/api/music/tracks/{track_id}", update_music_track, methods=["PUT"]),
+    Route("/api/music/tracks/{track_id}", delete_music_track, methods=["DELETE"]),
+    Route("/api/music/tracks/{track_id}/audio", music_track_audio),
     Mount("/static", InterfaceFiles(directory=STATIC_DIR), name="static"),
 ]
 
@@ -1060,6 +1206,7 @@ async def lifespan(app):
     acceleration.prepare_nvidia_libraries(models.nvidia_libraries_dir())
     yield
     jobs.cleanup()  # vidéos et fichiers de travail supprimés à la fermeture
+    music_maker.stop_worker()  # mémoire de la carte graphique rendue
 
 
 app = Starlette(

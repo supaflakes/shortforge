@@ -41,6 +41,8 @@ EN = {
     "La transcription de « {name} » est en cours.": "The transcription of “{name}” is in progress.",
     "{n} transcriptions sont en cours ou en attente.": "{n} transcriptions are in progress or waiting.",
     "La vidéo sous-titrée de « {name} » est en cours de création.": "The subtitled video of “{name}” is being created.",
+    "La musique est en cours de création.": "Music is being created.",
+    "La musique est en cours de téléchargement.": "Music is being downloaded.",
 }
 
 

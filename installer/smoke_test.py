@@ -5,6 +5,8 @@
 - cherche les mots à vérifier ;
 - crée les quatre exports ;
 - transcrit une vidéo faite avec ce son et y incruste les sous-titres ;
+- musique : reconnaît l'ordinateur, et vérifie que le Python de l'application
+  sait installer des bibliothèques avec pip (comme le moteur de musique) ;
 - démarre le serveur et interroge l'interface ;
 - ouvre la fenêtre de l'application et vérifie que l'interface s'y affiche.
 
@@ -118,6 +120,31 @@ def check_video(audio_path: str, model_id: str) -> None:
     assert not job.work_dir.exists(), "les fichiers de travail n'ont pas été supprimés"
 
 
+def check_music() -> None:
+    """Module Musique : l'ordinateur est reconnu, et le Python de l'application
+    sait installer des bibliothèques avec pip, comme pour le moteur de musique
+    (ici un petit paquet, dans un dossier à part)."""
+    import tempfile
+    from pathlib import Path
+
+    from autotranscript import music
+
+    hardware = music.detect_hardware()
+    print(f"[ok] musique : ordinateur reconnu ({hardware.kind or 'non pris en charge'}, {hardware.name}, "
+          f"{hardware.memory_gb} Go)")
+    reason = music.blocker(music.Hardware("cpu", "Processeur", 32, "cpu"))
+    assert not reason, reason
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder) / "lib"
+        requirements = Path(folder) / "paquets.txt"
+        requirements.write_text("toml\n", encoding="utf-8")
+        result = subprocess.run(music.pip_command("cpu", target, requirements), capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=300)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (target / "toml").is_dir(), "le paquet n'a pas été installé"
+    print("[ok] musique : pip installe des bibliothèques avec le Python de l'application")
+
+
 def check_server() -> None:
     process = subprocess.Popen(
         [sys.executable, "-B", "-m", "autotranscript", "--no-browser", "--port", "8765"]
@@ -159,6 +186,7 @@ def main() -> None:
     for model_id in model_ids:
         check_transcription(audio_path, model_id)
     check_video(audio_path, model_ids[0])
+    check_music()
     check_server()
     check_window()
     print("Tous les tests sont passés.")

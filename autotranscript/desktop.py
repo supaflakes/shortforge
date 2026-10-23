@@ -299,6 +299,18 @@ class Api:
         else:
             subprocess.Popen(["xdg-open", str(file.parent)])
 
+    def open_folder(self, path: str) -> None:
+        """Ouvre un dossier (celui des morceaux de musique)."""
+        folder = Path(path)
+        if not folder.is_dir():
+            return
+        if sys.platform == "win32":
+            os.startfile(str(folder))
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(folder)])
+        else:
+            subprocess.Popen(["xdg-open", str(folder)])
+
     # --- Fenêtre sans barre de titre : ordres envoyés par static/frame.js ---
 
     def window_info(self) -> dict:
@@ -436,7 +448,8 @@ class _WindowsFrame:
 def _default_folder(extension: str) -> Path:
     home = Path.home()
     preferred = {".mp4": ("Videos", "Vidéos", "Movies"), ".mov": ("Videos", "Vidéos", "Movies"),
-                 ".jpg": ("Pictures", "Images"), ".png": ("Pictures", "Images")}.get(extension, ())
+                 ".jpg": ("Pictures", "Images"), ".png": ("Pictures", "Images"),
+                 ".wav": ("Music", "Musique")}.get(extension, ())
     for name in preferred + ("Downloads", "Téléchargements"):
         if (home / name).is_dir():
             return home / name

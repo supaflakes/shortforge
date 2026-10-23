@@ -43,13 +43,15 @@ def main() -> None:
         "python312.zip\n.\nLib\\site-packages\n..\nimport site\n", encoding="ascii"
     )
 
-    # 3. Bibliothèques
+    # 3. Bibliothèques, et pip : le module Musique s'en sert pour installer son
+    #    moteur (PyTorch, ACE-Step) à la demande.
     subprocess.check_call(
         [
             sys.executable, "-m", "pip", "install",
             "--no-warn-script-location",
             "--target", str(SITE_PACKAGES),
             "-r", str(ROOT / "requirements.txt"),
+            "pip",
         ]
     )
 
@@ -71,7 +73,7 @@ def main() -> None:
     subprocess.check_call(
         [
             str(PYTHON_DIR / "python.exe"), "-c",
-            "import autotranscript.server, autotranscript.desktop, faster_whisper, sherpa_onnx, av, docx, webview;"
+            "import autotranscript.server, autotranscript.desktop, faster_whisper, sherpa_onnx, av, docx, webview, pip;"
             " print('Imports OK')",
         ]
     )

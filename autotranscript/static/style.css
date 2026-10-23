@@ -1248,6 +1248,72 @@ html.maximized .resize-edges { display: none; }
 }
 
 /* ---------------------------------------------------------------------------
+   Module Musique (music.js) : bibliothèque à gauche, création à droite
+   --------------------------------------------------------------------------- */
+
+.music-open { margin-left: 8px; }
+.music-open svg.i { color: var(--accent-text); }
+
+/* Création en cours, au-dessus de la bibliothèque */
+.music-task { flex: none; display: flex; flex-direction: column; gap: 10px; margin: 0 24px 16px; padding: 12px 14px; border-radius: 12px; background: var(--well); }
+.music-task-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; align-items: center; column-gap: 12px; }
+.history-kind.current { background: var(--accent-soft); color: var(--accent-text); }
+
+/* Bibliothèque : toute la hauteur disponible */
+.music-library { flex: 1 1 auto; min-height: 0; max-height: none; }
+.music-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.music-search { flex: 1 1 220px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--raised); color: var(--faint); }
+.music-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--text); font-size: 13px; }
+.music-search input:focus { outline: none; }
+.music-search:focus-within { outline: 1.5px solid var(--active); }
+.music-tools .chip-check input:checked + span svg.i { fill: currentColor; }
+.music-list { flex: 1 1 auto; min-height: 0; }
+.music-list:empty { display: none; }
+.music-none { padding: 12px 10px; }
+.music-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; border-radius: 20px; background: var(--well); text-align: center; }
+.music-empty .dz-title { font-size: 22px; }
+.music-empty .dz-sub { max-width: 30em; font-size: 14px; }
+
+/* Un morceau : écoute, titre, faits, actions ; barre de lecture en dessous */
+.music-track { cursor: default; }
+.play-btn { border: 0; padding: 0; color: var(--text); transition: background 0.12s, color 0.12s; }
+.play-btn:hover, .music-track:hover .play-btn:hover { background: var(--accent); color: var(--on-accent); }
+.play-btn svg.i path { fill: currentColor; }
+.music-track.playing .play-btn { background: var(--accent-soft); color: var(--accent-text); }
+.music-track.playing .play-btn:hover { background: var(--accent); color: var(--on-accent); }
+.music-track .meter.seek { grid-column: 2 / -1; height: 4px; margin: 6px 0 2px; cursor: pointer; }
+.music-track .meter.seek > div { transition: none; }
+.music-track .history-actions .icon-btn.star.on { opacity: 1; color: var(--accent-text); }
+.icon-btn.star.on svg.i { fill: currentColor; }
+.music-rename { width: 100%; height: 28px !important; font-weight: 500; }
+
+/* Versions du modèle */
+.music-setup { display: flex; flex-direction: column; gap: 10px; }
+.music-setup .section-label { margin-bottom: 0; }
+.music-hardware { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--well); color: var(--muted); font-size: 13px; }
+.model.unavailable .model-name, .model.unavailable .model-desc { opacity: 0.55; }
+.model-note { grid-column: 1 / -1; color: var(--warn); font-size: 12px; }
+.model-note.heavy { color: var(--faint); }
+
+/* Demande : styles, description */
+.music-styles { display: flex; flex-wrap: wrap; gap: 6px; }
+.music-style { height: 30px; padding: 0 11px; border: 0; border-radius: 99px; background: var(--raised); color: var(--muted); font-size: 13px; transition: background 0.12s, color 0.12s; }
+.music-style:hover { background: var(--raised-2); color: var(--text); }
+.music-style[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
+#music-prompt {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  font: 14px/1.5 var(--font);
+  resize: vertical;
+}
+#music-prompt:focus { outline: 1.5px solid var(--active); outline-offset: 0; background: var(--well); }
+
+/* ---------------------------------------------------------------------------
    Petite fenêtre de navigateur : les colonnes passent l'une sous l'autre
    --------------------------------------------------------------------------- */
 
@@ -1256,6 +1322,7 @@ html.maximized .resize-edges { display: none; }
   .view { height: auto; min-height: 100%; flex-direction: column; }
   .home-main, .side, .stage, .panel, .result.is-audio .panel { flex: none; width: 100%; min-width: 0; }
   .dropzone { min-height: 360px; }
+  .music-library { min-height: 420px; }
   .stage { height: 80vh; }
   .panel { height: 100vh; }
   .modules { flex: none; flex-direction: row; justify-content: flex-start; width: 100%; padding: 8px 16px; }

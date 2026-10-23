@@ -4,9 +4,10 @@
 
 ShortForge est un atelier pour vos vidéos courtes, qui fonctionne entièrement sur votre
 ordinateur. Chaque outil est un **module** : aujourd'hui **Sous-titres** (incrustés dans la
-vidéo), **Transcription** (le texte en Texte, Word, Dialogue ou .srt) et **Miniature** (l'image
-de couverture de la vidéo). D'autres modules arriveront petit à petit : voix sans
-hésitations, musique de fond, filtres.
+vidéo), **Transcription** (le texte en Texte, Word, Dialogue ou .srt), **Miniature** (l'image
+de couverture de la vidéo) et **Musique** (des morceaux instrumentaux créés par une IA, sur
+votre ordinateur). D'autres modules arriveront petit à petit : voix sans hésitations,
+filtres.
 
 Transformez un fichier **audio ou vidéo** en texte, directement sur votre ordinateur.
 Rien n'est envoyé sur Internet : la transcription est faite par un modèle **Whisper**
@@ -33,6 +34,11 @@ Ce que l'application sait faire :
   image de la vidéo (ou une image proposée), un style prêt à l'emploi ou un des vôtres, et
   votre titre (proposé d'après la transcription), en vertical 9:16 ou en horizontal 16:9 ;
   la miniature peut aussi être placée au tout début de la vidéo ;
+- **créer de la musique instrumentale** pour vos vidéos, façon Suno : vous choisissez un style
+  (lo-fi, cinématique, électro…) ou décrivez une ambiance, la durée et le tempo, et l'IA
+  **ACE-Step** compose des morceaux uniques, libres de droits, rangés dans votre
+  **bibliothèque** (écoute, recherche, favoris). La version du modèle est proposée d'après la
+  puissance de votre ordinateur ;
 - **distinguer les personnes** qui parlent (Personne 1, Personne 2…), et vous laisser
   les renommer (« Marie », « Paul »…) ;
 - **signaler les mots douteux** (mal entendus, noms propres incertains, mots répétés) :
@@ -114,7 +120,7 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
    là où il est, sans copie : la transcription pourra être rouverte plus tard avec sa vidéo,
    tant que le fichier n'a pas été déplacé.
 3. Choisissez la **langue** (ou laissez « Détection automatique »). Si vos fichiers
-   contiennent des noms propres rares, ajoutez-les au **Lexique** (voir la partie 6).
+   contiennent des noms propres rares, ajoutez-les au **Lexique** (voir la partie 7).
    Pour obtenir le texte **en anglais** (une interview en espagnol, par exemple), activez
    **« Traduire en anglais »** : Whisper traduit pendant la transcription, et le texte, les
    sous-titres et les exports sont en anglais. *Whisper Large V3 Turbo* ne sait pas traduire :
@@ -125,7 +131,7 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 5. Cliquez sur **Lancer la transcription** et patientez. L'écran montre l'avancement, les
    grandes étapes (lecture, modèle, transcription, pauses, personnes), le temps écoulé,
    une estimation du temps restant, et ce qui fait le calcul (processeur, carte graphique
-   NVIDIA ou puce Apple : voir la partie 8). Vous pouvez faire autre chose pendant ce temps : un
+   NVIDIA ou puce Apple : voir la partie 9). Vous pouvez faire autre chose pendant ce temps : un
    son vous prévient quand c'est terminé, et une notification si la fenêtre n'est pas au
    premier plan (réglage **« Prévenir quand c'est terminé »**). L'ordinateur ne se met pas
    en veille pendant le calcul, et l'application demande confirmation si vous la fermez
@@ -144,7 +150,7 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
      rétablissent chaque correction. L'export du texte (module **Transcription**) est à
      droite, avec un aperçu du fichier replié dessous (« Aperçu du fichier exporté »).
 
-   Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 6),
+   Dans les deux cas, la carte **« À vérifier »** montre les mots douteux (voir la partie 7),
    et la loupe en haut à gauche (ou **Ctrl+F**) cherche un mot ou une phrase dans le texte :
    chaque passage trouvé est affiché avec son horaire, cliquez dessus (ou Entrée) pour y
    aller.
@@ -320,7 +326,67 @@ sous-titres et la durée restent ceux de la vidéo. Dans l'application, choisiss
 toute première image comme couverture. La miniature est mise au format de la vidéo (les
 textes reprennent leur place pour ce format).
 
-## 6. Mots à vérifier et lexique
+## 6. Musique : des morceaux instrumentaux pour vos vidéos
+
+Le bouton **Musique** (en haut de l'accueil, à côté du nom de l'application) ouvre un atelier
+qui crée des **morceaux instrumentaux** (sans voix), un peu comme Suno, mais **entièrement sur
+votre ordinateur** et gratuitement. Le calcul est fait par **ACE-Step 1.5**, un modèle de
+musique libre (licence MIT) : les morceaux créés vous appartiennent et peuvent servir dans
+vos vidéos, même monétisées.
+
+**La première fois : choisir une version du modèle.** À droite, l'application indique ce
+qu'elle a trouvé dans votre ordinateur et propose les versions qui peuvent y tourner, la
+**« Conseillée pour cet ordinateur »** en premier :
+
+| Version | Pour qui | À télécharger |
+|---|---|---|
+| **ACE-Step Turbo** | La plupart des ordinateurs : carte graphique NVIDIA avec 4 Go de mémoire ou plus, Mac à puce Apple, ou, à défaut, le processeur (lent) | 8 à 11 Go |
+| **ACE-Step XL** | Carte graphique avec 16 Go de mémoire ou plus (ou Mac avec 32 Go) : un son plus riche | 26 à 29 Go |
+| **ACE-Step XL Max** | Carte graphique avec 24 Go de mémoire ou plus (ou Mac avec 48 Go) : un « compositeur » plus puissant, des morceaux mieux construits | 30 à 34 Go |
+
+Une seule version suffit. Le téléchargement comprend le **moteur de calcul** (la bibliothèque
+PyTorch, environ 3,5 Go avec une carte NVIDIA, beaucoup moins sur Mac ou sans carte) et le
+modèle lui-même ; il ne se fait qu'une fois, ensuite tout fonctionne sans Internet. Les
+pièces communes à plusieurs versions ne sont téléchargées qu'une fois. **« Gérer les
+versions… »** permet ensuite d'en ajouter ou d'en supprimer une (supprimer la dernière
+supprime aussi le moteur ; les morceaux déjà créés sont gardés).
+
+- **Carte graphique NVIDIA** : c'est le plus rapide (quelques secondes à une minute par
+  morceau selon la carte). Les cartes récentes (GeForce RTX) comme les plus anciennes
+  (GeForce GTX 10 et 16) sont prises en charge ; un pilote NVIDIA à jour est nécessaire.
+- **Mac à puce Apple** (M1 ou plus récent) : la puce fait le calcul.
+- **Sans carte graphique adaptée** : la version Turbo tourne sur le processeur si
+  l'ordinateur a au moins 16 Go de mémoire, mais c'est **lent** (plusieurs minutes par
+  morceau). Les cartes AMD et Intel ne sont pas encore utilisées.
+
+**Créer un morceau.** À droite :
+
+- **Style** : un clic sur *Lo-fi chill*, *Pop joyeuse*, *Cinématique épique*, *Électro / EDM*,
+  *Hip-hop / Trap*, *Acoustique douce*, *Ambiance calme*, *Motivant*, *Suspense*, *Rock
+  énergique*, *Jazz lounge* ou *Funk groovy* remplit la description.
+- **Description** : le style, l'ambiance et les instruments, de préférence **en anglais** (le
+  modèle le comprend mieux), par exemple `calm lo-fi beat, soft piano, warm, relaxed`. Vous
+  pouvez modifier celle d'un style ou écrire la vôtre.
+- **Durée** (10 secondes à 5 minutes) et **Tempo** (automatique, ou de *Lent · 70 BPM* à
+  *Rapide · 150 BPM*).
+- **Nombre de morceaux** : avec la même description, chaque morceau est différent. Pratique
+  pour choisir le meilleur, ou pour remplir votre bibliothèque d'un coup.
+
+Cliquez sur **« Créer la musique »**. La première création charge le modèle (une minute ou
+plus) ; il reste ensuite chargé quelques minutes, les suivantes démarrent tout de suite.
+Chaque morceau apparaît dans la bibliothèque dès qu'il est prêt ; **« Annuler »** arrête la
+création (les morceaux déjà finis sont gardés).
+
+**La bibliothèque**, à gauche, garde tous vos morceaux : ▶ pour écouter (cliquez sur la barre
+pour avancer), l'étoile pour les **favoris**, le crayon pour **renommer**, la flèche pour
+**enregistrer une copie** ailleurs, la corbeille pour supprimer. La **recherche** trouve un
+morceau par son titre, son style ou un mot de sa description (« piano », « drums »…). Les
+morceaux sont des fichiers **WAV** (qualité CD, acceptés par tous les logiciels de montage),
+rangés dans le dossier **Musique › ShortForge** de votre ordinateur : **« Ouvrir le dossier »**
+y mène directement, pour les glisser dans DaVinci Resolve, Premiere ou CapCut. Si le modèle
+termine un morceau un peu avant la durée demandée, le silence de la fin est coupé.
+
+## 7. Mots à vérifier et lexique
 
 Whisper se trompe parfois, surtout sur les noms propres qu'il ne connaît pas :
 « Hotuarii » peut devenir « Hotu Ali ». L'application repère les mots douteux et les
@@ -365,7 +431,7 @@ Mettez seulement des mots rares : une liste trop longue peut gêner Whisper. Le 
 enregistré sur votre ordinateur, dans le fichier `lexique.json` du dossier des données de
 l'application (`%LOCALAPPDATA%\ShortForge` sous Windows).
 
-## 7. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
+## 8. Sous-titres .srt (DaVinci Resolve, Premiere, CapCut…)
 
 1. Dans l'application, choisissez **Sous-titres** dans l'export du texte (module
    **Transcription**), réglez le nombre
@@ -390,7 +456,7 @@ finir par un petit mot qui annonce la suite (« de », « la », « et », « po
 de préférence après une virgule. Les mots avec une apostrophe ou un trait d'union
 (« s'est », « aujourd'hui », « peut-être ») ne sont jamais coupés.
 
-## 8. Bon à savoir
+## 9. Bon à savoir
 
 - **La fenêtre** (Windows) n'a pas de barre de titre : pour la déplacer, faites glisser
   le haut de la fenêtre ; double-cliquez dessus pour l'agrandir. Les boutons réduire,
@@ -422,7 +488,12 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   du fichier d'origine, mais pas le son ni la vidéo. Vos styles de miniature sont dans le
   fichier `styles-miniature.json` du même dossier de données.
 - **Mise en veille** : l'ordinateur ne se met pas en veille pendant une transcription, la
-  création d'une vidéo ou le téléchargement d'un modèle (l'écran, lui, peut s'éteindre).
+  création d'une vidéo ou d'une musique, ou le téléchargement d'un modèle (l'écran, lui, peut
+  s'éteindre).
+- **Où sont les morceaux de musique ?** Dans le dossier `Musique/ShortForge` de votre
+  ordinateur. La liste de la bibliothèque (titres, descriptions, favoris) est dans le fichier
+  `musique.json` des données de l'application. Un fichier supprimé à la main disparaît de
+  la bibliothèque. Le moteur et les versions du modèle sont dans `modeles/musique`.
 - **Fermer pendant un calcul** : l'application demande confirmation ; le calcul en cours
   serait perdu.
 
@@ -432,7 +503,7 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   fois que vous activez « Distinguer les personnes ». Elle fonctionne mieux quand les voix sont
   bien distinctes et que les personnes ne parlent pas en même temps.
 
-## 9. En cas de problème
+## 10. En cas de problème
 
 - **« Python est introuvable »** : installez Python 3.12 (voir plus haut). Sur Windows,
   pensez à cocher « Add python.exe to PATH ».
@@ -461,6 +532,12 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   si mlx-whisper est installé (le lanceur l'installe au premier démarrage ; en cas d'échec,
   un message le dit dans la fenêtre noire : vérifiez la connexion Internet et relancez).
   L'écran de progression indique « Calcul par la puce Apple (MLX) » quand c'est le cas.
+- **La musique ne peut pas être créée** : l'écran Musique en donne la raison. Avec le lanceur
+  (Mac, Linux), la musique demande **Python 3.11 ou 3.12** : installez Python 3.12, supprimez
+  le dossier `.venv` puis relancez. Si la création s'arrête (« mémoire insuffisante ? »),
+  essayez une durée plus courte, ou la version Turbo, et fermez les logiciels gourmands. Le
+  détail du dernier calcul est noté dans `musique.log`, dans les données de l'application
+  (`%LOCALAPPDATA%\ShortForge` sous Windows).
 - **La vidéo ne se lit pas dans l'aperçu** : certains formats (ProRes par exemple) ne
   peuvent pas être lus dans l'aperçu. Les sous-titres s'affichent quand même, le bouton
   « Aperçu exact » montre l'image réelle, et la vidéo finale est créée normalement.
@@ -492,6 +569,15 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
   en pleine qualité (avec les sous-titres si demandé) ; les images proposées sont choisies
   avec [PyAV](https://pyav.org) d'après leur netteté, leur éclairage et leurs couleurs. La
   miniature posée au début de la vidéo est ajoutée par FFmpeg au moment de créer la vidéo.
+- **Musique** : [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) (licence MIT),
+  version figée du code téléchargée depuis GitHub, modèles depuis Hugging Face. Le moteur
+  (PyTorch et les bibliothèques d'ACE-Step) est installé à la demande par pip dans
+  `modeles/musique/moteur` : CUDA 12.8 pour les cartes NVIDIA récentes, 12.6 pour les plus
+  anciennes, MPS et MLX sur Mac, processeur sinon (modèle réduit à 8 bits pour tenir en
+  mémoire). Le calcul tourne dans un processus séparé (`music_worker.py`), qui garde le
+  modèle chargé entre deux créations puis s'arrête après 5 minutes sans rien faire, pour
+  rendre la mémoire de la carte graphique. Rien n'y est téléchargé : les modèles sont déjà
+  sur le disque.
 - **Interface** : une page web servie uniquement sur votre ordinateur (`127.0.0.1`), elle n'est
   pas accessible depuis le réseau. Elle s'affiche dans une fenêtre de l'ordinateur grâce à
   [pywebview](https://pywebview.flowrl.com) (Edge WebView2 sous Windows, WebKit sur Mac).
@@ -513,9 +599,12 @@ Organisation du code (dossier `autotranscript/`) :
 | `fonts.py` | Polices des sous-titres et largeur du texte |
 | `thumbnail.py` | Miniature : styles prêts à l'emploi et styles enregistrés, vérification des réglages, images et titres proposés |
 | `video.py` | Analyse de la vidéo, aperçu exact, image pour la miniature, création de la vidéo sous-titrée (processeur ou carte graphique, miniature au début) |
+| `music.py` | Musique : versions du modèle selon l'ordinateur, installation du moteur (pip) et des modèles |
+| `music_generation.py`, `music_worker.py` | Musique : création des morceaux (une demande à la fois), dans un processus séparé qui fait tourner ACE-Step |
+| `music_library.py` | Musique : bibliothèque des morceaux (fichiers WAV, liste, titres) et styles proposés |
 | `awake.py` | Empêche la mise en veille pendant un calcul |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan, file d'attente (une transcription à la fois, dans l'ordre) |
-| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `frame.js` : boutons et bords de la fenêtre) |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `music.js` : écran Musique (versions, création, bibliothèque) ; `frame.js` : boutons et bords de la fenêtre) |
 | `static/i18n.js`, `static/i18n-en*.js` | Interface en anglais : le texte français sert de clé dans les dictionnaires anglais (`tr("…")` dans les scripts ; les textes de `index.html` sont traduits au démarrage). Un texte ajouté à l'interface doit avoir sa traduction (le test `tests/test_i18n.py` le vérifie) |
 | `i18n.py` | Langue de l'interface côté Python : textes des fichiers exportés et des fenêtres de l'ordinateur |
 | `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtres « Ouvrir » et « Enregistrer sous », notifications, confirmation avant de fermer |

@@ -1,0 +1,314 @@
+"""Module Musique : création des morceaux, une demande à la fois (d'un ou
+plusieurs morceaux, rangés dans la bibliothèque au fur et à mesure).
+
+Le calcul se fait dans un processus à part (music_worker.py), lancé avec les
+bibliothèques du moteur. Il garde le modèle chargé entre deux demandes (le
+chargement prend du temps), puis s'arrête après quelques minutes sans rien
+faire, pour rendre la mémoire de la carte graphique (la transcription en a
+besoin aussi). Annuler arrête ce processus net.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Optional
+
+from . import i18n, models, music, music_library
+from .awake import keep_awake
+from .desktop import data_dir
+
+IDLE_SECONDS = 300  # le modèle reste chargé 5 minutes après la dernière demande
+MIN_DURATION, MAX_DURATION = 10, 600  # secondes (limites d'ACE-Step)
+MAX_COUNT = 10
+MAX_PROMPT = 500
+
+
+class WorkerStopped(Exception):
+    pass
+
+
+class Worker:
+    """Le processus qui crée la musique, avec une version du modèle chargée."""
+
+    def __init__(self, version: music.MusicVersion) -> None:
+        self.version = version
+        self.device = ""
+        self.lm = False
+        self.log_path = data_dir() / "musique.log"  # journal d'ACE-Step, en cas de problème
+        work = music.music_root() / "travail"
+        shutil.rmtree(work, ignore_errors=True)  # restes d'une création interrompue
+        work.mkdir(parents=True, exist_ok=True)
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+        with open(self.log_path, "w", encoding="utf-8") as log:
+            self.process = subprocess.Popen(
+                [music.python_exe(), "-m", "autotranscript.music_worker", str(music.engine_dir()),
+                 str(music.checkpoints_dir()), version.dit, version.lm],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True,
+                encoding="utf-8", errors="replace", cwd=str(models.ROOT_DIR), env=env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+
+    def alive(self) -> bool:
+        return self.process.poll() is None
+
+    def read(self) -> dict:
+        """Le message suivant du processus (WorkerStopped s'il s'est arrêté)."""
+        while True:
+            line = self.process.stdout.readline()
+            if not line:
+                raise WorkerStopped()
+            try:
+                return json.loads(line)
+            except ValueError:
+                continue  # ligne qui n'est pas un message
+
+    def wait_ready(self) -> None:
+        event = self.read()
+        if event.get("event") == "error":
+            raise music.MusicError(event.get("message") or "Le modèle de musique n'a pas pu être chargé.")
+        if event.get("event") != "ready":
+            raise WorkerStopped()
+        self.device = str(event.get("device", ""))
+        self.lm = bool(event.get("lm"))
+
+    def send(self, request: dict) -> None:
+        try:
+            self.process.stdin.write(json.dumps(request) + "\n")
+            self.process.stdin.flush()
+        except OSError as exc:
+            raise WorkerStopped() from exc
+
+    def stop(self) -> None:
+        if self.alive():
+            self.process.kill()
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+@dataclass
+class MusicTask:
+    """Une demande : `count` morceaux d'après la même description."""
+
+    prompt: str
+    style: str
+    duration: int
+    bpm: Optional[int]
+    count: int
+    version: str
+    lang: str
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    status: str = "en_cours"  # en_cours, termine, erreur, annule
+    index: int = 0  # morceau en cours (0 : le premier)
+    stage: str = "preparation"  # preparation, chargement (du modèle), composition, creation, finition
+    fraction: float = 0.0  # avancement du morceau en cours
+    tracks: list = field(default_factory=list)  # morceaux créés (identifiants)
+    error: str = ""
+    device: str = ""
+    started_at: float = field(default_factory=time.time)
+    cancel: threading.Event = field(default_factory=threading.Event)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "status": self.status,
+            "index": self.index,
+            "count": self.count,
+            "stage": self.stage,
+            "fraction": self.fraction,
+            "progress": min((self.index + self.fraction) / self.count, 1.0),
+            "tracks": list(self.tracks),
+            "error": self.error,
+            "device": self.device,
+            "elapsed": round(time.time() - self.started_at, 1),
+            "prompt": self.prompt,
+            "duration": self.duration,
+        }
+
+
+def parse_request(body: dict) -> dict:
+    """Vérifie une demande de la page ; ValueError avec un message clair sinon."""
+    prompt = " ".join(str(body.get("prompt") or "").split())[:MAX_PROMPT]
+    style = str(body.get("style") or "")
+    if music_library.get_style(style) is None:
+        style = ""
+    if not prompt and style:
+        prompt = music_library.get_style(style).prompt
+    if not prompt:
+        raise ValueError("Décrivez la musique, ou choisissez un style.")
+    duration = body.get("duration", 60)
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+        raise ValueError("Durée invalide.")
+    bpm = body.get("bpm")
+    if bpm in ("", 0):
+        bpm = None
+    if bpm is not None and (isinstance(bpm, bool) or not isinstance(bpm, (int, float)) or not 30 <= bpm <= 300):
+        raise ValueError("Le tempo doit être entre 30 et 300 BPM.")
+    count = body.get("count", 1)
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_COUNT:
+        raise ValueError(f"Le nombre de morceaux doit être entre 1 et {MAX_COUNT}.")
+    return {
+        "prompt": prompt,
+        "style": style,
+        "duration": int(min(max(duration, MIN_DURATION), MAX_DURATION)),
+        "bpm": int(bpm) if bpm is not None else None,
+        "count": count,
+        "version": str(body.get("version") or ""),
+    }
+
+
+class MusicGenerator:
+    def __init__(self, downloads: music.MusicDownloads) -> None:
+        self.downloads = downloads
+        self._lock = threading.Lock()
+        self.task: Optional[MusicTask] = None
+        self._worker: Optional[Worker] = None
+        self._idle: Optional[threading.Timer] = None
+
+    def busy(self) -> bool:
+        task = self.task
+        return task is not None and task.status == "en_cours"
+
+    def start(self, body: dict, lang: str = "fr") -> MusicTask:
+        request = parse_request(body)
+        try:
+            version = music.get_version(request["version"])
+        except KeyError:
+            raise music.MusicError("Choisissez une version du modèle de musique.") from None
+        if not music.version_ready(version, self.downloads.hardware()):
+            raise music.MusicError(f"La version {version.name} n'est pas installée.")
+        if self.downloads.busy():
+            raise music.MusicError("Attendez la fin du téléchargement de la musique.")
+        with self._lock:
+            if self.busy():
+                raise music.MusicBusy("Une création de musique est déjà en cours.")
+            task = MusicTask(lang=lang, **request)
+            self.task = task
+            self._cancel_idle()
+        threading.Thread(target=self._run, args=(task, version), daemon=True).start()
+        return task
+
+    def cancel(self) -> None:
+        task = self.task
+        if task is not None and task.status == "en_cours":
+            task.cancel.set()
+            worker = self._worker
+            if worker is not None:
+                worker.stop()  # le calcul en cours s'arrête net
+
+    def uses(self, version_id: str) -> bool:
+        """Cette version est-elle chargée ou en train de servir ?"""
+        worker = self._worker
+        return self.busy() or (worker is not None and worker.alive() and worker.version.id == version_id)
+
+    def _worker_for(self, version: music.MusicVersion, task: MusicTask) -> Worker:
+        worker = self._worker
+        if worker is not None and worker.alive() and worker.version.id == version.id:
+            return worker
+        if worker is not None:
+            worker.stop()
+        task.stage, task.fraction = "chargement", 0.0
+        worker = Worker(version)
+        self._worker = worker
+        if task.cancel.is_set():  # annulé pendant le lancement
+            worker.stop()
+        worker.wait_ready()
+        return worker
+
+    def _run(self, task: MusicTask, version: music.MusicVersion) -> None:
+        status, error = "termine", ""
+        with keep_awake("création de musique"):
+            try:
+                for index in range(task.count):
+                    if task.cancel.is_set():
+                        raise WorkerStopped()
+                    task.index, task.fraction = index, 0.0
+                    worker = self._worker_for(version, task)
+                    task.device = worker.device
+                    self._make_track(task, version, worker)
+            except WorkerStopped:
+                status, error = "erreur", ("La création de musique s'est arrêtée (mémoire insuffisante ?). "
+                                           "Essayez une durée plus courte ou une version plus légère.")
+            except music.MusicError as exc:
+                status, error = "erreur", str(exc)
+            except Exception as exc:
+                status, error = "erreur", f"La création de musique a échoué : {exc}"
+            if task.cancel.is_set():
+                status, error = "annule", ""
+            if status != "termine":
+                if status == "erreur":
+                    self.stop_worker()  # à recharger proprement la prochaine fois
+                shutil.rmtree(music.music_root() / "travail", ignore_errors=True)
+            # L'état est donné en dernier : tout est rangé quand la page l'apprend.
+            task.error = error
+            task.status = status
+            self._schedule_idle()
+
+    def _make_track(self, task: MusicTask, version: music.MusicVersion, worker: Worker) -> None:
+        folder = music_library.library_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        base = music_library.base_title(task.prompt, task.style, task.lang)
+        title = music_library.numbered_title(base, music_library.taken_titles())
+        output = music_library.free_path(folder, title)
+        seed = random.randint(0, 2**31 - 1)
+        worker.send({"prompt": task.prompt, "duration": task.duration, "bpm": task.bpm, "seed": seed,
+                     "output": str(output), "work": str(music.music_root() / "travail")})
+        while True:
+            event = worker.read()
+            kind = event.get("event")
+            if kind == "progress":
+                task.stage = str(event.get("stage") or task.stage)
+                task.fraction = float(event.get("fraction") or 0.0)
+            elif kind == "error":
+                raise music.MusicError(f"La création du morceau a échoué : {event.get('message', '')}")
+            elif kind == "done":
+                break
+        if not output.is_file():
+            raise music.MusicError("Le morceau créé est introuvable.")
+        track = music_library.add_track(
+            title=title, path=output, prompt=task.prompt, style=task.style,
+            duration=event.get("duration") or task.duration, bpm=event.get("bpm"),
+            keyscale=event.get("keyscale", ""), seed=seed, version=version.id)
+        task.tracks.append(track["id"])
+        task.fraction = 1.0
+
+    def _cancel_idle(self) -> None:
+        if self._idle is not None:
+            self._idle.cancel()
+            self._idle = None
+
+    def _schedule_idle(self) -> None:
+        with self._lock:
+            self._cancel_idle()
+            self._idle = threading.Timer(IDLE_SECONDS, self._stop_if_idle)
+            self._idle.daemon = True
+            self._idle.start()
+
+    def _stop_if_idle(self) -> None:
+        with self._lock:
+            if not self.busy():
+                self.stop_worker()
+
+    def stop_worker(self) -> None:
+        """Arrête le processus de création (mémoire rendue)."""
+        worker = self._worker
+        self._worker = None
+        if worker is not None:
+            worker.stop()
+
+    def busy_with(self) -> Optional[str]:
+        """Ce qui est en cours, en une phrase (None si rien) : avant de fermer l'application."""
+        if self.busy():
+            return i18n.tr("La musique est en cours de création.")
+        if self.downloads.busy():
+            return i18n.tr("La musique est en cours de téléchargement.")
+        return None

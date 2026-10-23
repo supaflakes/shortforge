@@ -942,7 +942,7 @@ function setupDropzone() {
 // ---------------------------------------------------------------------------
 
 function showOnly(cardId) {
-  for (const id of ["setup-card", "progress-card", "result-card"]) $(id).hidden = id !== cardId;
+  for (const id of ["setup-card", "progress-card", "result-card", "music-card"]) $(id).hidden = id !== cardId;
   window.scrollTo(0, 0);
 }
 
@@ -1652,6 +1652,7 @@ async function init() {
   $("opt-chars").addEventListener("input", updateExportOptions);
   $("opt-chars-on").addEventListener("change", updateExportOptions);
   initStudio();
+  initMusic();
 
   await refreshModels();
   refreshHistory();

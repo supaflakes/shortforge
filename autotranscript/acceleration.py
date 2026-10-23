@@ -13,6 +13,11 @@
 
 La variable d'environnement AUTOTRANSCRIPT_ENGINE (« ctranslate2 » ou
 « mlx ») force un moteur, pour le dépannage.
+
+Le module Musique (music.py) se sert aussi d'ici : le nom, la mémoire et la
+génération des cartes NVIDIA (`nvidia_cards`), et la mémoire vive de
+l'ordinateur (`system_memory_gb`), pour proposer les versions du modèle de
+musique qui peuvent y tourner.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ import os
 import platform
 import sys
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 ENGINE_CTRANSLATE2 = "ctranslate2"  # faster-whisper : processeur, ou carte NVIDIA
@@ -51,19 +57,29 @@ def engine_name() -> str:
 # --------------------------------------------------------------------------
 
 _nvidia_lock = threading.Lock()
-_nvidia_cache: dict[str, bool] = {}
+_nvidia_cache: dict[str, list] = {}
 
 
-def _probe_nvidia() -> bool:
+@dataclass(frozen=True)
+class GpuInfo:
+    """Une carte graphique NVIDIA : son nom, sa mémoire (la « VRAM ») et la
+    génération de sa puce (« compute capability », par exemple 8.6)."""
+
+    name: str
+    memory_gb: float
+    compute: tuple[int, int]
+
+
+def _probe_nvidia() -> list[GpuInfo]:
     """Interroge la bibliothèque du pilote NVIDIA (nvcuda.dll sous Windows,
-    libcuda sous Linux) : présente, et au moins une carte. Rien d'autre
-    n'est nécessaire (pas CUDA, pas cuBLAS)."""
+    libcuda sous Linux) : les cartes présentes. Rien d'autre n'est
+    nécessaire (pas CUDA, pas cuBLAS)."""
     if sys.platform == "win32":
         names = ["nvcuda.dll"]
     elif sys.platform.startswith("linux"):
         names = ["libcuda.so.1", "libcuda.so"]
     else:
-        return False
+        return []
     for name in names:
         try:
             driver = ctypes.CDLL(name)
@@ -71,23 +87,72 @@ def _probe_nvidia() -> bool:
             continue  # pas de pilote NVIDIA
         try:
             if driver.cuInit(0) != 0:
-                return False
+                return []
             count = ctypes.c_int(0)
             if driver.cuDeviceGetCount(ctypes.byref(count)) != 0:
-                return False
-            return count.value > 0
+                return []
+            return [_card(driver, index) for index in range(count.value)]
         except Exception:
-            return False
-    return False
+            return []
+    return []
+
+
+def _card(driver, index: int) -> GpuInfo:
+    """Nom, mémoire et génération d'une carte, demandés au pilote."""
+    device = ctypes.c_int(0)
+    driver.cuDeviceGet(ctypes.byref(device), index)
+    name = ctypes.create_string_buffer(256)
+    driver.cuDeviceGetName(name, 256, device)
+    memory = ctypes.c_size_t(0)
+    driver.cuDeviceTotalMem_v2(ctypes.byref(memory), device)
+    major, minor = ctypes.c_int(0), ctypes.c_int(0)
+    driver.cuDeviceGetAttribute(ctypes.byref(major), 75, device)  # CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR
+    driver.cuDeviceGetAttribute(ctypes.byref(minor), 76, device)  # … _MINOR
+    return GpuInfo(name.value.decode("utf-8", "replace").strip() or "NVIDIA",
+                   round(memory.value / 1024**3, 1), (major.value, minor.value))
+
+
+def nvidia_cards() -> list[GpuInfo]:
+    """Cartes graphiques NVIDIA (avec leur pilote) de l'ordinateur. Vérifié une seule fois."""
+    with _nvidia_lock:
+        if "cards" not in _nvidia_cache:
+            _nvidia_cache["cards"] = _probe_nvidia()
+        return list(_nvidia_cache["cards"])
 
 
 def nvidia_gpu_present() -> bool:
-    """Une carte graphique NVIDIA (avec son pilote) est-elle présente ?
-    Vérifié une seule fois."""
-    with _nvidia_lock:
-        if "present" not in _nvidia_cache:
-            _nvidia_cache["present"] = _probe_nvidia()
-        return _nvidia_cache["present"]
+    """Une carte graphique NVIDIA (avec son pilote) est-elle présente ?"""
+    return bool(nvidia_cards())
+
+
+def system_memory_gb() -> float:
+    """Mémoire vive de l'ordinateur, en Go (0 si elle n'a pas pu être lue)."""
+    try:
+        if sys.platform == "win32":
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            status = MemoryStatus()
+            status.dwLength = ctypes.sizeof(MemoryStatus)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return 0.0
+            total = status.ullTotalPhys
+        elif sys.platform == "darwin":
+            value = ctypes.c_uint64(0)
+            size = ctypes.c_size_t(ctypes.sizeof(value))
+            libc = ctypes.CDLL("libc.dylib")
+            if libc.sysctlbyname(b"hw.memsize", ctypes.byref(value), ctypes.byref(size), None, 0) != 0:
+                return 0.0
+            total = value.value
+        else:
+            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, AttributeError, ValueError):
+        return 0.0
+    return round(total / 1024**3, 1)
 
 
 def nvidia_supported() -> bool:

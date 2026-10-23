@@ -53,7 +53,7 @@ def _run(args, desktop) -> None:
     import uvicorn
 
     from .legacy import remove_davinci_leftovers
-    from .server import app, jobs
+    from .server import app, busy_with
 
     if os.name == "nt" and sys.stdout is not None:  # titre de la fenêtre noire sous Windows
         try:
@@ -79,7 +79,7 @@ def _run(args, desktop) -> None:
 
     if not args.browser and not args.no_browser:
         print("ShortForge est prêt : ouverture de la fenêtre…")
-        result = desktop.run(url, test=args.test_window, busy=jobs.busy_with)
+        result = desktop.run(url, test=args.test_window, busy=busy_with)
         if result is not None:  # la fenêtre a été fermée : on arrête tout
             _stop(server, thread)
             if args.test_window:
