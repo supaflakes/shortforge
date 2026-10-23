@@ -1442,6 +1442,7 @@ function renderCueList() {
   const n = studio.cues.length;
   $("cue-count").textContent = trn(n, "{n} sous-titre", "{n} sous-titres");
   renderTimeline();
+  renderThumbRender(); // « Avec les sous-titres » du module Miniature (thumbnail.js)
 }
 
 // Frise sous la vidéo : un trait par sous-titre (pour un fichier audio : un trait
@@ -1626,16 +1627,27 @@ function showRenderNotice(content, kind = "") {
   notice.hidden = false;
 }
 
-async function startRender() {
-  const intro = thumbnailIntroWanted(); // miniature au tout début de la vidéo (thumbnail.js)
-  if (!studio.cues.length && !intro) return;
+// Boutons « Créer la vidéo » (module Sous-titres) et « Créer la vidéo avec la
+// miniature » (module Miniature) : une seule vidéo à la fois, et pas sans le fichier.
+function setRenderBusy(busy) {
+  const missing = !(state.result && state.result.has_file);
+  $("render-btn").disabled = busy || missing;
+  $("tb-render-btn").disabled = busy || missing;
+}
+
+// `options` (module Miniature) : `cues`, les sous-titres à incruster (aucun
+// possible), et `intro`, la miniature au début ; sinon, ceux du module Sous-titres.
+async function startRender(options = {}) {
+  const intro = options.intro ?? thumbnailIntroWanted(); // miniature au tout début de la vidéo (thumbnail.js)
+  const cues = options.cues ?? studio.cues;
+  if (!cues.length && !intro) return;
   videoEl().pause();
   prepareNotifications();
-  $("render-btn").disabled = true;
+  setRenderBusy(true);
   $("render-notice").hidden = true;
   const hardware = Boolean(studio.hardware && studio.useHardware);
   try {
-    const body = { cues: studio.cues, style: studio.style, hardware };
+    const body = { cues, style: studio.style, hardware };
     if (intro) {
       try {
         const seconds = await prepareIntro(); // la miniature, au format de la vidéo, envoyée à l'application
@@ -1655,7 +1667,7 @@ async function startRender() {
     setRenderProgress(0, hardware ? tr("Création de la vidéo (carte graphique)…") : tr("Création de la vidéo…"));
     pollRender();
   } catch (error) {
-    $("render-btn").disabled = false;
+    setRenderBusy(false);
     showRenderNotice(error.message, "error");
   }
 }
@@ -1688,7 +1700,7 @@ async function pollRender() {
   }
   studio.rendering = false;
   $("render-progress").hidden = true;
-  $("render-btn").disabled = false;
+  setRenderBusy(false);
   showRenderResult(render, jobId, true);
 }
 
@@ -1707,7 +1719,7 @@ async function resumeRender() {
   if (!stillShowing(view)) return;
   if (render.status === "en_cours" || render.status === "en_attente") {
     studio.rendering = true;
-    $("render-btn").disabled = true;
+    setRenderBusy(true);
     $("render-progress").hidden = false;
     $("render-cancel").disabled = false;
     setRenderProgress(render.progress, tr("Création de la vidéo…"));
@@ -1973,7 +1985,7 @@ async function initStudio() {
     if (document.activeElement === $("seek")) $("seek").blur();
   });
 
-  $("render-btn").addEventListener("click", startRender);
+  $("render-btn").addEventListener("click", () => startRender());
   $("render-cancel").addEventListener("click", cancelRender);
   $("srt-link").addEventListener("click", downloadSrt);
   new ResizeObserver(fitPlayer).observe($("stage-body"));
@@ -2082,7 +2094,7 @@ function setupStudio(job) {
     fitPlayer();
     renderSafeZones();
     $("player-note").hidden = info.playable || !job.result.has_file;
-    $("render-btn").disabled = !job.result.has_file; // sans le fichier, pas de vidéo à créer
+    setRenderBusy(false); // sans le fichier, pas de vidéo à créer
     $("exact-btn").disabled = !job.result.has_file;
     selectTab("texts");
     // Style gardé avec cette transcription (sinon : le dernier style utilisé).
@@ -2157,6 +2169,7 @@ function resetStudio() {
   $("render-progress").hidden = true;
   $("render-notice").hidden = true;
   $("render-btn").disabled = false;
+  $("tb-render-btn").disabled = false;
   $("exact-btn").disabled = false;
   $("audio-note").hidden = true;
   updateUndoButtons();

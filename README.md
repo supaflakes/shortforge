@@ -349,6 +349,15 @@ sous-titres et la durée restent ceux de la vidéo. Dans l'application, choisiss
 toute première image comme couverture. La miniature est mise au format de la vidéo (les
 textes reprennent leur place pour ce format).
 
+**Créer la vidéo depuis le module Miniature.** Quand « Mettre la miniature au tout début de la
+vidéo » est activé, le bouton **« Créer la vidéo avec la miniature »** apparaît juste dessous :
+pas besoin de passer par le module Sous-titres. Pour une vidéo déjà transcrite, la case **« Avec
+les sous-titres »** (cochée au départ) incruste aussi ses sous-titres, dans le style choisi au
+module Sous-titres ; décochée, ou pour une vidéo pas encore transcrite, la vidéo n'a que la
+miniature au début (« … - avec miniature.mp4 »). L'avancement puis le bouton **« Enregistrer
+la vidéo »** s'affichent en haut du module, comme dans le module Sous-titres : c'est la même
+création de vidéo (une à la fois par projet).
+
 ## 6. Musique : des morceaux instrumentaux pour vos vidéos
 
 Le module **Musique** (en haut de l'accueil, avec les autres modules) ouvre un atelier

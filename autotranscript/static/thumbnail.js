@@ -887,6 +887,7 @@ function writeThumbControls() {
   $("tb-intro").checked = design.intro;
   $("vs-intro").checked = design.intro;
   $("tb-intro-options").hidden = !design.intro;
+  renderThumbRender();
   $("tb-format-hint").textContent = design.format === "16:9"
     ? tr("YouTube, et les vidéos horizontales.") : tr("TikTok, Instagram Reels, YouTube Shorts.");
   $("result-card").classList.toggle("thumb-wide", design.format === "16:9");
@@ -1352,6 +1353,28 @@ function thumbnailIntroWanted() {
   return Boolean(thumb.design && thumb.design.intro);
 }
 
+// La vidéo avec la miniature au début, créée depuis ce module : avec ses
+// sous-titres si elle en a (vidéo transcrite), au choix.
+function renderThumbRender() {
+  const on = Boolean(thumb.design && thumb.design.intro);
+  $("tb-render").hidden = !on;
+  if (!on) return;
+  const transcribed = !(state.result && state.result.transcribed === false);
+  const withCues = transcribed && studio.cues.length > 0;
+  $("tb-render-subtitles-row").hidden = !withCues;
+  let hint = "";
+  if (!thumb.hasFile) hint = tr("La vidéo n'est plus disponible : elle a été déplacée ou supprimée.");
+  else if (!transcribed) hint = tr("La vidéo n'est pas encore transcrite : elle est créée sans sous-titres.");
+  else if (!withCues) hint = tr("Aucune parole dans cette vidéo : elle est créée avec la miniature seule.");
+  $("tb-render-hint").textContent = hint;
+  $("tb-render-hint").hidden = !hint;
+}
+
+function renderWithThumbnail() {
+  const withCues = !$("tb-render-subtitles-row").hidden && $("tb-render-subtitles").checked;
+  startRender({ intro: true, cues: withCues ? studio.cues : [] }); // studio.js
+}
+
 // ---------------------------------------------------------------------------
 // Mes styles
 // ---------------------------------------------------------------------------
@@ -1426,7 +1449,7 @@ function thumbnailModuleChanged(shown) {
   thumb.active = true;
   const design = ensureDesign();
   if (!design) return;
-  writeThumbControls();
+  writeThumbControls(); // et la création de la vidéo avec la miniature (renderThumbRender)
   renderStyleCards();
   updateThumbUndoButtons();
   fitThumbCanvas();
@@ -1540,8 +1563,10 @@ function bindThumbControls() {
     $("tb-intro").checked = on;
     $("vs-intro").checked = on;
     $("tb-intro-options").hidden = !on;
+    renderThumbRender();
     scheduleThumbSave();
   };
+  $("tb-render-btn").addEventListener("click", renderWithThumbnail);
   $("tb-intro").addEventListener("change", () => setIntro($("tb-intro").checked));
   $("vs-intro").addEventListener("change", () => setIntro($("vs-intro").checked));
   for (const radio of document.querySelectorAll('input[name="tb-intro-seconds"]')) {

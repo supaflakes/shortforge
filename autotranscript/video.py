@@ -593,8 +593,13 @@ def safe_stem(name: str) -> str:
     return stem or "video"
 
 
-def output_name(source_name: str, info: VideoInfo, lang: str = "fr") -> str:
-    suffix = "subtitles" if lang == "en" else "sous-titres"  # langue de l'interface
+def output_name(source_name: str, info: VideoInfo, lang: str = "fr", subtitles: bool = True) -> str:
+    """Nom proposé pour la vidéo créée (dans la langue de l'interface) ; sans
+    sous-titres, c'est la vidéo avec sa miniature au début."""
+    if subtitles:
+        suffix = "subtitles" if lang == "en" else "sous-titres"
+    else:
+        suffix = "with thumbnail" if lang == "en" else "avec miniature"
     return f"{safe_stem(source_name)} - {suffix}{output_extension(info)}"
 
 

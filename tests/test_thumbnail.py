@@ -334,6 +334,7 @@ def test_render_with_the_thumbnail_at_the_start(client, video_job, tmp_path):
             break
         time.sleep(0.1)
     assert video_job.render.status == "termine", video_job.render.error
+    assert video_job.render.output_path.name == "entree - avec miniature.mp4"  # pas de sous-titres
     with av.open(str(video_job.render.output_path)) as container:
         first = next(container.decode(video=0)).to_ndarray(format="rgb24")
     assert first[320, 180, 0] > 200 and first[320, 180, 1] < 60

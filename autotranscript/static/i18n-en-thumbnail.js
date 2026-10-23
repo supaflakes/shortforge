@@ -109,8 +109,11 @@ Object.assign(I18N.en, {
   "Durée à l'écran": "Time on screen",
   "Une image": "One frame",
   "0,5 s": "0.5 s",
-  "Ajoutée quand vous créez la vidéo (module Sous-titres, « Créer la vidéo »). Elle recouvre le tout début de la vidéo, sans rien décaler.":
-    "Added when you create the video (Subtitles module, “Create video”). It covers the very start of the video, without shifting anything.",
+  "Elle recouvre le tout début de la vidéo, sans rien décaler.": "It covers the very start of the video, without shifting anything.",
+  "Les sous-titres incrustés, dans le style choisi (module Sous-titres).": "The burned-in subtitles, in the chosen style (Subtitles module).",
+  "Créer la vidéo avec la miniature": "Create the video with the thumbnail",
+  "La vidéo n'est pas encore transcrite : elle est créée sans sous-titres.": "The video isn't transcribed yet: it's created without subtitles.",
+  "Aucune parole dans cette vidéo : elle est créée avec la miniature seule.": "No speech in this video: it's created with the thumbnail only.",
   "Miniature au tout début de la vidéo": "Thumbnail at the very start of the video",
   "La miniature du module Miniature recouvre les toutes premières images.": "The thumbnail from the Thumbnail module covers the very first frames.",
   "Tout est gardé avec le projet.": "Everything is kept with the project.",

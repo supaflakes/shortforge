@@ -771,6 +771,9 @@ kbd {
 .panel-head { flex-wrap: nowrap; }
 /* Vidéo ouverte pour sa miniature, pas encore transcrite : à la place des modules Sous-titres et Transcription */
 .transcribe-card { display: none; }
+/* Module Miniature : la vidéo avec la miniature au début */
+.tb-render { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.tb-render .btn.primary { align-self: flex-start; }
 .result.not-transcribed:not([data-module="thumbnail"]) .panel > :not(.transcribe-card):not(.panel-head),
 .result.not-transcribed:not([data-module="thumbnail"]) .panel-head > * { display: none !important; }
 .result.not-transcribed:not([data-module="thumbnail"]) .transcribe-card {

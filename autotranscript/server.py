@@ -823,7 +823,8 @@ async def list_encoders(request: Request) -> Response:
 
 async def start_render(request: Request) -> Response:
     """Crée la vidéo avec les sous-titres ; « intro » (en secondes, 0 pour une
-    seule image) : la miniature envoyée juste avant est posée sur le début."""
+    seule image) : la miniature envoyée juste avant est posée sur le début.
+    Sans sous-titres (module Miniature), la vidéo n'a que la miniature au début."""
     job = _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
@@ -847,7 +848,8 @@ async def start_render(request: Request) -> Response:
     if job.render is not None:
         job.render.cancel_event.set()
         job.render.output_path.unlink(missing_ok=True)
-    job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video, _lang(request)))
+    job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video, _lang(request),
+                                                              subtitles=bool(cues)))
     job.render.start(job.input_path, job.work_dir, cues, style, job.video, profile, intro)
     return JSONResponse(job.render.to_dict())
 
