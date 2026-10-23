@@ -1,16 +1,14 @@
-## Nouveautés de la version 2.9.0
+## Nouveautés de la version 2.10.0
 
-- **Plusieurs fichiers à la suite** : glissez ou choisissez plusieurs fichiers d'un coup ; ils
-  sont transcrits l'un après l'autre, avec les mêmes réglages. La file d'attente, sur l'accueil,
-  montre l'avancement de chacun : annulez un fichier, ou ouvrez ceux qui sont déjà terminés
-  pendant que les autres continuent. Un son prévient quand toute la file est passée.
-- **Traduction en anglais** : avec « Traduire en anglais », le texte, les sous-titres et les
-  exports sont en anglais, quelle que soit la langue parlée (modèles Whisper Large V3, Medium,
-  Small ou Base ; Whisper Large V3 Turbo ne sait pas traduire).
-- **Interface en anglais** : le bouton FR / EN, en haut de l'accueil, passe toute l'application
-  en anglais. Au premier démarrage, elle prend la langue de l'ordinateur.
-- **Nouvelles versions signalées** : un bandeau sur l'accueil prévient quand une nouvelle
-  version est publiée (réglage « Chercher les nouvelles versions », pour le désactiver).
+- **Accueil plus lisible** : la colonne « Réglages » ne garde que ce qui sert à chaque
+  transcription et tient dans la fenêtre, sans défiler. Les modèles (télécharger, supprimer),
+  l'accélération NVIDIA et « Chercher les nouvelles versions » sont rangés dans
+  **« Gérer les modèles… »**, sous le choix du modèle.
+- Au premier lancement, le modèle recommandé se télécharge directement depuis les réglages.
+- « Séparation des voix » n'est plus dans la liste des modèles : elle se télécharge toute
+  seule quand vous distinguez les personnes qui parlent.
+- Et depuis la version 2.9.0 : plusieurs fichiers à la suite, traduction en anglais,
+  interface en anglais, nouvelles versions signalées.
 
 ## Installer Auto Transcript sur Windows
 
