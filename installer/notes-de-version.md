@@ -1,14 +1,17 @@
-## Nouveautés de la version 2.10.1
+## Nouveautés de la version 3.0.0
 
-- **Accélération NVIDIA plus visible** : si votre ordinateur a une carte graphique NVIDIA et
-  que l'accélération n'est pas encore installée, les réglages de l'accueil la proposent
-  directement, avec un bouton pour la télécharger. « Ne plus proposer » masque cette
-  suggestion ; l'accélération reste alors dans « Gérer les modèles… ».
-- Et depuis la version 2.10.0 : un accueil plus lisible. Les modèles, l'accélération NVIDIA
-  et « Chercher les nouvelles versions » sont rangés dans « Gérer les modèles… », et le
-  modèle recommandé se télécharge directement au premier lancement.
-- Et depuis la version 2.9.0 : plusieurs fichiers à la suite, traduction en anglais,
-  interface en anglais, nouvelles versions signalées.
+- **Auto Transcript devient ShortForge.** L'application va accueillir d'autres outils pour
+  les vidéos courtes. Installez simplement ShortForge : il remplace Auto Transcript et garde
+  vos modèles déjà téléchargés, vos projets récents, votre lexique et vos réglages.
+- **Studio à modules** : une colonne à gauche, un bouton par outil. Pour une vidéo,
+  **Sous-titres** (texte et style, comme avant) et **Transcription** (l'export du texte en
+  Texte, Word, Dialogue ou .srt, qui remplace la fenêtre « Exporter le texte ») ; pour un
+  fichier audio, Transcription. D'autres modules arriveront petit à petit : voix sans
+  hésitations, musique de fond, filtres, miniature.
+- « Transcriptions récentes » devient **« Projets récents »**.
+- Dans une fenêtre étroite, les boutons sous la vidéo ne débordent plus.
+- Et depuis la version 2.10 : un accueil plus lisible (les modèles sont rangés dans
+  « Gérer les modèles… »), et l'accélération NVIDIA proposée quand elle n'est pas installée.
 
 ## Installer ShortForge sur Windows
 
