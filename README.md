@@ -366,7 +366,20 @@ supprime aussi le moteur ; les morceaux déjà créés sont gardés).
   énergique*, *Jazz lounge* ou *Funk groovy* remplit la description.
 - **Description** : le style, l'ambiance et les instruments, de préférence **en anglais** (le
   modèle le comprend mieux), par exemple `calm lo-fi beat, soft piano, warm, relaxed`. Vous
-  pouvez modifier celle d'un style ou écrire la vôtre.
+  pouvez modifier celle d'un style ou écrire la vôtre. Plus elle est précise (plusieurs
+  instruments, le grain du son, l'époque, comment le morceau évolue), plus le résultat est
+  riche.
+- **Plan du morceau** : les étapes du morceau, dans l'ordre, pour qu'il évolue au lieu de
+  tourner en rond. *Automatique* laisse le modèle décider ; *Montée progressive*,
+  *Couplets et refrains*, *Fond sonore régulier*, *Montée et drop (électro)* et *Épique
+  (bande-annonce)* remplissent les étapes, que vous pouvez modifier (*Personnalisé*) : une
+  étape par ligne, entre crochets, de préférence en anglais, par exemple `[Intro - calm]`,
+  `[Climax - powerful]`. Il n'y a jamais de paroles : un texte écrit sans crochets y est mis,
+  pour que la musique reste instrumentale.
+- **Morceau de référence** (facultatif) : un fichier audio, ou une vidéo, dont l'IA reprend
+  **le son** (instruments, mixage, ambiance), sans sa mélodie. L'application en garde une
+  copie (les 5 premières minutes) jusqu'à ce que vous la retiriez avec la croix. Utilisez un
+  morceau que vous avez le droit d'utiliser.
 - **Durée** (10 secondes à 5 minutes) et **Tempo** (automatique, ou de *Lent · 70 BPM* à
   *Rapide · 150 BPM*).
 - **Nombre de morceaux** : avec la même description, chaque morceau est différent. Pratique
@@ -377,8 +390,22 @@ plus) ; il reste ensuite chargé quelques minutes, les suivantes démarrent tout
 Chaque morceau apparaît dans la bibliothèque dès qu'il est prêt ; **« Annuler »** arrête la
 création (les morceaux déjà finis sont gardés).
 
+**Le compositeur.** Chaque version comprend un « compositeur », un modèle qui prépare la
+structure du morceau (et précise la description) avant que le son soit créé. Il lui faut de
+la mémoire : sans carte graphique, ou avec une carte de 6 Go de mémoire ou moins, ACE-Step
+s'en passe, et les morceaux sont plus simples. Après une première création, l'application
+indique sous la version choisie si le compositeur a travaillé, et sinon pourquoi ; les
+morceaux créés sans lui sont marqués « sans compositeur » dans la bibliothèque.
+
+**Les variantes.** Un morceau vous plaît presque ? Le bouton **variante** (les deux flèches)
+remet ses réglages dans le formulaire et prépare des variantes : elles partent du même point
+de départ que lui, plus ou moins modifié (*Très proche*, *Proche*, *Assez différente*). Vous
+pouvez aussi changer la description ou le plan. Elles sont nommées « … – variante 1 »,
+« … – variante 2 »… La croix du cadre « Variante de … » revient à des morceaux tout neufs.
+
 **La bibliothèque**, à gauche, garde tous vos morceaux : ▶ pour écouter (cliquez sur la barre
-pour avancer), l'étoile pour les **favoris**, le crayon pour **renommer**, la flèche pour
+pour avancer), l'étoile pour les **favoris**, les deux flèches pour une **variante**, le
+crayon pour **renommer**, la flèche pour
 **enregistrer une copie** ailleurs, la corbeille pour supprimer. La **recherche** trouve un
 morceau par son titre, son style ou un mot de sa description (« piano », « drums »…). Les
 morceaux sont des fichiers **WAV** (qualité CD, acceptés par tous les logiciels de montage),
@@ -493,7 +520,8 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
 - **Où sont les morceaux de musique ?** Dans le dossier `Musique/ShortForge` de votre
   ordinateur. La liste de la bibliothèque (titres, descriptions, favoris) est dans le fichier
   `musique.json` des données de l'application. Un fichier supprimé à la main disparaît de
-  la bibliothèque. Le moteur et les versions du modèle sont dans `modeles/musique`.
+  la bibliothèque. Le moteur et les versions du modèle sont dans `modeles/musique`, le
+  morceau de référence (converti en WAV) dans `musique-reference.wav` des données.
 - **Fermer pendant un calcul** : l'application demande confirmation ; le calcul en cours
   serait perdu.
 
@@ -601,10 +629,10 @@ Organisation du code (dossier `autotranscript/`) :
 | `video.py` | Analyse de la vidéo, aperçu exact, image pour la miniature, création de la vidéo sous-titrée (processeur ou carte graphique, miniature au début) |
 | `music.py` | Musique : versions du modèle selon l'ordinateur, installation du moteur (pip) et des modèles |
 | `music_generation.py`, `music_worker.py` | Musique : création des morceaux (une demande à la fois), dans un processus séparé qui fait tourner ACE-Step |
-| `music_library.py` | Musique : bibliothèque des morceaux (fichiers WAV, liste, titres) et styles proposés |
+| `music_library.py` | Musique : bibliothèque des morceaux (fichiers WAV, liste, titres), styles et plans proposés, morceau de référence |
 | `awake.py` | Empêche la mise en veille pendant un calcul |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan, file d'attente (une transcription à la fois, dans l'ordre) |
-| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `music.js` : écran Musique (versions, création, bibliothèque) ; `frame.js` : boutons et bords de la fenêtre) |
+| `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `music.js` : écran Musique (versions, création, plan, morceau de référence, variantes, bibliothèque) ; `frame.js` : boutons et bords de la fenêtre) |
 | `static/i18n.js`, `static/i18n-en*.js` | Interface en anglais : le texte français sert de clé dans les dictionnaires anglais (`tr("…")` dans les scripts ; les textes de `index.html` sont traduits au démarrage). Un texte ajouté à l'interface doit avoir sa traduction (le test `tests/test_i18n.py` le vérifie) |
 | `i18n.py` | Langue de l'interface côté Python : textes des fichiers exportés et des fenêtres de l'ordinateur |
 | `desktop.py` | Fenêtre de l'application (sans barre de titre), fenêtres « Ouvrir » et « Enregistrer sous », notifications, confirmation avant de fermer |

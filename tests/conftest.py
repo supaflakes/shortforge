@@ -18,5 +18,6 @@ def isolated_data_dir(tmp_path, monkeypatch):
     tracks.mkdir()
     monkeypatch.setattr(music_library, "library_dir", lambda: tracks)
     monkeypatch.setattr(music_library, "index_path", lambda: folder / "musique.json")
+    monkeypatch.setattr(music_library, "data_dir", lambda: folder)
     monkeypatch.setattr(music_generation, "data_dir", lambda: folder)
     return folder

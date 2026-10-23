@@ -7,6 +7,7 @@ et par le modèle de séparation des voix.
 
 from __future__ import annotations
 
+import wave
 from typing import Callable, Optional
 
 import av
@@ -70,6 +71,59 @@ def decode_audio(
     if on_progress:
         on_progress(1.0)
     return audio
+
+
+def export_wav(source: str, dest: str, rate: int = 48000, max_seconds: Optional[float] = None) -> float:
+    """Copie le son d'un fichier audio ou vidéo en WAV stéréo 16 bits (`rate`
+    Hz), au plus `max_seconds` secondes. Renvoie la durée copiée, en secondes."""
+    try:
+        container = av.open(source)
+    except Exception as exc:
+        raise AudioError(
+            "Impossible de lire ce fichier. Vérifiez qu'il s'agit bien d'un "
+            "fichier audio ou vidéo."
+        ) from exc
+
+    limit = int(max_seconds * rate) if max_seconds else None
+    written = 0  # échantillons par canal
+    peak = 0
+    with container:
+        if not container.streams.audio:
+            raise AudioError("Ce fichier ne contient pas de piste audio.")
+        stream = container.streams.audio[0]
+        resampler = av.AudioResampler(format="s16", layout="stereo", rate=rate)
+        with wave.open(dest, "wb") as out:
+            out.setnchannels(2)
+            out.setsampwidth(2)
+            out.setframerate(rate)
+
+            def write(frames) -> None:
+                nonlocal written, peak
+                for frame in frames:
+                    data = frame.to_ndarray().reshape(-1)  # gauche, droite, gauche…
+                    if limit is not None:
+                        data = data[:max(0, limit - written) * 2]
+                    if data.size:
+                        out.writeframes(data.astype("<i2").tobytes())
+                        peak = max(peak, int(np.abs(data.astype(np.int32)).max()))
+                        written += data.size // 2
+
+            for packet in container.demux(stream):
+                if limit is not None and written >= limit:
+                    break
+                try:
+                    frames = packet.decode()
+                except av.FFmpegError:
+                    continue  # morceau abîmé : on l'ignore et on continue
+                for frame in frames:
+                    write(resampler.resample(frame))
+            write(resampler.resample(None))
+
+    if not written:
+        raise AudioError("La piste audio de ce fichier est vide.")
+    if peak < 33:  # en dessous de -60 dB : rien d'audible
+        raise AudioError("Ce fichier est silencieux.")
+    return written / rate
 
 
 def peaks(audio: np.ndarray, columns: int = 1200) -> list[int]:

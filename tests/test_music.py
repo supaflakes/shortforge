@@ -1,21 +1,23 @@
 """Module Musique : versions proposées selon l'ordinateur, installation du
 moteur (avec un faux pip) et des modèles (avec un faux Hugging Face),
-bibliothèque des morceaux, et création par le vrai processus de calcul,
-avec un faux ACE-Step."""
+bibliothèque des morceaux, plan, morceau de référence et variantes, et
+création par le vrai processus de calcul, avec un faux ACE-Step."""
 
 import io
 import json
 import sys
 import textwrap
 import time
+import urllib.parse
 import wave
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 from starlette.testclient import TestClient
 
-from autotranscript import acceleration, models, music, music_generation, music_library, server
+from autotranscript import acceleration, audio, models, music, music_generation, music_library, server
 from autotranscript.acceleration import GpuInfo
 
 HEADERS = {"X-Auto-Transcript": "1"}
@@ -277,6 +279,16 @@ def write_wav(path, seconds=1.0):
         out.writeframes(b"\0\0\0\0" * int(48000 * seconds))
 
 
+def write_tone(path, seconds=2.0, rate=44100):
+    """Un la (440 Hz), en mono : un vrai son, à convertir."""
+    times = np.arange(int(rate * seconds)) / rate
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes((np.sin(2 * np.pi * 440 * times) * 12000).astype("<i2").tobytes())
+
+
 def add(title, **extra):
     path = music_library.free_path(music_library.library_dir(), title)
     write_wav(path)
@@ -333,12 +345,55 @@ def test_requests_are_checked():
     parsed = music_generation.parse_request({"style": "lofi", "duration": 3, "count": 2, "version": "turbo"})
     assert parsed["prompt"] == music_library.get_style("lofi").prompt  # le style sert de description
     assert parsed["duration"] == music_generation.MIN_DURATION and parsed["bpm"] is None
+    assert (parsed["structure"], parsed["reference"], parsed["variant"]) == ("", False, None)
     parsed = music_generation.parse_request({"prompt": "  piano \n doux ", "style": "inconnu", "bpm": 128})
     assert (parsed["prompt"], parsed["style"], parsed["bpm"], parsed["count"]) == ("piano doux", "", 128, 1)
+    parsed = music_generation.parse_request({"prompt": "x", "structure": "intro douce\n[Climax]", "reference": True,
+                                             "variant": {"track": "abc"}})
+    assert parsed["structure"] == "[intro douce]\n[Climax]" and parsed["reference"] is True
+    assert parsed["variant"] == {"track": "abc", "amount": "proche"}
     for body, message in [({}, "Décrivez"), ({"prompt": "x", "bpm": 500}, "tempo"),
-                          ({"prompt": "x", "count": 50}, "nombre"), ({"prompt": "x", "duration": "long"}, "Durée")]:
+                          ({"prompt": "x", "count": 50}, "nombre"), ({"prompt": "x", "duration": "long"}, "Durée"),
+                          ({"prompt": "x", "structure": 3}, "Plan"), ({"prompt": "x", "variant": "abc"}, "Variante"),
+                          ({"prompt": "x", "variant": {"track": "abc", "amount": "loin"}}, "Variante")]:
         with pytest.raises(ValueError, match=message):
             music_generation.parse_request(body)
+
+
+def test_structures_stay_instrumental():
+    clean = music_library.clean_structure
+    assert clean("[Intro - calme]\n\n  [Climax]  ", 100) == "[Intro - calme]\n[Climax]"
+    # Du texte sans crochets serait chanté : il est mis entre crochets.
+    assert clean("intro douce\n[Drop] [Outro]", 100) == "[intro douce]\n[Drop]\n[Outro]"
+    assert clean("[a]\n[bb]\n[ccc]", 9) == "[a]\n[bb]"  # s'arrête à la dernière étape entière
+    for plan in music_library.PLANS:
+        assert clean(plan.text, music_generation.MAX_STRUCTURE) == plan.text
+
+
+def test_reference_track_is_converted_once(tmp_path):
+    assert music_library.reference_info() is None
+    source = tmp_path / "Ma référence.wav"
+    write_tone(source)
+    info = music_library.set_reference(source, source.name)
+    assert info == {"name": "Ma référence", "duration": 2.0} and music_library.reference_info() == info
+    with wave.open(str(music_library.reference_path())) as wav:  # WAV stéréo 48 kHz, ce qu'attend ACE-Step
+        assert (wav.getnchannels(), wav.getframerate(), wav.getsampwidth()) == (2, 48000, 2)
+        assert abs(wav.getnframes() - 96000) < 100
+    assert audio.export_wav(str(source), str(tmp_path / "court.wav"), max_seconds=1) == 1.0
+
+    silent = tmp_path / "silence.wav"
+    write_wav(silent)
+    with pytest.raises(audio.AudioError, match="silencieux"):
+        music_library.set_reference(silent, silent.name)
+    broken = tmp_path / "abime.mp3"
+    broken.write_bytes(b"pas du son")
+    with pytest.raises(audio.AudioError, match="Impossible de lire"):
+        music_library.set_reference(broken, broken.name)
+    assert music_library.reference_info() == info  # la référence d'avant reste
+    assert sorted(p.name for p in music_library.data_dir().glob("musique-reference*")) == [
+        "musique-reference.json", "musique-reference.wav"]  # pas de fichier en préparation qui traîne
+    music_library.clear_reference()
+    assert music_library.reference_info() is None and not music_library.reference_path().exists()
 
 
 # --------------------------------------------------------------------------
@@ -370,7 +425,7 @@ FAKE_ACESTEP = {
             pass
     """,
     "acestep/inference.py": """
-        import os, time, wave
+        import json, os, time, wave
         from types import SimpleNamespace
 
         class GenerationParams:
@@ -395,6 +450,10 @@ FAKE_ACESTEP = {
                 out.setframerate(48000)
                 out.writeframes(b"\\0\\x40\\0\\x40" * 96000 + b"\\0\\0\\0\\0" * 96000)
             progress(0.9, desc="Decoding")
+            with open(os.path.join(os.environ["ACESTEP_PROJECT_ROOT"], "demandes.jsonl"), "a") as out:
+                out.write(json.dumps({"lyrics": params.lyrics, "seed": params.seed, "retake_seed": params.retake_seed,
+                                      "retake_variance": params.retake_variance,
+                                      "reference_audio": params.reference_audio}) + "\\n")
             used = {"duration": params.duration, "cot_bpm": 96, "cot_keyscale": "A minor", "caption": params.caption,
                     "instrumental": params.instrumental, "seed": params.seed}
             return SimpleNamespace(success=True, error=None, status_message="", audios=[{"path": path, "params": used}])
@@ -421,10 +480,12 @@ def write(path, data, rate, subtype="PCM_16"):
 """
 
 FAKE_TORCH = """
+import os
+
 class _Cuda:
     @staticmethod
     def is_available():
-        return False
+        return bool(os.environ.get("FAUX_CUDA"))  # une carte graphique, pour les tests qui la demandent
 
 cuda = _Cuda()
 
@@ -511,6 +572,63 @@ def test_errors_are_reported(fake_engine, monkeypatch):
     assert (music_generation.data_dir() / "musique.log").is_file()  # le journal, pour comprendre
 
 
+def sent_to_ace_step():
+    """Les demandes reçues par le faux ACE-Step."""
+    lines = (music.music_root() / "demandes.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def test_plan_reference_and_variants_reach_ace_step(fake_engine, tmp_path):
+    source = tmp_path / "ref.wav"
+    write_tone(source)
+    music_library.set_reference(source, "Ma référence.wav")
+    task = fake_engine.start({"prompt": "soft piano", "structure": "[Intro]\nmontée", "reference": True,
+                              "version": "turbo"}, "fr")
+    assert wait_for(task) == "termine", task.error
+    original = music_library.get_track(task.tracks[0])
+    sent = sent_to_ace_step()[-1]
+    # Le plan prend la place des paroles ; le morceau de référence est le WAV préparé.
+    assert sent["lyrics"] == "[Intro]\n[montée]" and sent["reference_audio"] == str(music_library.reference_path())
+    assert (sent["retake_seed"], sent["retake_variance"]) == (None, 0.0)
+    assert (original["structure"], original["reference"], original["variation"]) == ("[Intro]\n[montée]",
+                                                                                     "Ma référence", None)
+    # Sans carte graphique, pas de compositeur : c'est dit, pendant la création et sur le morceau.
+    assert (task.composer, task.composer_reason, original["composer"]) == (False, "processeur", False)
+    assert task.to_dict()["composer_reason"] == "processeur"
+    assert fake_engine.composer == {"version": "turbo", "used": False, "reason": "processeur"}
+
+    # Variantes : le point de départ du morceau d'origine, mélangé à un nouveau à chaque fois.
+    task = fake_engine.start({"prompt": "soft piano", "count": 2, "version": "turbo",
+                              "variant": {"track": original["id"], "amount": "tres_proche"}}, "fr")
+    assert wait_for(task) == "termine", task.error
+    assert task.to_dict()["variant_of"] == "Soft piano 1"
+    sent = sent_to_ace_step()[-2:]
+    assert [s["seed"] for s in sent] == [original["seed"]] * 2
+    assert sent[0]["retake_seed"] != sent[1]["retake_seed"] and {s["retake_variance"] for s in sent} == {0.15}
+    assert (sent[0]["lyrics"], sent[0]["reference_audio"]) == ("[Instrumental]", None)  # sans plan ni référence
+    variants = [music_library.get_track(track_id) for track_id in task.tracks]
+    assert [v["title"] for v in variants] == ["Soft piano 1 – variante 1", "Soft piano 1 – variante 2"]
+    assert variants[0]["variation"] == {"of": original["id"], "seed": sent[0]["retake_seed"], "amount": 0.15}
+    assert variants[0]["seed"] == original["seed"]
+
+    # Morceau d'origine supprimé, référence retirée : la demande est refusée, clairement.
+    music_library.delete_track(original["id"])
+    with pytest.raises(music.MusicError, match="n'existe plus"):
+        fake_engine.start({"prompt": "x", "version": "turbo", "variant": {"track": original["id"]}}, "fr")
+    music_library.clear_reference()
+    with pytest.raises(music.MusicError, match="référence est introuvable"):
+        fake_engine.start({"prompt": "x", "version": "turbo", "reference": True}, "fr")
+
+
+def test_a_composer_left_out_for_lack_of_memory_is_reported(fake_engine, monkeypatch):
+    monkeypatch.setenv("FAUX_CUDA", "1")  # une carte graphique, mais trop petite pour le compositeur
+    task = fake_engine.start({"prompt": "piano", "version": "turbo"}, "fr")
+    assert wait_for(task) == "termine", task.error
+    assert task.device == "cuda" and (task.composer, task.composer_reason) == (False, "memoire")
+    log = (music_generation.data_dir() / "musique.log").read_text(encoding="utf-8")
+    assert "acestep-5Hz-lm-0.6B non chargé" in log
+
+
 def test_creation_needs_an_installed_version(fake_engine):
     with pytest.raises(music.MusicError, match="Choisissez une version"):
         fake_engine.start({"prompt": "piano", "version": "inconnue"}, "fr")
@@ -535,7 +653,9 @@ def test_music_state_and_tracks_endpoints(client):
     state = client.get("/api/music").json()
     assert state["hardware"]["kind"] == "cpu" and [v["id"] for v in state["versions"]] == ["turbo", "xl", "xl-max"]
     assert state["versions"][0]["recommended"] and state["styles"][0]["id"] == "lofi"
+    assert state["plans"][0]["id"] == "montee" and state["plans"][0]["text"].startswith("[Intro")
     assert state["tracks"] == [] and state["task"] is None
+    assert state["reference"] is None and state["composer"] is None
 
     track = add("Essai")
     tracks = client.get("/api/music/tracks").json()
@@ -561,6 +681,29 @@ def test_music_actions_are_checked(client):
     assert response.status_code == 400 and response.json()["error"]  # trop lourde, ou Python à changer
     assert client.post("/api/music/cancel", headers=HEADERS).json() == {"ok": True}
     assert client.get("/api/music/task").json() is None
+
+
+def test_reference_endpoints(client, tmp_path, monkeypatch):
+    source = tmp_path / "ref.wav"
+    write_tone(source)
+    assert client.post("/api/music/reference?name=a.wav", content=source.read_bytes()).status_code == 403
+    # Envoyé par la page (navigateur) : le fichier reçu est préparé, puis effacé.
+    response = client.post("/api/music/reference?name=Mon%20morceau.wav", content=source.read_bytes(), headers=HEADERS)
+    assert response.json() == {"name": "Mon morceau", "duration": 2.0}
+    assert client.get("/api/music").json()["reference"] == {"name": "Mon morceau", "duration": 2.0}
+    assert not list(music_library.data_dir().glob("musique-reference-envoi*"))
+    # Choisi dans la fenêtre de l'application : lu là où il est.
+    response = client.post(f"/api/music/reference?path={urllib.parse.quote(str(source))}", headers=HEADERS)
+    assert response.json()["name"] == "ref"
+    assert client.post("/api/music/reference?path=%2Fintrouvable.wav", headers=HEADERS).status_code == 404
+    response = client.post("/api/music/reference?name=x.mp3", content=b"pas du son", headers=HEADERS)
+    assert response.status_code == 400 and "Impossible de lire" in response.json()["error"]
+    assert client.get("/api/music").json()["reference"]["name"] == "ref"  # celle d'avant reste
+    monkeypatch.setattr(server.music_maker, "busy", lambda: True)
+    assert client.delete("/api/music/reference", headers=HEADERS).status_code == 409
+    monkeypatch.undo()
+    assert client.delete("/api/music/reference", headers=HEADERS).json() == {"ok": True}
+    assert client.get("/api/music").json()["reference"] is None
 
 
 def test_closing_warns_about_music_in_progress(monkeypatch):

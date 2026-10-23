@@ -1300,7 +1300,7 @@ html.maximized .resize-edges { display: none; }
 .music-style { height: 30px; padding: 0 11px; border: 0; border-radius: 99px; background: var(--raised); color: var(--muted); font-size: 13px; transition: background 0.12s, color 0.12s; }
 .music-style:hover { background: var(--raised-2); color: var(--text); }
 .music-style[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
-#music-prompt {
+#music-prompt, #music-structure {
   width: 100%;
   min-height: 96px;
   padding: 10px 12px;
@@ -1311,7 +1311,25 @@ html.maximized .resize-edges { display: none; }
   font: 14px/1.5 var(--font);
   resize: vertical;
 }
-#music-prompt:focus { outline: 1.5px solid var(--active); outline-offset: 0; background: var(--well); }
+#music-prompt:focus, #music-structure:focus { outline: 1.5px solid var(--active); outline-offset: 0; background: var(--well); }
+#music-structure { min-height: 112px; margin-top: 6px; font: 13px/1.55 var(--mono); }
+
+/* Morceau de référence */
+.music-reference { display: flex; }
+.music-reference-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 10px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); }
+.music-reference-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-size: 13px; font-weight: 500; }
+
+/* Compositeur : actif, ou pourquoi il ne l'est pas */
+.music-composer-note { margin: 0; color: var(--faint); font-size: 12px; }
+.music-composer-note.off, .music-task .music-composer-note { color: var(--warn); }
+.field .music-composer-note { margin-top: 6px; }
+
+/* Variante d'un morceau */
+.music-variant { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-radius: 12px; background: var(--accent-soft); }
+.music-variant-head { display: flex; align-items: center; gap: 8px; color: var(--accent-text); }
+.music-variant-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-size: 13px; font-weight: 600; }
+.music-variant .segmented { width: 100%; }
+.music-variant .segmented label { flex: 1; }
 
 /* ---------------------------------------------------------------------------
    Petite fenêtre de navigateur : les colonnes passent l'une sous l'autre

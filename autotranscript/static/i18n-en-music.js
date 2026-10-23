@@ -14,6 +14,8 @@ Object.assign(I18N.en, {
   "Composition…": "Composing…",
   "Création du son…": "Creating the sound…",
   "Finition…": "Finishing…",
+  "Variante de « {name} »": "Variation of “{name}”",
+  "Variante {index} sur {count} de « {name} »": "Variation {index} of {count} of “{name}”",
   "Musique prête": "Music ready",
   "{n} morceau créé.": "{n} track created.",
   "{n} morceaux créés.": "{n} tracks created.",
@@ -43,6 +45,10 @@ Object.assign(I18N.en, {
   "Renommer": "Rename",
   "Nouveau titre": "New title",
   "Enregistrer une copie…": "Save a copy…",
+  "Créer une variante de ce morceau": "Create a variation of this track",
+  "Créer une variante de « {name} »": "Create a variation of “{name}”",
+  "réf. {name}": "ref. {name}",
+  "sans compositeur": "without composer",
   "Supprimer « {name} »": "Delete “{name}”",
   "Supprimer « {name} » ?": "Delete “{name}”?",
   "Le fichier sera supprimé de l'ordinateur.": "The file will be deleted from the computer.",
@@ -107,6 +113,50 @@ Object.assign(I18N.en, {
   "Une création est en cours.": "A creation is in progress.",
   "Attendez la fin du téléchargement.": "Wait for the download to finish.",
   "Choisissez un style ou écrivez une description.": "Choose a style or write a description.",
+  "Créer la variante": "Create the variation",
+  "Créer {n} variantes": "Create {n} variations",
+
+  // Plan du morceau
+  "Plan du morceau": "Track structure",
+  "Automatique": "Automatic",
+  "Personnalisé": "Custom",
+  "Étapes du morceau": "Track sections",
+  "[Intro - calm]\n[Main Theme - piano]\n[Climax - powerful]\n[Outro - fade out]":
+    "[Intro - calm]\n[Main Theme - piano]\n[Climax - powerful]\n[Outro - fade out]",
+  "Les étapes du morceau, dans l'ordre : il évolue au lieu de tourner en rond. Automatique : le modèle décide.":
+    "The sections of the track, in order: it evolves instead of going round in circles. Automatic: the model decides.",
+  "Montée progressive": "Gradual build",
+  "Couplets et refrains": "Verses and choruses",
+  "Fond sonore régulier": "Steady background",
+  "Montée et drop (électro)": "Build-up and drop (electro)",
+  "Épique (bande-annonce)": "Epic (trailer)",
+
+  // Morceau de référence
+  "Morceau de référence": "Reference track",
+  "(facultatif)": "(optional)",
+  "Choisir un fichier audio…": "Choose an audio file…",
+  "Retirer le morceau de référence": "Remove the reference track",
+  "L'IA reprend le son de ce morceau (instruments, mixage, ambiance), pas sa mélodie. Utilisez un morceau que vous avez le droit d'utiliser.":
+    "The AI picks up the sound of this track (instruments, mix, mood), not its melody. Use a track you have the right to use.",
+
+  // Compositeur
+  "Compositeur actif : il prépare la structure de chaque morceau avant le son.":
+    "Composer active: it prepares the structure of each track before the sound.",
+  "Sans carte graphique, le compositeur n'est pas utilisé : les morceaux sont plus simples.":
+    "Without a graphics card, the composer isn't used: tracks are simpler.",
+  "La carte graphique n'a pas assez de mémoire pour le compositeur : les morceaux sont plus simples.":
+    "The graphics card doesn't have enough memory for the composer: tracks are simpler.",
+  "Le compositeur n'a pas pu être chargé (détails dans le journal musique.log) : les morceaux sont plus simples.":
+    "The composer couldn't be loaded (details in the musique.log file): tracks are simpler.",
+
+  // Variante
+  "Ne plus faire de variante": "Stop making a variation",
+  "Ressemblance avec le morceau d'origine": "Closeness to the original track",
+  "Très proche": "Very close",
+  "Proche": "Close",
+  "Assez différente": "Quite different",
+  "La variante part du même point de départ que le morceau d'origine. Vous pouvez aussi changer la description ou le plan.":
+    "The variation starts from the same starting point as the original track. You can also change the description or the structure.",
 
   // Styles proposés
   "Lo-fi chill": "Lo-fi chill",
@@ -158,4 +208,14 @@ Object.assign(I18N.en, {
   "Ce morceau n'existe plus.": "This track no longer exists.",
   "Modification impossible : {detail}": "Can't change it: {detail}",
   "Le fichier est utilisé par un autre logiciel : fermez-le, puis réessayez.": "The file is used by another program: close it, then try again.",
+  "Plan du morceau invalide.": "Invalid track structure.",
+  "Variante invalide.": "Invalid variation.",
+  "Le morceau de référence est introuvable : choisissez-le à nouveau.": "The reference track can't be found: choose it again.",
+  "Le morceau d'origine de cette variante n'existe plus.": "The original track of this variation no longer exists.",
+  "Attendez la fin de la création pour changer de morceau de référence.":
+    "Wait for the creation to finish before changing the reference track.",
+  "Ce fichier est trop volumineux.": "This file is too large.",
+  "Le morceau de référence n'a pas pu être préparé : {detail}": "The reference track couldn't be prepared: {detail}",
+  "Ce fichier est silencieux.": "This file is silent.",
+  "Ce morceau est trop court : il faut au moins une seconde de son.": "This track is too short: it needs at least one second of sound.",
 });

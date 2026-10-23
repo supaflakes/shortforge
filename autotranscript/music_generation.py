@@ -29,6 +29,10 @@ IDLE_SECONDS = 300  # le modèle reste chargé 5 minutes après la dernière dem
 MIN_DURATION, MAX_DURATION = 10, 600  # secondes (limites d'ACE-Step)
 MAX_COUNT = 10
 MAX_PROMPT = 500
+MAX_STRUCTURE = 1000
+# Variante d'un morceau : même point de départ, mélangé avec un nouveau
+# (« retake » d'ACE-Step) ; 0 : le même morceau, 1 : un morceau tout autre.
+VARIATIONS = {"tres_proche": 0.15, "proche": 0.3, "differente": 0.5}
 
 
 class WorkerStopped(Exception):
@@ -42,6 +46,7 @@ class Worker:
         self.version = version
         self.device = ""
         self.lm = False
+        self.lm_reason = ""  # sans compositeur : « processeur », « memoire » ou « erreur »
         self.log_path = data_dir() / "musique.log"  # journal d'ACE-Step, en cas de problème
         work = music.music_root() / "travail"
         shutil.rmtree(work, ignore_errors=True)  # restes d'une création interrompue
@@ -78,6 +83,7 @@ class Worker:
             raise WorkerStopped()
         self.device = str(event.get("device", ""))
         self.lm = bool(event.get("lm"))
+        self.lm_reason = "" if self.lm else str(event.get("lm_reason") or "erreur")
 
     def send(self, request: dict) -> None:
         try:
@@ -97,15 +103,23 @@ class Worker:
 
 @dataclass
 class MusicTask:
-    """Une demande : `count` morceaux d'après la même description."""
+    """Une demande : `count` morceaux d'après la même description. `origin` :
+    pour des variantes, le morceau d'origine ; `reference` : nom du morceau
+    de référence, s'il sert."""
 
     prompt: str
     style: str
+    structure: str
     duration: int
     bpm: Optional[int]
     count: int
     version: str
     lang: str
+    reference: str = ""
+    origin: Optional[dict] = None
+    variation: str = ""  # écart des variantes (VARIATIONS)
+    composer: Optional[bool] = None  # le compositeur a-t-il préparé les morceaux ? (connu au chargement)
+    composer_reason: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     status: str = "en_cours"  # en_cours, termine, erreur, annule
     index: int = 0  # morceau en cours (0 : le premier)
@@ -129,6 +143,9 @@ class MusicTask:
             "tracks": list(self.tracks),
             "error": self.error,
             "device": self.device,
+            "composer": self.composer,
+            "composer_reason": self.composer_reason,
+            "variant_of": self.origin["title"] if self.origin else "",
             "elapsed": round(time.time() - self.started_at, 1),
             "prompt": self.prompt,
             "duration": self.duration,
@@ -145,6 +162,15 @@ def parse_request(body: dict) -> dict:
         prompt = music_library.get_style(style).prompt
     if not prompt:
         raise ValueError("Décrivez la musique, ou choisissez un style.")
+    structure = body.get("structure") or ""
+    if not isinstance(structure, str):
+        raise ValueError("Plan du morceau invalide.")
+    variant = body.get("variant")
+    if variant is not None:
+        if not isinstance(variant, dict) or not isinstance(variant.get("track"), str) \
+                or variant.get("amount", "proche") not in VARIATIONS:
+            raise ValueError("Variante invalide.")
+        variant = {"track": variant["track"], "amount": variant.get("amount", "proche")}
     duration = body.get("duration", 60)
     if isinstance(duration, bool) or not isinstance(duration, (int, float)):
         raise ValueError("Durée invalide.")
@@ -159,10 +185,13 @@ def parse_request(body: dict) -> dict:
     return {
         "prompt": prompt,
         "style": style,
+        "structure": music_library.clean_structure(structure, MAX_STRUCTURE),
         "duration": int(min(max(duration, MIN_DURATION), MAX_DURATION)),
         "bpm": int(bpm) if bpm is not None else None,
         "count": count,
         "version": str(body.get("version") or ""),
+        "reference": bool(body.get("reference")),
+        "variant": variant,
     }
 
 
@@ -173,6 +202,8 @@ class MusicGenerator:
         self.task: Optional[MusicTask] = None
         self._worker: Optional[Worker] = None
         self._idle: Optional[threading.Timer] = None
+        # Le compositeur à la dernière création : {"version", "used", "reason"}.
+        self.composer: Optional[dict] = None
 
     def busy(self) -> bool:
         task = self.task
@@ -188,10 +219,25 @@ class MusicGenerator:
             raise music.MusicError(f"La version {version.name} n'est pas installée.")
         if self.downloads.busy():
             raise music.MusicError("Attendez la fin du téléchargement de la musique.")
+        reference = ""
+        if request["reference"]:
+            info = music_library.reference_info()
+            if info is None:
+                raise music.MusicError("Le morceau de référence est introuvable : choisissez-le à nouveau.")
+            reference = info["name"]
+        origin = None
+        if request["variant"]:
+            track = music_library.get_track(request["variant"]["track"])
+            if track is None:
+                raise music.MusicError("Le morceau d'origine de cette variante n'existe plus.")
+            origin = {"id": track["id"], "title": track["title"], "seed": int(track.get("seed") or 0)}
         with self._lock:
             if self.busy():
                 raise music.MusicBusy("Une création de musique est déjà en cours.")
-            task = MusicTask(lang=lang, **request)
+            task = MusicTask(prompt=request["prompt"], style=request["style"], structure=request["structure"],
+                             duration=request["duration"], bpm=request["bpm"], count=request["count"],
+                             version=request["version"], lang=lang, reference=reference, origin=origin,
+                             variation=request["variant"]["amount"] if origin else "")
             self.task = task
             self._cancel_idle()
         threading.Thread(target=self._run, args=(task, version), daemon=True).start()
@@ -234,6 +280,8 @@ class MusicGenerator:
                     task.index, task.fraction = index, 0.0
                     worker = self._worker_for(version, task)
                     task.device = worker.device
+                    task.composer, task.composer_reason = worker.lm, worker.lm_reason
+                    self.composer = {"version": version.id, "used": worker.lm, "reason": worker.lm_reason}
                     self._make_track(task, version, worker)
             except WorkerStopped:
                 status, error = "erreur", ("La création de musique s'est arrêtée (mémoire insuffisante ?). "
@@ -256,12 +304,25 @@ class MusicGenerator:
     def _make_track(self, task: MusicTask, version: music.MusicVersion, worker: Worker) -> None:
         folder = music_library.library_dir()
         folder.mkdir(parents=True, exist_ok=True)
-        base = music_library.base_title(task.prompt, task.style, task.lang)
+        if task.origin:
+            base = music_library.variant_title(task.origin["title"], task.lang)
+        else:
+            base = music_library.base_title(task.prompt, task.style, task.lang)
         title = music_library.numbered_title(base, music_library.taken_titles())
         output = music_library.free_path(folder, title)
-        seed = random.randint(0, 2**31 - 1)
-        worker.send({"prompt": task.prompt, "duration": task.duration, "bpm": task.bpm, "seed": seed,
-                     "output": str(output), "work": str(music.music_root() / "travail")})
+        # Une variante part du point de départ de son morceau d'origine, mélangé à un nouveau.
+        seed = task.origin["seed"] if task.origin else random.randint(0, 2**31 - 1)
+        variation = None
+        if task.origin:
+            variation = {"of": task.origin["id"], "seed": random.randint(0, 2**31 - 1),
+                         "amount": VARIATIONS[task.variation]}
+        worker.send({
+            "prompt": task.prompt, "structure": task.structure, "duration": task.duration, "bpm": task.bpm,
+            "seed": seed, "retake_seed": variation["seed"] if variation else None,
+            "retake_variance": variation["amount"] if variation else 0.0,
+            "reference": str(music_library.reference_path()) if task.reference else None,
+            "output": str(output), "work": str(music.music_root() / "travail"),
+        })
         while True:
             event = worker.read()
             kind = event.get("event")
@@ -275,9 +336,10 @@ class MusicGenerator:
         if not output.is_file():
             raise music.MusicError("Le morceau créé est introuvable.")
         track = music_library.add_track(
-            title=title, path=output, prompt=task.prompt, style=task.style,
-            duration=event.get("duration") or task.duration, bpm=event.get("bpm"),
-            keyscale=event.get("keyscale", ""), seed=seed, version=version.id)
+            title=title, path=output, prompt=task.prompt, style=task.style, structure=task.structure,
+            reference=task.reference, duration=event.get("duration") or task.duration, bpm=event.get("bpm"),
+            keyscale=event.get("keyscale", ""), seed=seed, version=version.id, composer=worker.lm,
+            variation=variation)
         task.tracks.append(track["id"])
         task.fraction = 1.0
 

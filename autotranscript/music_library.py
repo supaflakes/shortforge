@@ -1,11 +1,17 @@
-"""Module Musique : la bibliothèque des morceaux créés, et les styles proposés.
+"""Module Musique : la bibliothèque des morceaux créés, les styles et les
+plans proposés, et le morceau de référence.
 
 Les morceaux (fichiers WAV) sont rangés dans le dossier « Musique » de
 l'utilisateur, sous-dossier « ShortForge » : faciles à retrouver pour les
 glisser dans un logiciel de montage. Leur liste, avec ce qui a servi à les
-créer (description, style, tempo…), est gardée dans les données de
+créer (description, style, plan, tempo…), est gardée dans les données de
 l'application (« musique.json »). Un morceau dont le fichier a disparu
 (supprimé à la main) n'apparaît plus dans la liste.
+
+Le morceau de référence (facultatif) est un fichier audio choisi par
+l'utilisateur, dont ACE-Step reprend le son (instruments, mixage, ambiance)
+sans sa mélodie. Il est converti une fois en WAV dans les données de
+l'application (« musique-reference.wav »), et sert jusqu'à ce qu'il soit retiré.
 """
 
 from __future__ import annotations
@@ -20,9 +26,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from . import audio
 from .desktop import data_dir
 
 MAX_TITLE = 80
+REFERENCE_SECONDS = 300  # du morceau de référence, seules les 5 premières minutes servent
 
 _lock = threading.Lock()
 
@@ -78,6 +86,59 @@ def styles() -> list[dict]:
 
 
 # --------------------------------------------------------------------------
+# Plans proposés : les étapes du morceau, dans l'ordre, une par ligne entre
+# crochets (en anglais). ACE-Step les reçoit à la place des paroles : sans
+# paroles, la musique reste instrumentale.
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Plan:
+    id: str
+    name: str
+    text: str
+
+
+PLANS = (
+    Plan("montee", "Montée progressive",
+         "[Intro - soft, sparse]\n[Build-up - layers added gradually]\n[Climax - full arrangement, powerful]\n"
+         "[Outro - fade out]"),
+    Plan("refrains", "Couplets et refrains",
+         "[Intro]\n[Verse - instrumental, light]\n[Chorus - instrumental, full and catchy]\n"
+         "[Verse - instrumental, light]\n[Chorus - instrumental, full and catchy]\n[Outro]"),
+    Plan("fond", "Fond sonore régulier",
+         "[Intro - gentle]\n[Main Theme - steady groove]\n[Main Theme - subtle variation]\n[Outro - gentle ending]"),
+    Plan("drop", "Montée et drop (électro)",
+         "[Intro]\n[Build-up - rising tension]\n[Drop - big, energetic]\n[Breakdown - calm, minimal]\n"
+         "[Build-up - rising tension]\n[Drop - big, energetic]\n[Outro]"),
+    Plan("epique", "Épique (bande-annonce)",
+         "[Intro - quiet, mysterious]\n[Build-up - tension rising]\n[Climax - epic, powerful]\n"
+         "[Outro - resolving, fading]"),
+)
+
+
+def plans() -> list[dict]:
+    return [{"id": p.id, "name": p.name, "text": p.text} for p in PLANS]
+
+
+def clean_structure(text: str, limit: int) -> str:
+    """Plan écrit par l'utilisateur : une étape par ligne, entre crochets. Un
+    texte sans crochets y est mis (sinon ACE-Step le chanterait), et le plan
+    s'arrête à la dernière étape entière avant `limit` caractères."""
+    lines: list[str] = []
+    size = 0
+    for piece in re.split(r"[\[\]\r\n]+", str(text or "")):
+        piece = " ".join(piece.split())
+        if not piece:
+            continue
+        size += len(piece) + 3  # crochets et retour à la ligne
+        if size > limit:
+            break
+        lines.append(f"[{piece}]")
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------
 # Dossiers
 # --------------------------------------------------------------------------
 
@@ -121,6 +182,11 @@ def base_title(prompt: str, style_id: str = "", lang: str = "fr") -> str:
     words = re.findall(r"[\w'’-]+", prompt or "")[:4]
     title = " ".join(words) or ("Track" if lang == "en" else "Morceau")
     return title[:1].upper() + title[1:]
+
+
+def variant_title(title: str, lang: str = "fr") -> str:
+    """« Lo-fi chill 1 – variante » : titre des variantes d'un morceau."""
+    return f"{title} – {'variation' if lang == 'en' else 'variante'}"
 
 
 def numbered_title(base: str, taken: set[str]) -> str:
@@ -184,18 +250,27 @@ def taken_titles() -> set[str]:
 
 
 def add_track(*, title: str, path: Path, prompt: str, style: str, duration: float, bpm: Optional[int],
-              keyscale: str, seed: int, version: str) -> dict:
+              keyscale: str, seed: int, version: str, structure: str = "", reference: str = "",
+              composer: Optional[bool] = None, variation: Optional[dict] = None) -> dict:
+    """Range un morceau créé. `seed` : son point de départ (celui du morceau
+    d'origine pour une variante, `variation` disant alors de combien elle
+    s'en écarte) ; `reference` : nom du morceau de référence ; `composer` :
+    le compositeur a-t-il préparé le morceau ?"""
     track = {
         "id": uuid.uuid4().hex[:12],
         "title": clean_title(title),
         "file": path.name,
         "prompt": prompt,
         "style": style,
+        "structure": structure,
+        "reference": reference,
         "duration": round(float(duration), 2),
         "bpm": int(bpm) if bpm else None,
         "keyscale": str(keyscale or ""),
         "seed": int(seed),
+        "variation": variation,
         "version": version,
+        "composer": composer,
         "created_at": time.time(),
         "favorite": False,
     }
@@ -246,3 +321,57 @@ def delete_track(track_id: str) -> None:
             raise KeyError(track_id)
         (folder / track["file"]).unlink(missing_ok=True)
         _write([t for t in tracks if t["id"] != track_id])
+
+
+# --------------------------------------------------------------------------
+# Morceau de référence
+# --------------------------------------------------------------------------
+
+
+def reference_path() -> Path:
+    return data_dir() / "musique-reference.wav"
+
+
+def _reference_info_path() -> Path:
+    return data_dir() / "musique-reference.json"
+
+
+def reference_upload_path(suffix: str = "") -> Path:
+    """Où recevoir un fichier envoyé par la page, avant de le préparer."""
+    data_dir().mkdir(parents=True, exist_ok=True)
+    return data_dir() / f"musique-reference-envoi{suffix[:10]}"
+
+
+def reference_info() -> Optional[dict]:
+    """Le morceau de référence : son nom et sa durée (None s'il n'y en a pas)."""
+    if not reference_path().is_file():
+        return None
+    try:
+        info = json.loads(_reference_info_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        info = {}
+    if not isinstance(info, dict):
+        info = {}
+    return {"name": str(info.get("name") or "Référence"), "duration": float(info.get("duration") or 0)}
+
+
+def set_reference(source: Path, name: str) -> dict:
+    """Prend le son de `source` (fichier audio ou vidéo) comme morceau de
+    référence ; audio.AudioError si ce fichier ne convient pas."""
+    data_dir().mkdir(parents=True, exist_ok=True)
+    temporary = reference_path().with_name("musique-reference.preparation.wav")
+    try:
+        duration = audio.export_wav(str(source), str(temporary), max_seconds=REFERENCE_SECONDS)
+        if duration < 1:
+            raise audio.AudioError("Ce morceau est trop court : il faut au moins une seconde de son.")
+        os.replace(temporary, reference_path())
+    finally:
+        temporary.unlink(missing_ok=True)
+    info = {"name": clean_title(Path(name).stem) or "Référence", "duration": round(duration, 1)}
+    _reference_info_path().write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    return info
+
+
+def clear_reference() -> None:
+    reference_path().unlink(missing_ok=True)
+    _reference_info_path().unlink(missing_ok=True)

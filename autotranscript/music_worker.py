@@ -8,9 +8,14 @@ rendue dès qu'il s'arrête ; et une annulation l'arrête net.
 Lancé par : python -m autotranscript.music_worker <moteur> <checkpoints> <dit> <compositeur>
 
 Échanges, un message JSON par ligne :
-- il écrit {"event": "ready", "device": "cuda", "lm": true} une fois les modèles chargés ;
-- il lit une demande : {"prompt": "…", "duration": 60, "bpm": null, "seed": 123,
-  "output": "…/morceau.wav", "work": "dossier de travail"} ;
+- il écrit {"event": "ready", "device": "cuda", "lm": true, "lm_reason": ""} une fois les
+  modèles chargés (sans compositeur, « lm_reason » dit pourquoi : « processeur »,
+  « memoire » ou « erreur ») ;
+- il lit une demande : {"prompt": "…", "structure": "[Intro]\n…", "duration": 60, "bpm": null,
+  "seed": 123, "retake_seed": null, "retake_variance": 0.0, "reference": null,
+  "output": "…/morceau.wav", "work": "dossier de travail"} (« structure » : le plan
+  du morceau, "" pour laisser le modèle décider ; « retake_… » : pour une variante ;
+  « reference » : le morceau de référence, en WAV) ;
 - il écrit l'avancement : {"event": "progress", "stage": "composition", "fraction": 0.4}
   (étapes : « composition », la structure par le compositeur ; « creation », le son ;
   « finition », le fichier audio) ;
@@ -113,9 +118,15 @@ def _load(checkpoints: Path, dit: str, lm: str):
 
     # Le compositeur, seulement si la carte a la mémoire qu'il lui faut (d'après
     # ACE-Step) ; sinon, le son est créé directement à partir de la description.
-    llm = None
+    llm, reason = None, ""
     config = settings["config"]
-    if lm and device != "cpu" and config.init_lm_default and lm in config.available_lm_models:
+    if device == "cpu":
+        reason = "processeur"
+    elif not (lm and config.init_lm_default and lm in config.available_lm_models):
+        reason = "memoire"
+        print(f"Compositeur {lm} non chargé : pas assez de mémoire graphique "
+              f"(compositeurs possibles : {config.available_lm_models or 'aucun'})", file=sys.stderr)
+    else:
         llm = LLMHandler()
         message, ok = llm.initialize(
             checkpoint_dir=str(checkpoints),
@@ -126,8 +137,8 @@ def _load(checkpoints: Path, dit: str, lm: str):
         )
         if not ok:
             print(f"Compositeur indisponible : {message}", file=sys.stderr)
-            llm = None
-    return handler, llm, device
+            llm, reason = None, "erreur"
+    return handler, llm, device, reason
 
 
 def _generate(handler, llm, request: dict) -> dict:
@@ -147,11 +158,15 @@ def _generate(handler, llm, request: dict) -> dict:
 
     params = GenerationParams(
         caption=request["prompt"],
-        lyrics="[Instrumental]",
+        # Le plan du morceau prend la place des paroles : des étapes entre crochets, sans mots à chanter.
+        lyrics=request.get("structure") or "[Instrumental]",
         instrumental=True,
         duration=float(request["duration"]),
         bpm=request.get("bpm") or None,
         seed=int(request["seed"]),
+        retake_seed=request.get("retake_seed"),
+        retake_variance=float(request.get("retake_variance") or 0.0),
+        reference_audio=request.get("reference") or None,
         thinking=with_lm,
         use_cot_caption=with_lm,  # le compositeur précise la description (et la traduit si besoin)
         fade_out_duration=1.5,  # une fin propre, sans coupure sèche
@@ -199,13 +214,13 @@ def main() -> None:
     _prepare(engine, checkpoints)
     try:
         started = time.monotonic()
-        handler, llm, device = _load(checkpoints, dit, lm)
+        handler, llm, device, lm_reason = _load(checkpoints, dit, lm)
         print(f"Modèles chargés en {time.monotonic() - started:.0f} s ({device})", file=sys.stderr)
     except Exception as exc:
         traceback.print_exc()
         send("error", message=f"Le modèle de musique n'a pas pu être chargé : {exc}")
         return
-    send("ready", device=device, lm=llm is not None)
+    send("ready", device=device, lm=llm is not None, lm_reason=lm_reason)
     for line in sys.stdin:
         if not line.strip():
             continue

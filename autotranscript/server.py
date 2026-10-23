@@ -25,6 +25,7 @@ from starlette.staticfiles import StaticFiles
 from . import (__version__, acceleration, history, i18n, models, music, music_generation, music_library, review,
                subtitles, thumbnail, video)
 
+from .audio import AudioError
 from .exporters import (
     FORMATS,
     SUBTITLE_PAUSE,
@@ -989,11 +990,15 @@ def _music_state() -> dict:
     return {
         **music_downloads.describe(),
         "styles": music_library.styles(),
+        "plans": music_library.plans(),
+        "reference": music_library.reference_info(),
+        "composer": music_maker.composer,
         "tracks": music_library.list_tracks(),
         "folder": str(music_library.library_dir()),
         "task": task.to_dict() if task is not None else None,
         "limits": {"duration": [music_generation.MIN_DURATION, music_generation.MAX_DURATION],
-                   "count": music_generation.MAX_COUNT, "prompt": music_generation.MAX_PROMPT},
+                   "count": music_generation.MAX_COUNT, "prompt": music_generation.MAX_PROMPT,
+                   "structure": music_generation.MAX_STRUCTURE},
     }
 
 
@@ -1053,6 +1058,58 @@ async def start_music(request: Request) -> Response:
     except (music.MusicError, ValueError) as exc:
         return _error(str(exc))
     return JSONResponse(task.to_dict())
+
+
+MAX_REFERENCE_BYTES = 2_000_000_000
+REFERENCE_BUSY = "Attendez la fin de la création pour changer de morceau de référence."
+
+
+async def set_music_reference(request: Request) -> Response:
+    """Morceau de référence : un fichier de l'ordinateur (« path », fenêtre de
+    l'application) ou envoyé par la page (« name », le fichier dans la demande)."""
+    if music_maker.busy():
+        return _error(REFERENCE_BUSY, 409)
+    params = request.query_params
+    source = _source_path(params.get("path", ""))
+    if params.get("path") and source is None:
+        return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
+    received = None
+    if source is None:
+        name = Path(params.get("name", "")).name or "reference"
+        received = music_library.reference_upload_path(Path(name).suffix)
+        try:
+            size = 0
+            with open(received, "wb") as out:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_REFERENCE_BYTES:
+                        raise ValueError("Ce fichier est trop volumineux.")
+                    out.write(chunk)
+            if size == 0:
+                raise ValueError("Le fichier envoyé est vide.")
+        except (OSError, ValueError) as exc:
+            received.unlink(missing_ok=True)
+            return _error(str(exc) or "La réception du fichier a échoué.")
+        source = received
+    else:
+        name = source.name
+    try:
+        info = await run_in_threadpool(music_library.set_reference, source, name)
+    except AudioError as exc:
+        return _error(str(exc))
+    except OSError as exc:
+        return _error(f"Le morceau de référence n'a pas pu être préparé : {exc}", 500)
+    finally:
+        if received is not None:
+            received.unlink(missing_ok=True)
+    return JSONResponse(info)
+
+
+async def clear_music_reference(request: Request) -> Response:
+    if music_maker.busy():
+        return _error(REFERENCE_BUSY, 409)
+    await run_in_threadpool(music_library.clear_reference)
+    return JSONResponse({"ok": True})
 
 
 async def music_task(request: Request) -> Response:
@@ -1190,6 +1247,8 @@ routes = [
     Route("/api/music/versions/{version_id}", delete_music_version, methods=["DELETE"]),
     Route("/api/music/generate", start_music, methods=["POST"]),
     Route("/api/music/task", music_task),
+    Route("/api/music/reference", set_music_reference, methods=["POST"]),
+    Route("/api/music/reference", clear_music_reference, methods=["DELETE"]),
     Route("/api/music/cancel", cancel_music, methods=["POST"]),
     Route("/api/music/tracks", list_music_tracks),
     Route("/api/music/tracks/{track_id}", update_music_track, methods=["PUT"]),
