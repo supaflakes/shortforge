@@ -1,24 +1,22 @@
-## Nouveautés de la version 3.1.0
+## Nouveautés de la version 3.2.0
 
-- **Nouveau module Miniature** : créez l'image de couverture de votre vidéo, façon TikTok.
-  - Choisissez le moment sur la frise (image par image si besoin), ou une des **images
-    proposées** : nettes, bien éclairées et colorées.
-  - **8 styles prêts à l'emploi** (Gros titre, Bandeau, Citation, Minimal, Surligneur, Néon,
-    BD, Cadre), montrés directement sur votre image.
-  - Un **titre proposé** d'après la transcription ; des mots *entre étoiles* mis en valeur ;
-    textes à glisser sur l'aperçu, avec leur police, leur taille et leurs couleurs.
-  - Format **vertical 9:16** (TikTok, Reels, Shorts) ou **horizontal 16:9** (YouTube), avec
-    un fond flou si l'image n'a pas la bonne forme, et des repères pour la grille du profil.
-  - Retouche de l'image (luminosité, contraste, couleurs, bords assombris), et les
-    sous-titres de ce moment si vous le souhaitez.
-  - **Mes styles** : enregistrez vos réglages pour vos prochaines vidéos.
-  - Enregistrement en **JPG ou PNG**, en pleine qualité.
-  - La miniature peut aussi être **placée au tout début de la vidéo** créée : pratique pour
-    la choisir comme couverture dans les applications qui ne proposent qu'une image de la
-    vidéo. Rien n'est décalé (son, sous-titres, durée).
-- La miniature est gardée avec le projet : en le rouvrant, vous la retrouvez.
-- Et depuis la version 3.0 : Auto Transcript devient **ShortForge**, avec son studio à
-  modules (Sous-titres, Transcription, et maintenant Miniature).
+- **Nouveau module Musique** (bouton en haut de l'accueil) : créez des **morceaux
+  instrumentaux** pour vos vidéos, façon Suno, entièrement sur votre ordinateur et
+  gratuitement, avec l'IA **ACE-Step 1.5** (licence libre : les morceaux sont à vous, même
+  pour des vidéos monétisées).
+  - L'application regarde votre ordinateur (carte graphique NVIDIA, Mac à puce Apple ou
+    processeur) et propose les versions du modèle qui peuvent y tourner : **Turbo** pour la
+    plupart des ordinateurs, **XL** et **XL Max** pour les grosses cartes graphiques.
+  - **12 styles** prêts à l'emploi (lo-fi, cinématique, électro, hip-hop, jazz…) ou votre
+    propre description ; durée de 10 secondes à 5 minutes, tempo, et jusqu'à 10 morceaux
+    différents d'un coup.
+  - Une **bibliothèque** : écoute, recherche, favoris, renommer, enregistrer. Les morceaux
+    sont des fichiers WAV rangés dans votre dossier **Musique › ShortForge**, prêts pour
+    votre logiciel de montage.
+  - À télécharger une seule fois depuis l'écran Musique (8 à 11 Go pour la version Turbo) ;
+    ensuite, tout fonctionne sans Internet.
+- Et depuis la version 3.1 : le module **Miniature**, pour l'image de couverture de vos
+  vidéos.
 
 ## Installer ShortForge sur Windows
 
