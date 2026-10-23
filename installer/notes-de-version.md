@@ -1,22 +1,19 @@
-## Nouveautés de la version 3.2.0
+## Nouveautés de la version 3.3.0
 
-- **Nouveau module Musique** (bouton en haut de l'accueil) : créez des **morceaux
-  instrumentaux** pour vos vidéos, façon Suno, entièrement sur votre ordinateur et
-  gratuitement, avec l'IA **ACE-Step 1.5** (licence libre : les morceaux sont à vous, même
-  pour des vidéos monétisées).
-  - L'application regarde votre ordinateur (carte graphique NVIDIA, Mac à puce Apple ou
-    processeur) et propose les versions du modèle qui peuvent y tourner : **Turbo** pour la
-    plupart des ordinateurs, **XL** et **XL Max** pour les grosses cartes graphiques.
-  - **12 styles** prêts à l'emploi (lo-fi, cinématique, électro, hip-hop, jazz…) ou votre
-    propre description ; durée de 10 secondes à 5 minutes, tempo, et jusqu'à 10 morceaux
-    différents d'un coup.
-  - Une **bibliothèque** : écoute, recherche, favoris, renommer, enregistrer. Les morceaux
-    sont des fichiers WAV rangés dans votre dossier **Musique › ShortForge**, prêts pour
-    votre logiciel de montage.
-  - À télécharger une seule fois depuis l'écran Musique (8 à 11 Go pour la version Turbo) ;
-    ensuite, tout fonctionne sans Internet.
-- Et depuis la version 3.1 : le module **Miniature**, pour l'image de couverture de vos
-  vidéos.
+Des morceaux plus riches dans le module **Musique** :
+
+- **Plan du morceau** : choisissez les étapes du morceau (*Montée progressive*, *Couplets et
+  refrains*, *Montée et drop*, *Épique*…) ou écrivez les vôtres, pour un morceau qui évolue
+  au lieu de tourner en rond. La musique reste toujours instrumentale.
+- **Morceau de référence** : donnez un fichier audio (ou une vidéo) dont l'IA reprend le son
+  (instruments, mixage, ambiance), sans sa mélodie.
+- **Variantes** : un morceau vous plaît presque ? Le bouton *variante* en crée d'autres
+  versions à partir du même point de départ, très proches ou assez différentes.
+- **Compositeur** : l'application dit maintenant si le « compositeur » (le modèle qui prépare
+  la structure des morceaux) a pu travailler, et sinon pourquoi (pas de carte graphique, ou
+  pas assez de mémoire). Les morceaux créés sans lui sont marqués dans la bibliothèque.
+- Et depuis la version 3.2 : le module **Musique** lui-même, pour créer des morceaux
+  instrumentaux sur votre ordinateur avec l'IA **ACE-Step 1.5**.
 
 ## Installer ShortForge sur Windows
 
