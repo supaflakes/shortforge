@@ -311,7 +311,7 @@ function renderStyles(styles) {
   for (const style of styles) {
     const chip = el("button", { class: "music-style", type: "button", "data-style": style.id, "aria-pressed": "false",
       title: style.prompt }, tr(style.name));
-    chip.addEventListener("click", () => chooseStyle(style, chip));
+    chip.addEventListener("click", () => chooseMusicStyle(style, chip));
     box.append(chip);
   }
   const pending = styles.find((s) => s.id === music.pendingStyle);
@@ -319,7 +319,7 @@ function renderStyles(styles) {
 }
 
 // Un style choisi remplit la description (sauf si l'utilisateur l'a écrite lui-même).
-function chooseStyle(style, chip) {
+function chooseMusicStyle(style, chip) {
   const previous = music.data.styles.find((s) => s.id === selectedStyle());
   const wasOn = chip.getAttribute("aria-pressed") === "true";
   for (const other of $("music-styles").children) other.setAttribute("aria-pressed", "false");
