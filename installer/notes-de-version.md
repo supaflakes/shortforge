@@ -1,12 +1,12 @@
-## Nouveautés de la version 2.10.0
+## Nouveautés de la version 2.10.1
 
-- **Accueil plus lisible** : la colonne « Réglages » ne garde que ce qui sert à chaque
-  transcription et tient dans la fenêtre, sans défiler. Les modèles (télécharger, supprimer),
-  l'accélération NVIDIA et « Chercher les nouvelles versions » sont rangés dans
-  **« Gérer les modèles… »**, sous le choix du modèle.
-- Au premier lancement, le modèle recommandé se télécharge directement depuis les réglages.
-- « Séparation des voix » n'est plus dans la liste des modèles : elle se télécharge toute
-  seule quand vous distinguez les personnes qui parlent.
+- **Accélération NVIDIA plus visible** : si votre ordinateur a une carte graphique NVIDIA et
+  que l'accélération n'est pas encore installée, les réglages de l'accueil la proposent
+  directement, avec un bouton pour la télécharger. « Ne plus proposer » masque cette
+  suggestion ; l'accélération reste alors dans « Gérer les modèles… ».
+- Et depuis la version 2.10.0 : un accueil plus lisible. Les modèles, l'accélération NVIDIA
+  et « Chercher les nouvelles versions » sont rangés dans « Gérer les modèles… », et le
+  modèle recommandé se télécharge directement au premier lancement.
 - Et depuis la version 2.9.0 : plusieurs fichiers à la suite, traduction en anglais,
   interface en anglais, nouvelles versions signalées.
 
