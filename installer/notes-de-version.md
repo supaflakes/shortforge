@@ -1,37 +1,16 @@
-## Correction de la version 3.4.2
+## Nouveautés de la version 3.5.0
 
-- Au lancement, la liste des modèles restait parfois vide (il fallait attendre ou relancer
-  l'application) : la vérification de la carte NVIDIA, lente la première fois, bloquait
-  l'application. Elle se fait maintenant à part : la liste affiche « Chargement des
-  modèles… » le temps qu'il faut, puis les modèles, sans relancer.
-
-## Correction de la version 3.4.1
-
-- Dans la fenêtre de l'application, **« Enregistrer »** (la vidéo, les sous-titres, le texte,
-  la miniature, une copie d'un morceau de musique) affichait l'erreur « *Fichier .mp4 (\*.mp4)
-  is not a valid file filter* » au lieu d'ouvrir la fenêtre « Enregistrer sous ». C'est réglé.
-
-## Nouveautés de la version 3.4.0
-
-Des morceaux plus riches dans le module **Musique** :
-
-- **Plan du morceau** : choisissez les étapes du morceau (*Montée progressive*, *Couplets et
-  refrains*, *Montée et drop*, *Épique*…) ou écrivez les vôtres, pour un morceau qui évolue
-  au lieu de tourner en rond. La musique reste toujours instrumentale.
-- **Morceau de référence** : donnez un fichier audio (ou une vidéo) dont l'IA reprend le son
-  (instruments, mixage, ambiance), sans sa mélodie.
-- **Variantes** : un morceau vous plaît presque ? Le bouton *variante* en crée d'autres
-  versions à partir du même point de départ, très proches ou assez différentes.
-- **Refaire un passage** : un morceau est bon sauf à un endroit ? Choisissez le passage
-  (de 3 secondes à 1 min 30), écoutez-le, et faites-le recréer, éventuellement avec une autre
-  description. Le reste du morceau est gardé tel quel, et l'original reste dans la
-  bibliothèque.
-- **Versions détaillées** : *ACE-Step Détaillée* (carte graphique de 8 Go ou plus) et
-  *ACE-Step XL Détaillée* (16 Go ou plus). Elles font 50 étapes de calcul au lieu de 8 : plus
-  de détails et une description mieux suivie, mais beaucoup plus lentes.
-- **Compositeur** : l'application dit si le « compositeur » (le modèle qui prépare la
-  structure des morceaux) a pu travailler, et sinon pourquoi (pas de carte graphique, ou pas
-  assez de mémoire). Les morceaux créés sans lui sont marqués dans la bibliothèque.
+- **Un accueil avec les modules** : Sous-titres, Transcription, Miniature et Musique, en haut de
+  l'accueil. Le module choisi décide de ce que devient la vidéo déposée ; Sous-titres l'est au
+  démarrage, donc glisser une vidéo suffit, comme avant.
+- **Miniature sans transcription** : choisissez le module Miniature, puis la vidéo : elle s'ouvre
+  tout de suite, sans attendre de transcription. Vous pourrez la transcrire plus tard depuis le
+  module (pour les titres proposés, ou les sous-titres), dans le même projet, sans perdre votre
+  miniature. Une vidéo déjà ouverte retrouve son projet.
+- **La miniature au début de la vidéo, directement depuis le module Miniature** : « Créer la
+  vidéo avec la miniature », avec ou sans les sous-titres.
+- Et depuis la version 3.4 : refaire un passage d'un morceau de musique, versions détaillées
+  d'ACE-Step, enregistrement des fichiers réparé (3.4.1), liste des modèles au démarrage (3.4.2).
 
 ## Installer ShortForge sur Windows
 
