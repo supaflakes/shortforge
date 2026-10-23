@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -103,6 +104,15 @@ def localization() -> dict:
 
 def media_filter() -> str:
     return f"{i18n.tr('Fichiers audio et vidéo')} ({MEDIA_PATTERNS})"
+
+
+def save_filter(extension: str) -> tuple[str, ...]:
+    """Type de fichier proposé par la fenêtre « Enregistrer sous » : « Fichier
+    MP4 (*.mp4) ». pywebview refuse un nom de type qui contient autre chose
+    que des lettres, des chiffres et des espaces (pas de point)."""
+    if not re.fullmatch(r"\.\w+", extension):
+        return ()
+    return (f"{i18n.tr('Fichier {extension}', extension=extension[1:].upper())} (*{extension})",)
 
 
 def data_dirs() -> tuple[Path, Path]:
@@ -247,7 +257,7 @@ class Api:
         import webview
 
         extension = Path(name).suffix
-        file_types = (f"{i18n.tr('Fichier {extension}', extension=extension)} (*{extension})",) if extension else ()
+        file_types = save_filter(extension)
         directory = self._last_dir or str(_default_folder(extension))
         result = self._window.create_file_dialog(
             webview.FileDialog.SAVE, directory=directory, save_filename=name, file_types=file_types

@@ -20,6 +20,10 @@ class FakeWindow:
         self.asked = []
 
     def create_file_dialog(self, dialog_type, directory="", allow_multiple=False, save_filename="", file_types=()):
+        from webview.util import parse_file_type
+
+        for file_type in file_types:
+            parse_file_type(file_type)  # la vraie fenêtre refuse un type mal écrit (ValueError)
         self.asked.append((save_filename, file_types))
         return self.answer
 
@@ -61,7 +65,7 @@ def test_save_url_writes_the_server_response(local_server, tmp_path):
     assert saved == str(tmp_path / "Ma vidéo - sous-titres.mp4")
     assert Path(saved).read_bytes() == b"video" * 1000
     assert received[0][:3] == ("GET", "/api/jobs/1/render/file", "1")
-    assert api._window.asked[0] == ("Ma vidéo - sous-titres.mp4", ("Fichier .mp4 (*.mp4)",))
+    assert api._window.asked[0] == ("Ma vidéo - sous-titres.mp4", ("Fichier MP4 (*.mp4)",))
 
     api._window = FakeWindow((str(tmp_path / "texte"),))  # sans extension : ajoutée
     saved = api.save_url("Interview.txt", "/api/jobs/1/export", json.dumps({"format": "texte"}))
@@ -244,6 +248,17 @@ def test_choose_files_gives_every_chosen_file(tmp_path):
     assert api.choose_files() == []
 
 
+def test_file_types_are_accepted_by_pywebview():
+    from webview.util import parse_file_type
+
+    for extension in (".mp4", ".mov", ".srt", ".docx", ".png", ".jpg", ".wav", ".txt"):
+        assert parse_file_type(desktop.save_filter(extension)[0]) == (f"Fichier {extension[1:].upper()}",
+                                                                        f"*{extension}")
+    assert desktop.save_filter("") == () and desktop.save_filter(".tar.gz") == ()
+    assert parse_file_type(desktop.media_filter())[0] == "Fichiers audio et vidéo"
+    assert parse_file_type("Tous les fichiers (*.*)") == ("Tous les fichiers", "*.*")
+
+
 def test_dialogs_follow_the_interface_language(tmp_path):
     from autotranscript import i18n
 
@@ -253,7 +268,7 @@ def test_dialogs_follow_the_interface_language(tmp_path):
     api = desktop.Api("http://127.0.0.1:1")
     api._window = FakeWindow(None)
     api.save_text("a.srt", "1\n")
-    assert api._window.asked[0][1] == (".srt file (*.srt)",)
+    assert api._window.asked[0][1] == ("SRT file (*.srt)",)
 
     class Window:
         confirm_close = False
