@@ -130,7 +130,7 @@ FAKE_PIP = """
 import sys
 from pathlib import Path
 target = Path(sys.argv[sys.argv.index("--target") + 1])
-requirements = Path(sys.argv[sys.argv.index("--requirement") + 1]).read_text()
+requirements = Path(sys.argv[sys.argv.index("--requirement") + 1]).read_text(encoding="utf-8")
 if "echec" in str(target.parent.parent):
     print("ERROR: No matching distribution found for torch==2.7.1+cpu")
     sys.exit(1)
@@ -138,8 +138,8 @@ print("Downloading torch.whl (1.0 MB)")
 for done in (0, 500_000, 1_000_000):
     print(f"Progress {done} of 1000000", flush=True)
 (target / "torch").mkdir()
-(target / "torch" / "__init__.py").write_text("# faux torch")
-(target / "paquets.txt").write_text(requirements)
+(target / "torch" / "__init__.py").write_text("# faux torch", encoding="utf-8")
+(target / "paquets.txt").write_text(requirements, encoding="utf-8")
 """
 
 
@@ -160,7 +160,7 @@ def fake_internet(tmp_path, monkeypatch):
     s'installe dans un dossier de test."""
     monkeypatch.setattr(models, "MODELS_DIR", tmp_path / "modeles")
     pip_script = tmp_path / "faux_pip.py"
-    pip_script.write_text(FAKE_PIP)
+    pip_script.write_text(FAKE_PIP, encoding="utf-8")
     monkeypatch.setattr(music, "pip_command", lambda flavor, target, requirements: [
         sys.executable, str(pip_script), "--target", str(target), "--requirement", str(requirements), "raw"])
     archive = tmp_path / "ace-step.zip"
@@ -206,7 +206,7 @@ def test_a_version_installs_the_engine_then_its_model_files(fake_internet, monke
     assert music.engine_ready(CPU) and music.version_ready(music.get_version("turbo"), CPU)
     # Le moteur : bibliothèques installées par pip, et seulement le paquet « acestep » d'ACE-Step.
     assert (music.lib_dir() / "torch" / "__init__.py").is_file()
-    assert "torch==2.7.1+cpu" in (music.lib_dir() / "paquets.txt").read_text()
+    assert "torch==2.7.1+cpu" in (music.lib_dir() / "paquets.txt").read_text(encoding="utf-8")
     code = music.acestep_dir() / "acestep"
     assert (code / "inference.py").is_file() and (code / "models" / "turbo" / "model.py").is_file()
     assert not (code / "handler_test.py").exists() and not (code / "ui").exists()
@@ -438,14 +438,14 @@ def fake_engine(tmp_path, monkeypatch):
     """Un moteur installé (faux torch, faux ACE-Step) et la version Turbo."""
     monkeypatch.setattr(models, "MODELS_DIR", tmp_path / "modeles")
     (music.lib_dir() / "torch").mkdir(parents=True)
-    (music.lib_dir() / "torch" / "__init__.py").write_text(FAKE_TORCH)
-    (music.lib_dir() / "soundfile.py").write_text(FAKE_SOUNDFILE)
-    (music.lib_dir() / "installation.json").write_text(json.dumps(music._lib_signature("cpu")))
+    (music.lib_dir() / "torch" / "__init__.py").write_text(FAKE_TORCH, encoding="utf-8")
+    (music.lib_dir() / "soundfile.py").write_text(FAKE_SOUNDFILE, encoding="utf-8")
+    (music.lib_dir() / "installation.json").write_text(json.dumps(music._lib_signature("cpu")), encoding="utf-8")
     for name, source in FAKE_ACESTEP.items():
         path = music.acestep_dir() / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(textwrap.dedent(source))
-    (music.acestep_dir() / "installation.json").write_text(json.dumps({"commit": music.ACESTEP_COMMIT}))
+        path.write_text(textwrap.dedent(source), encoding="utf-8")  # du code avec des accents
+    (music.acestep_dir() / "installation.json").write_text(json.dumps({"commit": music.ACESTEP_COMMIT}), encoding="utf-8")
     for name in music.get_version("turbo").components:
         (music.checkpoints_dir() / name).mkdir(parents=True)
     maker = music_generation.MusicGenerator(manager())
@@ -475,7 +475,7 @@ def test_tracks_are_created_one_after_the_other(fake_engine):
             assert audio.getsampwidth() == 2 and audio.getnframes() == 96000 + 14400
     assert tracks[0]["seed"] != tracks[1]["seed"]  # deux morceaux différents
     # Processeur seul : le modèle réduit à 8 bits, pour tenir en mémoire.
-    settings = json.loads((music.music_root() / "reglages.json").read_text())
+    settings = json.loads((music.music_root() / "reglages.json").read_text(encoding="utf-8"))
     assert settings["config_path"] == "acestep-v15-turbo" and settings["quantization"] == "int8_weight_only"
     assert not list((music.music_root() / "travail").iterdir())  # rien ne traîne
 
