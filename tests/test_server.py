@@ -341,3 +341,97 @@ def test_page_language_for_exports_and_dialogs(client, finished_job):
     client.get("/api/info", headers=english)  # la page dit sa langue au démarrage
     assert i18n.language() == "en"
     assert i18n.settings_path().read_text() == "en"  # retenue pour le prochain démarrage
+
+
+# --------------------------------------------------------------------------
+# Module Miniature depuis l'accueil : vidéo ouverte sans transcription
+# --------------------------------------------------------------------------
+
+
+def make_clip(path, seconds=2.0):
+    """Petite vidéo de test (mire de couleurs, avec du son)."""
+    subprocess.run([video.ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
+                    "-f", "lavfi", "-i", f"testsrc2=size=360x640:rate=25:duration={seconds}",
+                    "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True)
+    return path
+
+
+def wait_until_done(job_id, timeout=20):
+    deadline = time.monotonic() + timeout
+    while server.jobs.get(job_id).status in ("en_attente", "en_cours") and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return server.jobs.get(job_id).status
+
+
+def test_a_video_opens_for_its_thumbnail_without_transcription(client, tmp_path):
+    clip = make_clip(tmp_path / "Ma vidéo.mp4")
+    response = client.post("/api/projects", params={"path": str(clip)}, headers=HEADERS)
+    job_id = response.json()["id"]
+    job = client.get(f"/api/jobs/{job_id}").json()
+    result = job["result"]
+    assert job["status"] == "termine" and job["name"] == "Ma vidéo.mp4"
+    assert result["transcribed"] is False and result["word_count"] == 0 and result["has_file"]
+    assert result["video"]["width"] == 360 and result["duration"] == pytest.approx(2.0, abs=0.2)
+    # Le module Miniature fonctionne : images proposées ; pas de titre proposé sans transcription.
+    assert isinstance(client.get(f"/api/jobs/{job_id}/thumbnail/proposals").json()["frames"], list)
+    assert client.get(f"/api/jobs/{job_id}/thumbnail/titles").json() == {"titles": []}
+    # Rangée dans les projets récents, comme une vidéo pas encore transcrite.
+    entry = next(e for e in client.get("/api/history").json()["entries"] if e["id"] == job_id)
+    assert entry["transcribed"] is False and entry["kind"] == "video"
+    # La même vidéo, ouverte à nouveau : son projet est repris (pas de doublon).
+    again = client.post("/api/projects", params={"path": str(clip)}, headers=HEADERS).json()
+    assert again == {"id": job_id, "existing": True}
+    server.jobs.discard(server.jobs.get(job_id))
+    assert client.get(f"/api/jobs/{job_id}").json()["result"]["transcribed"] is False  # rouverte
+
+    # Envoyée par la page (navigateur), elle aussi.
+    response = client.post("/api/projects", params={"name": "envoi.mp4"}, content=clip.read_bytes(), headers=HEADERS)
+    assert client.get(f"/api/jobs/{response.json()['id']}").json()["result"]["transcribed"] is False
+
+
+def test_the_thumbnail_needs_a_video(client, tmp_path):
+    sound = tmp_path / "son.wav"
+    subprocess.run([video.ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                    "-i", "sine=duration=1", str(sound)], check=True)
+    response = client.post("/api/projects", params={"path": str(sound)}, headers=HEADERS)
+    assert response.status_code == 400 and "besoin d'une vidéo" in response.json()["error"]
+    response = client.post("/api/projects", params={"path": str(tmp_path / "absente.mp4")}, headers=HEADERS)
+    assert response.status_code == 404
+    assert client.post("/api/projects", params={"path": str(sound)}).status_code == 403  # sans l'en-tête
+
+
+def test_the_video_can_be_transcribed_later_in_the_same_project(client, tmp_path, monkeypatch):
+    clip = make_clip(tmp_path / "clip.mp4")
+    job_id = client.post("/api/projects", params={"path": str(clip)}, headers=HEADERS).json()["id"]
+    server.jobs.get(job_id).thumbnail = {"time": 1.0}  # une miniature déjà commencée
+    monkeypatch.setattr(server.models, "is_installed", lambda model_id: True)
+
+    # Échec : le projet reste tel qu'il était (vidéo, miniature), avec le message.
+    def broken(job):
+        raise RuntimeError("Le modèle a planté.")
+
+    monkeypatch.setattr(server.jobs, "_pipeline", broken)
+    assert client.post(f"/api/jobs/{job_id}/transcribe", params={"model": "large-v3-turbo"},
+                       headers=HEADERS).json() == {"id": job_id}
+    assert wait_until_done(job_id) == "termine"
+    result = client.get(f"/api/jobs/{job_id}").json()["result"]
+    assert result["transcribed"] is False and result["transcribe_error"] == "Le modèle a planté."
+    assert result["has_file"] and result["video"] is not None and result["thumbnail"] == {"time": 1.0}
+
+    def pipeline(job):
+        words = [Word(i * 0.4, i * 0.4 + 0.3, t) for i, t in enumerate("Voici ma super astuce du jour !".split())]
+        return Transcript(job.source_name, "fr", 2.0, "Test", words)
+
+    monkeypatch.setattr(server.jobs, "_pipeline", pipeline)
+    client.post(f"/api/jobs/{job_id}/transcribe", params={"model": "large-v3-turbo", "language": "fr"}, headers=HEADERS)
+    assert wait_until_done(job_id) == "termine"
+    result = client.get(f"/api/jobs/{job_id}").json()["result"]
+    assert result["transcribed"] is True and result["transcribe_error"] == "" and result["word_count"] == 7
+    assert result["thumbnail"] == {"time": 1.0}  # même projet : la miniature est gardée
+    assert client.get(f"/api/jobs/{job_id}/thumbnail/titles").json()["titles"]
+    entry = next(e for e in client.get("/api/history").json()["entries"] if e["id"] == job_id)
+    assert entry["transcribed"] is True and entry["word_count"] == 7
+    response = client.post(f"/api/jobs/{job_id}/transcribe", params={"model": "large-v3-turbo"}, headers=HEADERS)
+    assert response.status_code == 400 and "déjà transcrite" in response.json()["error"]
+    server.jobs.discard(server.jobs.get(job_id))

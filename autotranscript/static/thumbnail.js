@@ -1035,6 +1035,11 @@ async function loadTitles() {
 }
 
 function suggestTitle() {
+  if (state.result && state.result.transcribed === false) { // les titres viennent de ce qui est dit
+    showToast(tr("Les titres proposés viennent de ce qui est dit : transcrivez d'abord la vidéo."), tr("Transcrire la vidéo"),
+      () => ($("transcribe-btn").disabled ? selectModule("subtitles") : transcribeProject()));
+    return;
+  }
   if (!thumb.titles || !thumb.titles.length) {
     showToast(tr("Aucune phrase de la transcription ne convient : écrivez votre titre."));
     return;

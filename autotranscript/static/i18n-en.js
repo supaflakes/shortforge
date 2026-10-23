@@ -312,6 +312,42 @@ Object.assign(I18N.en, {
   "Ajouter à la file d'attente": "Add to queue",
   "Téléchargez d'abord un modèle (ci-dessus).": "Download a model first (above).",
   "Chargement des modèles…": "Loading models…",
+
+  // Accueil : les modules
+  "Des sous-titres animés, incrustés dans la vidéo.": "Animated subtitles, burned into the video.",
+  "Le texte de ce qui est dit, à relire et à exporter.": "The text of what is said, to review and export.",
+  "L'image de couverture, sans attendre de transcription.": "The cover image, without waiting for a transcription.",
+  "Des morceaux instrumentaux créés par l'IA.": "Instrumental tracks created by AI.",
+  "Glissez une vidéo": "Drop a video",
+  "Elle est transcrite, puis vous préparez ses sous-titres. Un fichier, ou plusieurs à la suite.":
+    "It is transcribed, then you prepare its subtitles. One file, or several in a row.",
+  "Le texte de ce qui est dit, à relire et à exporter. Un fichier, ou plusieurs à la suite.":
+    "The text of what is said, to review and export. One file, or several in a row.",
+  "Elle s'ouvre tout de suite dans le module Miniature, sans transcription.":
+    "It opens right away in the Thumbnail module, without a transcription.",
+  "Choisir une vidéo": "Choose a video",
+  "Ouverture de la vidéo…": "Opening the video…",
+  "Choisissez une vidéo : elle s'ouvre tout de suite dans le module Miniature, sans transcription.":
+    "Choose a video: it opens right away in the Thumbnail module, without a transcription.",
+  "Les titres proposés pour la miniature viennent de ce qui est dit dans la vidéo : vous pourrez la transcrire depuis le module, quand vous le voulez, sans perdre votre miniature.":
+    "The titles suggested for the thumbnail come from what is said in the video: you can transcribe it from the module whenever you want, without losing your thumbnail.",
+
+  // Vidéo pas encore transcrite
+  "pas encore transcrite": "not transcribed yet",
+  "vidéo plus disponible": "video no longer available",
+  "Cette vidéo n'est pas encore transcrite": "This video isn't transcribed yet",
+  "Les sous-titres et le texte viennent de ce qui est dit dans la vidéo. Votre miniature est gardée.":
+    "The subtitles and the text come from what is said in the video. Your thumbnail is kept.",
+  "Transcrire la vidéo": "Transcribe the video",
+  "Avec les réglages de l'accueil : {model}, {language}.": "With the home screen settings: {model}, {language}.",
+  "Téléchargez d'abord un modèle de transcription (accueil, « Gérer les modèles… »).":
+    "First download a transcription model (home screen, “Manage models…”).",
+  "La vidéo n'est plus disponible : elle a été déplacée ou supprimée.": "The video is no longer available: it was moved or deleted.",
+  "Les titres proposés viennent de ce qui est dit : transcrivez d'abord la vidéo.":
+    "Suggested titles come from what is said: transcribe the video first.",
+  "La miniature a besoin d'une vidéo : ce fichier n'a pas d'image.": "The thumbnail needs a video: this file has no picture.",
+  "Cette vidéo est déjà transcrite.": "This video is already transcribed.",
+  "Cette vidéo est déjà en cours de transcription.": "This video is already being transcribed.",
   "Le modèle {name} ne sait pas traduire : choisissez un autre modèle (Whisper Large V3 ou Medium de préférence).":
     "The {name} model can't translate: choose another model (preferably Whisper Large V3 or Medium).",
   "Les fichiers sont transcrits l'un après l'autre, avec ces réglages. Suivez-les dans la file d'attente.":

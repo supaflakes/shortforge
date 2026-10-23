@@ -110,6 +110,21 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 
 ## 3. Utilisation
 
+**L'accueil et ses modules.** En haut de l'accueil, quatre modules : **Sous-titres** (choisi au
+démarrage), **Transcription**, **Miniature** et **Musique**. Le module choisi décide de ce que
+devient le fichier que vous déposez :
+
+- **Sous-titres** : la vidéo est transcrite, puis le studio s'ouvre sur ses sous-titres (un
+  fichier audio s'ouvre sur sa transcription). C'est le choix du démarrage : glisser une vidéo
+  sur l'accueil suffit, comme avant.
+- **Transcription** : même chose, mais le studio s'ouvre sur le texte, à relire et à exporter.
+- **Miniature** : pas de réglages ni de transcription, la vidéo s'ouvre **tout de suite** dans
+  le module Miniature (voir la partie 5). Une vidéo qui a déjà un projet (miniature commencée,
+  ou transcription) le retrouve, au lieu d'en créer un autre.
+- **Musique** : ouvre l'atelier de musique (voir la partie 6).
+
+Pour les sous-titres et la transcription :
+
 1. **Téléchargez un modèle** : au premier lancement, les réglages proposent directement
    *Whisper Large V3 Turbo* (1,6 Go), le modèle recommandé. Les autres modèles se téléchargent
    (ou se suppriment) dans **« Gérer les modèles… »**, sous le choix du modèle. Le
@@ -279,6 +294,14 @@ La miniature est l'image qui donne envie de regarder la vidéo : la « couvertur
 la vignette sur YouTube. Dans le studio d'une vidéo, choisissez le module **Miniature**, dans
 la colonne de gauche : l'aperçu de la miniature prend la place de la vidéo.
 
+**Sans transcription.** Sur l'accueil, choisissez le module **Miniature**, puis la vidéo : elle
+s'ouvre directement dans ce module, sans attendre de transcription. Seuls les **titres
+proposés** (des phrases de la vidéo) en ont besoin : « Proposer un titre » propose alors de
+transcrire la vidéo, et les modules Sous-titres et Transcription affichent « Cette vidéo n'est
+pas encore transcrite », avec le bouton **« Transcrire la vidéo »**. La transcription se fait
+dans le même projet, avec les réglages de l'accueil (modèle, langue…) : la miniature est
+gardée. Dans « Projets récents », une telle vidéo est marquée « pas encore transcrite ».
+
 - **Format** : **Vertical 9:16** (TikTok, Instagram Reels, YouTube Shorts) ou
   **Horizontal 16:9** (YouTube). Vous pouvez faire les deux : chaque format garde la place
   de ses textes.
@@ -328,7 +351,7 @@ textes reprennent leur place pour ce format).
 
 ## 6. Musique : des morceaux instrumentaux pour vos vidéos
 
-Le bouton **Musique** (en haut de l'accueil, à côté du nom de l'application) ouvre un atelier
+Le module **Musique** (en haut de l'accueil, avec les autres modules) ouvre un atelier
 qui crée des **morceaux instrumentaux** (sans voix), un peu comme Suno, mais **entièrement sur
 votre ordinateur** et gratuitement. Le calcul est fait par **ACE-Step 1.5**, un modèle de
 musique libre (licence MIT) : les morceaux créés vous appartiennent et peuvent servir dans
@@ -648,7 +671,7 @@ Organisation du code (dossier `autotranscript/`) :
 | `music_generation.py`, `music_worker.py` | Musique : création des morceaux (une demande à la fois), dans un processus séparé qui fait tourner ACE-Step |
 | `music_library.py` | Musique : bibliothèque des morceaux (fichiers WAV, liste, titres), styles et plans proposés, morceau de référence |
 | `awake.py` | Empêche la mise en veille pendant un calcul |
-| `jobs.py` | Déroulement d'une transcription en arrière-plan, file d'attente (une transcription à la fois, dans l'ordre) |
+| `jobs.py` | Déroulement d'une transcription en arrière-plan, file d'attente (une transcription à la fois, dans l'ordre), vidéo ouverte pour sa miniature sans transcription (transcrite ensuite dans le même projet) |
 | `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `music.js` : écran Musique (versions, création, plan, morceau de référence, variantes, passages refaits, bibliothèque) ; `frame.js` : boutons et bords de la fenêtre) |
 | `static/i18n.js`, `static/i18n-en*.js` | Interface en anglais : le texte français sert de clé dans les dictionnaires anglais (`tr("…")` dans les scripts ; les textes de `index.html` sont traduits au démarrage). Un texte ajouté à l'interface doit avoir sa traduction (le test `tests/test_i18n.py` le vérifie) |
 | `i18n.py` | Langue de l'interface côté Python : textes des fichiers exportés et des fenêtres de l'ordinateur |

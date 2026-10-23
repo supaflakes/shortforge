@@ -1,4 +1,8 @@
-"""Déroulement d'une transcription, étape par étape, en arrière-plan."""
+"""Déroulement d'une transcription, étape par étape, en arrière-plan.
+
+Un projet peut aussi être une vidéo ouverte sans transcription (module
+Miniature, depuis l'accueil) : elle peut être transcrite plus tard, dans le
+même projet (`JobManager.transcribe`)."""
 
 from __future__ import annotations
 
@@ -65,6 +69,10 @@ class Job:
         self.eta_seconds: Optional[float] = None
         self.error = ""
         self.transcript: Optional[Transcript] = None
+        # False : vidéo ouverte sans transcription (module Miniature) ; `transcript`
+        # est alors vide, juste la durée de la vidéo.
+        self.transcribed = True
+        self.transcribe_error = ""  # échec de la dernière transcription d'une telle vidéo
         self.video: Optional[VideoInfo] = None  # None : fichier audio (ou vidéo supprimée)
         self.audio: Optional[AudioInfo] = None  # fichier audio gardé pour le lecteur de la page
         self.names: dict[int, str] = {}  # noms donnés aux personnes (Personne 1 → « Marie »)
@@ -189,6 +197,7 @@ class JobManager:
             if isinstance(style, dict):
                 job.style = SubtitleStyle.from_dict(style).to_dict()
             job.thumbnail = thumbnail.clean_design(data.get("thumbnail"))  # None : miniature à faire
+            job.transcribed = bool(data.get("transcribed", True))
         except (KeyError, TypeError, ValueError):
             traceback.print_exc()
             return None
@@ -205,6 +214,33 @@ class JobManager:
             self._forget_oldest()
         return job
 
+
+    def open_video(self, job: Job) -> None:
+        """Ouvre la vidéo d'un projet sans la transcrire (module Miniature) ;
+        AudioError si le fichier n'a pas d'image."""
+        info = probe(job.input_path)
+        if info is None:
+            raise AudioError("La miniature a besoin d'une vidéo : ce fichier n'a pas d'image.")
+        job.video = info
+        job.transcript = Transcript(source_name=job.source_name, language="", duration=info.duration,
+                                    model_name="")
+        job.transcribed = False
+        job.status, job.stage, job.progress = "termine", "Terminé", 1.0
+        job.started_at = job.finished_at = time.time()
+        try:
+            history.save(job)
+        except Exception:
+            traceback.print_exc()
+
+    def transcribe(self, job: Job, options: JobOptions) -> None:
+        """Transcrit maintenant une vidéo ouverte sans transcription, dans le
+        même projet (la miniature est gardée)."""
+        job.options = options
+        job.cancel_event = threading.Event()
+        job.status, job.stage, job.progress, job.stage_progress = "en_attente", "En attente…", 0.0, 0.0
+        job.steps, job.step_index, job.error, job.transcribe_error = [], -1, "", ""
+        job.started_at = job.finished_at = None
+        self.start(job)
 
     def get(self, job_id: str) -> Optional[Job]:
         with self._lock:
@@ -277,16 +313,23 @@ class JobManager:
                 traceback.print_exc()
 
     def _run(self, job: Job) -> None:
+        # Vidéo ouverte sans transcription : en cas d'échec, le projet reste tel qu'il était.
+        placeholder = None if job.transcribed else job.transcript
         with self._run_lock:
             if job.cancel_event.is_set():
                 job.status, job.stage = "annule", "Annulé"
-                shutil.rmtree(job.work_dir, ignore_errors=True)
+                if placeholder is not None:
+                    job.transcript = placeholder
+                    job.status, job.stage, job.progress = "termine", "Terminé", 1.0
+                else:
+                    shutil.rmtree(job.work_dir, ignore_errors=True)
                 return
             job.status = "en_cours"
             job.started_at = time.time()
             try:
                 with keep_awake("transcription en cours"):  # pas de mise en veille pendant le calcul
                     job.transcript = self._pipeline(job)
+                job.transcribed = True
                 job.status = "termine"
                 job.stage = "Terminé"
                 job.progress = 1.0
@@ -308,6 +351,9 @@ class JobManager:
             finally:
                 job.eta_seconds = None
                 job.finished_at = job.finished_at or time.time()
+                if placeholder is not None and job.status != "termine":
+                    job.transcript, job.transcribe_error = placeholder, job.error
+                    job.status, job.stage, job.progress, job.error = "termine", "Terminé", 1.0, ""
                 if (job.video is None and job.audio is None) or job.status != "termine":
                     job.video = job.audio = None
                     shutil.rmtree(job.work_dir, ignore_errors=True)

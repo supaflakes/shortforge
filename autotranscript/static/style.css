@@ -364,6 +364,33 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 
 .home-main { flex: 1 1 auto; min-width: 420px; display: flex; flex-direction: column; background: var(--stage); }
 
+/* Modules : celui choisi décide de ce que devient le fichier déposé */
+.home-modules { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 24px 14px; }
+.home-module {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  background: var(--well);
+  color: var(--text);
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+.home-module svg.i { grid-row: 1 / 3; width: 22px; height: 22px; color: var(--muted); }
+.home-module:hover { background: var(--raised); }
+.home-module[aria-pressed="true"] { border-color: var(--accent-text); background: var(--accent-soft); }
+.home-module[aria-pressed="true"] svg.i, #music-open svg.i { color: var(--accent-text); }
+.hm-name { font-size: 14px; font-weight: 600; }
+.hm-desc { font-size: 12px; line-height: 1.35; color: var(--muted); }
+#setup-card[data-module="thumbnail"] .settings, #setup-card:not([data-module="thumbnail"]) .home-thumb-info { display: none; }
+.home-thumb-info { display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.5; }
+.home-thumb-info p { margin: 0; }
+
 .dropzone {
   position: relative;
   flex: 1;
@@ -742,6 +769,22 @@ kbd {
 .panel { flex: 1 1 0; min-width: 536px; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .result.is-audio .panel { flex: 0 0 420px; min-width: 0; }
 .panel-head { flex-wrap: nowrap; }
+/* Vidéo ouverte pour sa miniature, pas encore transcrite : à la place des modules Sous-titres et Transcription */
+.transcribe-card { display: none; }
+.result.not-transcribed:not([data-module="thumbnail"]) .panel > :not(.transcribe-card):not(.panel-head),
+.result.not-transcribed:not([data-module="thumbnail"]) .panel-head > * { display: none !important; }
+.result.not-transcribed:not([data-module="thumbnail"]) .transcribe-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px;
+  text-align: center;
+}
+.transcribe-card h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.transcribe-card .hint { max-width: 30em; font-size: 13px; }
 .panel-title { font-size: 15px; font-weight: 600; }
 
 .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--raised); }
@@ -1251,8 +1294,6 @@ html.maximized .resize-edges { display: none; }
    Module Musique (music.js) : bibliothèque à gauche, création à droite
    --------------------------------------------------------------------------- */
 
-.music-open { margin-left: 8px; }
-.music-open svg.i { color: var(--accent-text); }
 
 /* Création en cours, au-dessus de la bibliothèque */
 .music-task { flex: none; display: flex; flex-direction: column; gap: 10px; margin: 0 24px 16px; padding: 12px 14px; border-radius: 12px; background: var(--well); }
@@ -1340,6 +1381,10 @@ html.maximized .resize-edges { display: none; }
 /* ---------------------------------------------------------------------------
    Petite fenêtre de navigateur : les colonnes passent l'une sous l'autre
    --------------------------------------------------------------------------- */
+
+@media (max-width: 1180px) {
+  .home-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 @media (max-width: 860px) {
   body { overflow: auto; }

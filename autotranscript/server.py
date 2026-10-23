@@ -140,16 +140,15 @@ async def delete_model(request: Request) -> Response:
 # --------------------------------------------------------------------------
 
 
-async def create_job(request: Request) -> Response:
-    params = request.query_params
-    name = Path(params.get("name", "fichier")).name or "fichier"
+def _job_options(params) -> JobOptions:
+    """Réglages d'une transcription demandés par la page ; ValueError sinon."""
     model_id = params.get("model", "")
     try:
         model = models.get_model(model_id)
     except KeyError:
         model = None
     if model is None or model.kind != "whisper" or not models.is_installed(model_id):
-        return _error("Choisissez un modèle de transcription déjà téléchargé.")
+        raise ValueError("Choisissez un modèle de transcription déjà téléchargé.")
     try:
         num_speakers = max(0, min(int(params.get("speakers", "0")), 20))
     except ValueError:
@@ -159,9 +158,9 @@ async def create_job(request: Request) -> Response:
         language = ""  # détection automatique
     translate = params.get("translate") == "1"
     if translate and not model.translates:
-        return _error(f"Le modèle {model.name} ne sait pas traduire : choisissez un autre "
-                      "modèle (Whisper Large V3 ou Medium de préférence).")
-    options = JobOptions(
+        raise ValueError(f"Le modèle {model.name} ne sait pas traduire : choisissez un autre "
+                         "modèle (Whisper Large V3 ou Medium de préférence).")
+    return JobOptions(
         model_id=model_id,
         language=language,
         diarize=params.get("diarize") == "1",
@@ -169,6 +168,15 @@ async def create_job(request: Request) -> Response:
         hotwords=review.hotwords(review.load_lexicon()),
         translate=translate,
     )
+
+
+async def create_job(request: Request) -> Response:
+    params = request.query_params
+    name = Path(params.get("name", "fichier")).name or "fichier"
+    try:
+        options = _job_options(params)
+    except ValueError as exc:
+        return _error(str(exc))
     queued = params.get("queue") == "1"  # plusieurs fichiers à la suite : file d'attente de l'accueil
 
     # Fenêtre de l'application : le fichier est lu directement là où il est
@@ -199,6 +207,62 @@ async def create_job(request: Request) -> Response:
 
     job.stage = "En attente…"
     jobs.start(job)
+    return JSONResponse({"id": job.id})
+
+
+async def open_video_project(request: Request) -> Response:
+    """Module Miniature, depuis l'accueil : la vidéo est ouverte sans être
+    transcrite (fichier de l'ordinateur « path », ou envoyé par la page)."""
+    params = request.query_params
+    source = _source_path(params.get("path", ""))
+    if params.get("path") and source is None:
+        return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
+    options = JobOptions(model_id="")
+    if source is not None:
+        # Cette vidéo a déjà un projet (miniature commencée, ou transcription) : on le reprend.
+        entries = await run_in_threadpool(history.list_entries)
+        existing = next((e for e in entries if e.get("source_path") == str(source)), None)
+        if existing is not None and _job_or_404_id(existing["id"]) is not None:
+            return JSONResponse({"id": existing["id"], "existing": True})
+        job = jobs.create(source.name, options, source)
+    else:
+        job = jobs.create(Path(params.get("name", "video")).name or "video", options)
+        try:
+            size = 0
+            with open(job.input_path, "wb") as out:
+                async for chunk in request.stream():
+                    out.write(chunk)
+                    size += len(chunk)
+            if size == 0:
+                raise ValueError("Le fichier envoyé est vide.")
+        except Exception as exc:
+            jobs.discard(job)
+            return _error(str(exc) or "La réception du fichier a échoué.")
+    try:
+        await run_in_threadpool(jobs.open_video, job)
+    except AudioError as exc:
+        jobs.discard(job)
+        return _error(str(exc))
+    return JSONResponse({"id": job.id})
+
+
+async def transcribe_project(request: Request) -> Response:
+    """Transcrit une vidéo ouverte sans transcription (même projet : la
+    miniature est gardée), avec les réglages de l'accueil."""
+    job = _job_or_404(request)
+    if job is None:
+        return _error("Transcription introuvable.", 404)
+    if job.transcribed:
+        return _error("Cette vidéo est déjà transcrite.")
+    if job.busy:
+        return _error("Cette vidéo est déjà en cours de transcription.", 409)
+    if not job.input_path.exists():
+        return _error(NO_VIDEO, 404)
+    try:
+        options = _job_options(request.query_params)
+    except ValueError as exc:
+        return _error(str(exc))
+    jobs.transcribe(job, options)
     return JSONResponse({"id": job.id})
 
 
@@ -234,7 +298,10 @@ async def file_info(request: Request) -> Response:
 
 
 def _job_or_404(request: Request) -> Job | None:
-    job_id = request.path_params["job_id"]
+    return _job_or_404_id(request.path_params["job_id"])
+
+
+def _job_or_404_id(job_id: str) -> Job | None:
     return jobs.get(job_id) or jobs.restore(job_id)  # ou rouverte depuis l'historique
 
 
@@ -273,6 +340,10 @@ def _result(job: Job) -> dict:
         "cues": [cue_to_json(c) for c in job.cues] if job.cues is not None else None,
         "style": job.style,
         "thumbnail": job.thumbnail,  # réglages de la miniature (None : pas encore faite)
+        # False : vidéo ouverte pour sa miniature, pas encore transcrite (et pourquoi
+        # la dernière transcription demandée a échoué, s'il y a lieu).
+        "transcribed": job.transcribed,
+        "transcribe_error": job.transcribe_error,
     }
 
 
@@ -1207,6 +1278,8 @@ routes = [
     Route("/api/models/{model_id}/cancel", cancel_download, methods=["POST"]),
     Route("/api/models/{model_id}", delete_model, methods=["DELETE"]),
     Route("/api/jobs", create_job, methods=["POST"]),
+    Route("/api/projects", open_video_project, methods=["POST"]),
+    Route("/api/jobs/{job_id}/transcribe", transcribe_project, methods=["POST"]),
     Route("/api/jobs/{job_id}", job_status),
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
     Route("/api/queue", list_queue),

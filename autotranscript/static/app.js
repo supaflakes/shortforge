@@ -5,7 +5,25 @@
 const API_HEADERS = { "X-Auto-Transcript": "1", "X-Auto-Transcript-Lang": LANG };
 const SPEAKER_COLORS = ["#1F5FAD", "#B5470F", "#2E7D32", "#8E24AA", "#C62828", "#00838F", "#6D4C41", "#5D6D7E"];
 
+// Accueil : le module choisi décide de ce que devient le fichier déposé.
+const HOME_MODULES = {
+  subtitles: {
+    title: "Glissez une vidéo",
+    sub: "Elle est transcrite, puis vous préparez ses sous-titres. Un fichier, ou plusieurs à la suite.",
+  },
+  transcript: {
+    title: "Glissez une vidéo ou un fichier audio",
+    sub: "Le texte de ce qui est dit, à relire et à exporter. Un fichier, ou plusieurs à la suite.",
+  },
+  thumbnail: {
+    title: "Glissez une vidéo",
+    sub: "Elle s'ouvre tout de suite dans le module Miniature, sans transcription.",
+  },
+};
+
 const state = {
+  homeModule: "subtitles", // module choisi sur l'accueil (Sous-titres au démarrage : dépôt direct)
+  openModule: "", // module à ouvrir quand le projet demandé s'affiche
   models: [],
   modelsLoaded: false, // liste des modèles reçue de l'application (au démarrage, elle peut tarder)
   modelSelectKey: null, // modèles proposés dans la liste déroulante (pour ne pas la reconstruire pour rien)
@@ -600,6 +618,7 @@ function renderModelSelect() {
     $("model-select-wrap").hidden = !installed.length;
   }
   updateStartButton();
+  if (state.result) renderTranscribeCard(); // vidéo pas encore transcrite : un modèle vient d'arriver
 }
 
 async function downloadModel(model) {
@@ -673,10 +692,12 @@ function renderHistory() {
   section.hidden = !entries.length;
   $("history-count").textContent = entries.length > 1 ? trn(entries.length, "{n} projet", "{n} projets") : "";
   $("history-list").replaceChildren(...entries.map((entry) => {
-    const facts = [formatDate(entry.created_at), formatDuration(entry.duration), trn(entry.word_count, "{n} mot", "{n} mots")];
+    const facts = [formatDate(entry.created_at), formatDuration(entry.duration),
+      entry.transcribed === false ? tr("pas encore transcrite") : trn(entry.word_count, "{n} mot", "{n} mots")];
     if (entry.translated_from) facts.push(tr("traduit en anglais"));
     if (entry.has_speakers) facts.push(trn(entry.speakers, "{n} personne", "{n} personnes"));
-    if (!entry.has_file) facts.push(entry.source_path ? tr("texte seul (fichier déplacé)") : tr("texte seul"));
+    if (!entry.has_file && entry.transcribed === false) facts.push(tr("vidéo plus disponible"));
+    else if (!entry.has_file) facts.push(entry.source_path ? tr("texte seul (fichier déplacé)") : tr("texte seul"));
     const kind = el("span", { class: "history-kind", title: entry.kind === "video" ? tr("Vidéo") : tr("Fichier audio") });
     kind.append(kindIcon(entry.kind));
     const open = el("button", { class: "btn small", type: "button" }, tr("Ouvrir"));
@@ -819,8 +840,27 @@ async function probePath(path) {
 // `files` : des File (glissés ou choisis dans le navigateur), ou des
 // { path, name, size } pour des fichiers de l'ordinateur que l'application
 // lira directement. Plusieurs fichiers sont transcrits l'un après l'autre.
+// Accueil : choix du module (Sous-titres, Transcription ou Miniature).
+function selectHomeModule(name) {
+  state.homeModule = name;
+  $("setup-card").dataset.module = name;
+  for (const button of document.querySelectorAll("[data-home-module]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.homeModule === name));
+  }
+  $("setup-side-title").textContent = name === "thumbnail" ? tr("Miniature") : tr("Réglages");
+  $("file-input").multiple = name !== "thumbnail";
+  $("file-input").accept = name === "thumbnail" ? "video/*,.mkv,.mov,.m4v,.webm,.avi,.mts"
+    : "audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac";
+  if (name === "thumbnail" || !state.files.length) setFiles([]);
+  showSetupNotice("");
+}
+
 function setFiles(files) {
   const chosen = [...(files || [])].filter(Boolean);
+  if (state.homeModule === "thumbnail" && chosen.length) {
+    openVideoProject(chosen[0]); // pas de réglages : la vidéo s'ouvre tout de suite
+    return;
+  }
   state.files = chosen;
   state.pendingDrop = null;
   const zone = $("dropzone");
@@ -842,11 +882,34 @@ function setFiles(files) {
     $("dz-sub").textContent = `${names}${more} · ${formatBytes(size)}`;
     $("dz-button").textContent = tr("Choisir d'autres fichiers");
   } else {
-    $("dz-title").textContent = tr("Glissez une vidéo ou un fichier audio");
-    $("dz-sub").textContent = tr("Un fichier, ou plusieurs à la suite. Tout se fait sur votre ordinateur, sans Internet.");
-    $("dz-button").textContent = tr("Choisir des fichiers");
+    const texts = HOME_MODULES[state.homeModule];
+    $("dz-title").textContent = tr(texts.title);
+    $("dz-sub").textContent = tr(texts.sub);
+    $("dz-button").textContent = state.homeModule === "thumbnail" ? tr("Choisir une vidéo") : tr("Choisir des fichiers");
+    $("dz-formats").textContent = state.homeModule === "thumbnail" ? "MP4 · MOV · MKV · WEBM · AVI"
+      : "MP4 · MOV · MKV · MP3 · WAV · M4A · FLAC";
   }
   updateStartButton();
+}
+
+// Module Miniature : la vidéo est ouverte sans être transcrite.
+async function openVideoProject(file) {
+  showSetupNotice("");
+  $("dropzone").classList.add("has-file");
+  $("dz-title").textContent = file.name;
+  $("dz-sub").textContent = tr("Ouverture de la vidéo…");
+  const params = new URLSearchParams({ name: file.name });
+  if (file.path) params.set("path", file.path);
+  let data;
+  try {
+    data = await (await api(`/api/projects?${params}`, { method: "POST", body: file.path ? null : file })).json();
+  } catch (error) {
+    setFiles([]);
+    showSetupNotice(tr(error.message));
+    return;
+  }
+  state.openModule = "thumbnail";
+  openHistoryEntry({ id: data.id });
 }
 
 function updateStartButton() {
@@ -877,7 +940,7 @@ function updateStartButton() {
 async function chooseFilesNative() {
   const desktop = desktopApi();
   try {
-    if (desktop.choose_files) {
+    if (desktop.choose_files && state.homeModule !== "thumbnail") {
       const chosen = await desktop.choose_files();
       if (chosen && chosen.length) setFiles(chosen);
     } else {
@@ -1103,10 +1166,13 @@ async function pollJob(jobId) {
     const wasRunning = state.jobRunning;
     state.jobRunning = false;
     showResult(job);
-    if (wasRunning) {
-      const result = job.result;
+    const result = job.result;
+    if (wasRunning && result.transcribed !== false) {
       notifyDone(tr("Transcription terminée"),
         `${job.name} · ${formatDuration(result.duration)}, ${trn(result.word_count, "{n} mot", "{n} mots")}`);
+    } else if (wasRunning && result.transcribe_error) { // vidéo ouverte pour sa miniature : elle reste telle quelle
+      showError(tr(result.transcribe_error));
+      notifyDone(tr("Transcription interrompue"), tr(result.transcribe_error));
     }
     return;
   }
@@ -1379,22 +1445,27 @@ function showResult(job) {
 
   $("result-file").textContent = job.name;
   $("result-file").title = job.name;
-  const facts = [
+  // Vidéo ouverte pour sa miniature : pas encore de texte (transcription possible ensuite).
+  const transcribed = result.transcribed !== false;
+  $("result-card").classList.toggle("not-transcribed", !transcribed);
+  const facts = transcribed ? [
     formatDuration(result.duration),
     // Traduction : « français → anglais ».
     result.translated_from ? `${tr(result.source_language_name)} → ${tr(result.language_name)}` : tr(result.language_name),
     trn(result.word_count, "{n} mot", "{n} mots"),
-  ];
+  ] : [formatDuration(result.duration), tr("pas encore transcrite")];
   if (result.has_speakers) facts.push(trn(result.speakers.length, "{n} personne", "{n} personnes"));
   $("result-meta").textContent = facts.join(" · ");
-  const details = [tr("Modèle : {name}", { name: tr(result.model_name) })];
+  const details = transcribed ? [tr("Modèle : {name}", { name: tr(result.model_name) })] : [];
   if (result.translated_from) details.push(tr("Traduit en anglais par Whisper"));
   if (job.elapsed) {
     details.push(tr("Calculé en {duration} par {device}", { duration: formatDuration(job.elapsed), device: deviceLabel(job.device) }));
   }
   $("result-meta").title = details.join("\n");
   const warnings = result.warnings.map((w) => el("p", { class: "notice" }, tr(w)));
-  if (!result.has_file) {
+  if (!result.has_file && !transcribed) {
+    warnings.push(el("p", { class: "notice" }, tr("La vidéo n'est plus disponible : elle a été déplacée ou supprimée.")));
+  } else if (!result.has_file) {
     warnings.push(el("p", { class: "notice" }, result.video
       ? tr("Transcription rouverte : la vidéo n'est plus disponible. Le texte, les sous-titres et les exports restent utilisables ; pour créer la vidéo sous-titrée, relancez la transcription du fichier.")
       : tr("Transcription rouverte : le fichier audio n'est plus disponible. Le texte et les exports restent utilisables.")));
@@ -1422,7 +1493,13 @@ function showResult(job) {
   // Les mots à vérifier : au-dessus des sous-titres, ou au-dessus de l'export.
   if (isVideo) $("tab-texts").insertBefore($("review-card"), $("cue-list"));
   else $("transcript-slot").prepend($("review-card"));
-  selectModule(isVideo ? "subtitles" : "transcript");
+  // Le module demandé sur l'accueil ; sinon Sous-titres (vidéo), Transcription (audio)
+  // ou Miniature (vidéo pas encore transcrite).
+  let module = state.openModule || (!transcribed ? "thumbnail" : isVideo ? "subtitles" : "transcript");
+  if (!isVideo) module = "transcript";
+  state.openModule = "";
+  $("result-card").dataset.module = module; // la mise en page, avant de préparer le lecteur
+  renderTranscribeCard();
 
   showOnly("result-card");
   updateExportOptions();
@@ -1430,10 +1507,65 @@ function showResult(job) {
   setupThumbnail(job); // miniature de la vidéo : thumbnail.js
   setupTranscript(); // texte cliquable (fichiers audio) : transcript.js
   setupReview(); // mots à vérifier : review.js
+  selectModule(module); // après le lecteur : le module Miniature en a besoin
   refreshModels(); // le modèle de séparation des voix a pu être téléchargé entre-temps
   refreshHistory(); // la transcription vient d'y être ajoutée
 }
 
+
+// Vidéo pas encore transcrite : la transcription se fait dans le même projet,
+// avec les réglages de l'accueil (la miniature est gardée).
+function transcriptionSettings() {
+  const model = state.models.find((m) => m.id === $("model-select").value);
+  const language = $("language-select").selectedOptions[0];
+  return model ? tr("Avec les réglages de l'accueil : {model}, {language}.",
+    { model: tr(model.name), language: language ? language.textContent.toLowerCase() : "" }) : "";
+}
+
+function renderTranscribeCard() {
+  const ready = Boolean($("model-select").value);
+  $("transcribe-btn").disabled = !ready || !(state.result && state.result.has_file);
+  $("transcribe-settings").textContent = !ready
+    ? tr("Téléchargez d'abord un modèle de transcription (accueil, « Gérer les modèles… »).")
+    : state.result && !state.result.has_file ? tr("La vidéo n'est plus disponible : elle a été déplacée ou supprimée.")
+      : transcriptionSettings();
+}
+
+async function transcribeProject() {
+  const params = new URLSearchParams({
+    model: $("model-select").value,
+    language: $("language-select").value,
+    translate: $("translate").checked ? "1" : "0",
+    diarize: $("diarize").checked ? "1" : "0",
+    speakers: radioValue("speakers"),
+  });
+  const jobId = state.jobId;
+  try {
+    await api(`/api/jobs/${jobId}/transcribe?${params}`, { method: "POST" });
+  } catch (error) {
+    showError(tr(error.message));
+    return;
+  }
+  prepareNotifications();
+  state.openModule = $("result-card").dataset.module; // on revient sur ce module ensuite
+  if (state.namesTimer) saveNames();
+  state.view += 1;
+  resetThumbnail(); // réglages de la miniature en attente : enregistrés avant de partir
+  resetStudio();
+  resetTranscript();
+  resetReview();
+  $("progress-file").textContent = $("result-file").textContent;
+  state.jobStartedAt = Date.now();
+  state.jobRunning = true;
+  state.fileSent = false;
+  renderSteps(expectedSteps(), 0);
+  setProgress(0, tr("Préparation…"));
+  $("cancel-btn").disabled = false;
+  $("progress-device").hidden = true;
+  showOnly("progress-card");
+  state.jobId = jobId;
+  pollJob(jobId);
+}
 
 // Modules du studio : chaque outil a son bouton dans la colonne de gauche et
 // son panneau à droite.
@@ -1641,6 +1773,10 @@ async function init() {
   $("download-btn").addEventListener("click", download);
   $("copy-btn").addEventListener("click", copyPreview);
   $("theme-btn").addEventListener("click", cycleTheme);
+  for (const button of document.querySelectorAll("[data-home-module]")) {
+    button.addEventListener("click", () => selectHomeModule(button.dataset.homeModule));
+  }
+  $("transcribe-btn").addEventListener("click", transcribeProject);
   lightScheme.addEventListener("change", () => applyTheme(themeChoice()));
   applyTheme(themeChoice());
 

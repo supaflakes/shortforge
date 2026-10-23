@@ -7,6 +7,8 @@ préparer les sous-titres, mais pas de créer la vidéo sous-titrée.
 
 Chaque transcription est rangée dans le dossier « historique » des données de
 l'application (« <id>.json »), et le fichier « index.json » en garde la liste.
+Une vidéo ouverte pour sa miniature, sans transcription, y est aussi (texte vide,
+« transcribed » à false).
 
 Avec le texte sont gardés : les noms des personnes, les sous-titres corrigés à
 la main, le style choisi et la miniature (pour retrouver le travail en cours), et le chemin
@@ -133,6 +135,7 @@ def summary(job) -> dict:
         "model_name": transcript.model_name,
         # Fichier d'origine, lu directement là où il est (sinon None).
         "source_path": str(job.source_path) if job.source_path is not None else None,
+        "transcribed": job.transcribed,  # False : vidéo ouverte pour sa miniature, pas encore transcrite
     }
 
 
@@ -156,6 +159,7 @@ def save(job) -> None:
         "cues": [cue_to_json(c) for c in job.cues] if job.cues is not None else None,
         "style": job.style,
         "thumbnail": job.thumbnail,  # réglages de la miniature (None : pas encore faite)
+        "transcribed": job.transcribed,
         "transcript": transcript_to_dict(job.transcript),
     }
     with _lock:
