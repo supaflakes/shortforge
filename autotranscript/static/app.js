@@ -5,17 +5,24 @@
 const API_HEADERS = { "X-Auto-Transcript": "1", "X-Auto-Transcript-Lang": LANG };
 const SPEAKER_COLORS = ["#1F5FAD", "#B5470F", "#2E7D32", "#8E24AA", "#C62828", "#00838F", "#6D4C41", "#5D6D7E"];
 
-// Accueil : le module choisi décide de ce que devient le fichier déposé.
+// Accueil : chaque module a son espace (son nom, ce qu'il fait, sa zone de dépôt) ;
+// le module choisi décide de ce que devient le fichier déposé.
 const HOME_MODULES = {
   subtitles: {
+    name: "Sous-titres",
+    desc: "Des sous-titres animés, incrustés dans la vidéo.",
     title: "Glissez une vidéo",
     sub: "Elle est transcrite, puis vous préparez ses sous-titres. Un fichier, ou plusieurs à la suite.",
   },
   transcript: {
+    name: "Transcription",
+    desc: "Le texte de ce qui est dit, à relire et à exporter.",
     title: "Glissez une vidéo ou un fichier audio",
     sub: "Le texte de ce qui est dit, à relire et à exporter. Un fichier, ou plusieurs à la suite.",
   },
   thumbnail: {
+    name: "Miniature",
+    desc: "L'image de couverture, sans attendre de transcription.",
     title: "Glissez une vidéo",
     sub: "Elle s'ouvre tout de suite dans le module Miniature, sans transcription.",
   },
@@ -686,9 +693,11 @@ async function refreshHistory() {
   renderHistory();
 }
 
+// Les projets du module choisi sur l'accueil : les vidéos seulement pour Sous-titres et
+// Miniature (un fichier audio n'a que sa transcription).
 function renderHistory() {
   const section = $("history");
-  const entries = state.history;
+  const entries = state.homeModule === "transcript" ? state.history : state.history.filter((entry) => entry.kind === "video");
   section.hidden = !entries.length;
   $("history-count").textContent = entries.length > 1 ? trn(entries.length, "{n} projet", "{n} projets") : "";
   $("history-list").replaceChildren(...entries.map((entry) => {
@@ -713,18 +722,21 @@ function renderHistory() {
       el("div", { class: "history-text" }, el("div", { class: "history-name", title }, entry.name),
         el("div", { class: "history-meta" }, facts.join(" · "))),
       el("div", { class: "history-actions" }, remove, open));
-    item.addEventListener("click", () => openHistoryEntry(entry));
+    item.addEventListener("click", () => openHistoryEntry(entry, state.homeModule));
     item.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        openHistoryEntry(entry);
+        openHistoryEntry(entry, state.homeModule);
       }
     });
     return item;
   }));
 }
 
-function openHistoryEntry(entry) {
+// `module` : le module du studio à ouvrir (celui de l'accueil) ; sinon, celui qui
+// convient au projet (voir showResult).
+function openHistoryEntry(entry, module = "") {
+  if (module) state.openModule = module;
   state.jobId = entry.id;
   state.jobStartedAt = 0;
   pollJob(entry.id); // la transcription est terminée : le résultat s'affiche directement
@@ -837,17 +849,35 @@ async function probePath(path) {
   }
 }
 
-// `files` : des File (glissés ou choisis dans le navigateur), ou des
-// { path, name, size } pour des fichiers de l'ordinateur que l'application
-// lira directement. Plusieurs fichiers sont transcrits l'un après l'autre.
+// Colonne de gauche de l'accueil : Musique a son propre écran (music.js), les autres
+// modules partagent celui-ci.
+function chooseHomeModule(name) {
+  if (name === "music") {
+    openMusic();
+    return;
+  }
+  if (!$("music-card").hidden) closeMusic();
+  selectHomeModule(name);
+}
+
+function markHomeModule(name) {
+  for (const button of document.querySelectorAll("[data-home-module]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.homeModule === name));
+  }
+}
+
 // Accueil : choix du module (Sous-titres, Transcription ou Miniature).
 function selectHomeModule(name) {
   state.homeModule = name;
   $("setup-card").dataset.module = name;
-  for (const button of document.querySelectorAll("[data-home-module]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.homeModule === name));
-  }
-  $("setup-side-title").textContent = name === "thumbnail" ? tr("Miniature") : tr("Réglages");
+  markHomeModule(name);
+  const texts = HOME_MODULES[name];
+  $("home-title").textContent = tr(texts.name);
+  $("home-desc").textContent = tr(texts.desc);
+  const button = document.querySelector(`[data-home-module="${name}"] svg`);
+  if (button) $("home-icon").replaceChildren(button.cloneNode(true));
+  $("setup-side-title").textContent = name === "thumbnail" ? tr("Miniature") : tr("Réglages de la transcription");
+  renderHistory();
   $("file-input").multiple = name !== "thumbnail";
   $("file-input").accept = name === "thumbnail" ? "video/*,.mkv,.mov,.m4v,.webm,.avi,.mts"
     : "audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac";
@@ -855,6 +885,9 @@ function selectHomeModule(name) {
   showSetupNotice("");
 }
 
+// `files` : des File (glissés ou choisis dans le navigateur), ou des
+// { path, name, size } pour des fichiers de l'ordinateur que l'application
+// lira directement. Plusieurs fichiers sont transcrits l'un après l'autre.
 function setFiles(files) {
   const chosen = [...(files || [])].filter(Boolean);
   if (state.homeModule === "thumbnail" && chosen.length) {
@@ -1011,6 +1044,10 @@ function setupDropzone() {
 
 function showOnly(cardId) {
   for (const id of ["setup-card", "progress-card", "result-card", "music-card"]) $(id).hidden = id !== cardId;
+  // L'accueil et Musique gardent la colonne des modules à gauche.
+  const home = cardId === "setup-card" || cardId === "music-card";
+  $("home-shell").hidden = !home;
+  if (home) markHomeModule(cardId === "music-card" ? "music" : state.homeModule);
   window.scrollTo(0, 0);
 }
 
@@ -1097,6 +1134,7 @@ function startTranscription() {
   const params = jobParams(file, false);
   const path = file.path || "";
   state.fileSent = !path;
+  state.openModule = state.homeModule; // le studio s'ouvre sur le module choisi sur l'accueil
 
   $("progress-file").textContent = file.name;
   state.jobStartedAt = Date.now();
@@ -1367,11 +1405,11 @@ function queueItem(job, existing) {
     item.tabIndex = 0;
     item.setAttribute("role", "button");
     actions.append(el("button", { class: "btn small", type: "button" }, tr("Ouvrir")));
-    item.addEventListener("click", () => openHistoryEntry(job));
+    item.addEventListener("click", () => openHistoryEntry(job, state.homeModule));
     item.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        openHistoryEntry(job);
+        openHistoryEntry(job, state.homeModule);
       }
     });
   }
@@ -1576,6 +1614,7 @@ function selectModule(name) {
   }
   if (name === "transcript") schedulePreview();
   thumbnailModuleChanged(name === "thumbnail"); // aperçu de la miniature (thumbnail.js)
+  drawWave(); // la partie déjà lue de la frise prend la couleur du module (studio.js)
 }
 
 function updateExportOptions() {
@@ -1749,6 +1788,7 @@ async function init() {
     savePrefs();
   });
   $("models-btn").addEventListener("click", () => $("models-dialog").showModal());
+  $("rail-models-btn").addEventListener("click", () => $("models-dialog").showModal());
   $("gpu-tip-close").addEventListener("click", dismissGpuTip);
   $("models-close").addEventListener("click", () => $("models-dialog").close());
   $("models-dialog").addEventListener("click", (event) => {
@@ -1774,7 +1814,7 @@ async function init() {
   $("copy-btn").addEventListener("click", copyPreview);
   $("theme-btn").addEventListener("click", cycleTheme);
   for (const button of document.querySelectorAll("[data-home-module]")) {
-    button.addEventListener("click", () => selectHomeModule(button.dataset.homeModule));
+    button.addEventListener("click", () => chooseHomeModule(button.dataset.homeModule));
   }
   $("transcribe-btn").addEventListener("click", transcribeProject);
   lightScheme.addEventListener("change", () => applyTheme(themeChoice()));

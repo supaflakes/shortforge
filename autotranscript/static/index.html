@@ -36,51 +36,65 @@
     <div data-edge="nw"></div><div data-edge="ne"></div><div data-edge="sw"></div><div data-edge="se"></div>
   </div>
 
-  <!-- Accueil : les modules, le choix du fichier, les réglages et les modèles -->
+  <!-- Accueil : la colonne des modules à gauche (comme dans le studio), puis l'espace du
+       module choisi, avec ses projets et ses réglages. Musique a son propre écran (music.js). -->
+  <div class="home-shell" id="home-shell">
+  <nav class="modules home-rail" aria-label="Modules">
+    <div class="topbar drag modules-head">
+      <svg class="modules-logo" viewBox="0 0 24 24" role="img" aria-label="ShortForge"><rect width="24" height="24" rx="7"/><path d="M7 9v6M10 7v10M13 10v4M16 8v8"/></svg>
+    </div>
+    <button type="button" class="module-btn" data-home-module="subtitles" aria-pressed="true" title="Des sous-titres animés, incrustés dans la vidéo.">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11.5h10"/></svg>
+      <span>Sous-titres</span>
+    </button>
+    <button type="button" class="module-btn" data-home-module="transcript" aria-pressed="false" title="Le texte de ce qui est dit, à relire et à exporter.">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></svg>
+      <span>Transcription</span>
+    </button>
+    <button type="button" class="module-btn" data-home-module="thumbnail" aria-pressed="false" title="L'image de couverture, sans attendre de transcription.">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-10 9"/></svg>
+      <span>Miniature</span>
+    </button>
+    <button type="button" class="module-btn" data-home-module="music" aria-pressed="false" title="Des morceaux instrumentaux créés par l'IA.">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
+      <span>Musique</span>
+    </button>
+    <span class="module-btn soon" title="Bientôt : voix sans hésitations, filtres">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span>Bientôt</span>
+    </span>
+    <button type="button" class="module-btn" id="rail-models-btn" title="Modèles et application">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+      <span>Modèles</span>
+    </button>
+    <div class="rail-tools">
+      <button type="button" class="icon-btn lang-btn" id="lang-btn" aria-label="Langue de l'interface">
+        <span id="lang-code">FR</span>
+      </button>
+      <button type="button" class="icon-btn" id="theme-btn" aria-label="Thème" title="Thème : automatique">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true" id="theme-icon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Espace des modules Sous-titres, Transcription et Miniature : le choix du fichier, les
+       projets et les réglages (data-module : le module choisi, et sa couleur) -->
   <section class="view home" id="setup-card" data-module="subtitles">
     <main class="home-main">
-      <header class="topbar drag">
-        <div class="brand">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7"/><path d="M7 9v6M10 7v10M13 10v4M16 8v8"/></svg>
-          <span>ShortForge</span>
+      <header class="topbar drag home-head">
+        <span class="home-icon" id="home-icon" aria-hidden="true">
+          <svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11.5h10"/></svg>
+        </span>
+        <div class="home-title">
+          <h1 id="home-title">Sous-titres</h1>
+          <p id="home-desc">Des sous-titres animés, incrustés dans la vidéo.</p>
         </div>
         <span class="spacer"></span>
         <span class="privacy">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
           Tout reste sur votre ordinateur
         </span>
-        <button type="button" class="icon-btn lang-btn" id="lang-btn" aria-label="Langue de l'interface">
-          <span id="lang-code">FR</span>
-        </button>
-        <button type="button" class="icon-btn" id="theme-btn" aria-label="Thème" title="Thème : automatique">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true" id="theme-icon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-        </button>
       </header>
-
-      <!-- Modules : celui choisi décide de ce que devient le fichier déposé (Sous-titres au départ) -->
-      <nav class="home-modules" id="home-modules" aria-label="Modules">
-        <button type="button" class="home-module" data-home-module="subtitles" aria-pressed="true">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11.5h10"/></svg>
-          <span class="hm-name">Sous-titres</span>
-          <span class="hm-desc">Des sous-titres animés, incrustés dans la vidéo.</span>
-        </button>
-        <button type="button" class="home-module" data-home-module="transcript" aria-pressed="false">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></svg>
-          <span class="hm-name">Transcription</span>
-          <span class="hm-desc">Le texte de ce qui est dit, à relire et à exporter.</span>
-        </button>
-        <button type="button" class="home-module" data-home-module="thumbnail" aria-pressed="false">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-10 9"/></svg>
-          <span class="hm-name">Miniature</span>
-          <span class="hm-desc">L'image de couverture, sans attendre de transcription.</span>
-        </button>
-        <!-- Module Musique : un écran à part (music.js) -->
-        <button type="button" class="home-module" id="music-open">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
-          <span class="hm-name">Musique</span>
-          <span class="hm-desc">Des morceaux instrumentaux créés par l'IA.</span>
-        </button>
-      </nav>
 
       <label class="dropzone" id="dropzone">
         <input type="file" id="file-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac" multiple>
@@ -112,7 +126,7 @@
 
 
     <aside class="side">
-      <header class="topbar drag edge-right"><h2 class="side-title" id="setup-side-title">Réglages</h2></header>
+      <header class="topbar drag edge-right"><h2 class="side-title" id="setup-side-title">Réglages de la transcription</h2></header>
       <div class="side-body">
         <!-- Module Miniature : pas de réglages, la vidéo s'ouvre dès qu'elle est choisie -->
         <div class="home-thumb-info" id="home-thumb-info">
@@ -201,15 +215,15 @@
   </section>
 
   <!-- Musique : morceaux instrumentaux créés sur l'ordinateur par ACE-Step, et leur bibliothèque (music.js) -->
-  <section class="view home music" id="music-card" hidden>
+  <section class="view home music" id="music-card" data-module="music" hidden>
     <main class="home-main">
-      <header class="topbar drag">
-        <button type="button" class="icon-btn raised" id="music-back" aria-label="Retour à l'accueil" title="Retour à l'accueil">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <div class="brand">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7"/><path d="M10 16.5V7.5l7-1.5v9M10 16.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 15a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg>
-          <span>Musique</span>
+      <header class="topbar drag home-head">
+        <span class="home-icon" aria-hidden="true">
+          <svg class="i" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
+        </span>
+        <div class="home-title">
+          <h1>Musique</h1>
+          <p>Des morceaux instrumentaux créés par l'IA.</p>
         </div>
         <span class="spacer"></span>
         <span class="privacy">
@@ -409,6 +423,7 @@
       </div>
     </aside>
   </section>
+  </div>
 
   <!-- Progression -->
   <section class="view progress-view" id="progress-card" hidden>

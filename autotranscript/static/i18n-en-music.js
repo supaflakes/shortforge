@@ -4,7 +4,6 @@ Object.assign(I18N.en, {
   // Accueil et en-tête
   "Musique": "Music",
   "Créer des morceaux de musique instrumentale pour vos vidéos": "Create instrumental music tracks for your videos",
-  "Retour à l'accueil": "Back to home",
 
   // Création en cours
   "Création du morceau": "Creating the track",

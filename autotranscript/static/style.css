@@ -31,6 +31,7 @@
   --faint: #868993;
   --line: rgba(255, 255, 255, 0.06);   /* fins traits de séparation */
   --hover: rgba(255, 255, 255, 0.025); /* ligne survolée */
+  --brand: #c6f03d;        /* logo de ShortForge (l'accent, lui, prend la couleur du module) */
   --accent: #c6f03d;
   --accent-hover: #d4f760;
   --accent-text: #c6f03d;  /* l'accent utilisé comme couleur de texte ou de trait */
@@ -87,6 +88,71 @@
   --thumb-ring: rgba(0, 0, 0, 0.18);
   --stage-raised: #e0e3e9;
   color-scheme: light;
+}
+
+/* Couleur de chaque module : celle de son bouton, et l'accent de son espace (accueil,
+   studio). Sous-titres garde le vert-jaune de ShortForge. Le texte posé sur l'accent
+   reste sombre : les quatre couleurs sont claires. */
+[data-module="subtitles"], [data-home-module="subtitles"] {
+  --accent: #c6f03d;
+  --accent-hover: #d4f760;
+  --accent-text: #c6f03d;
+  --accent-soft: rgba(198, 240, 61, 0.12);
+  --dropzone-hover: #0f110a;
+  --wave-played: rgba(198, 240, 61, 0.6);
+}
+[data-module="transcript"], [data-home-module="transcript"] {
+  --accent: #7cc4ff;
+  --accent-hover: #9dd3ff;
+  --accent-text: #7cc4ff;
+  --accent-soft: rgba(124, 196, 255, 0.12);
+  --dropzone-hover: #0a0f14;
+  --wave-played: rgba(124, 196, 255, 0.6);
+}
+[data-module="thumbnail"], [data-home-module="thumbnail"] {
+  --accent: #ffa26b;
+  --accent-hover: #ffb98c;
+  --accent-text: #ffa26b;
+  --accent-soft: rgba(255, 162, 107, 0.12);
+  --dropzone-hover: #140d09;
+  --wave-played: rgba(255, 162, 107, 0.6);
+}
+[data-module="music"], [data-home-module="music"] {
+  --accent: #c4a7ff;
+  --accent-hover: #d4bdff;
+  --accent-text: #c4a7ff;
+  --accent-soft: rgba(196, 167, 255, 0.12);
+  --dropzone-hover: #0f0b16;
+  --wave-played: rgba(196, 167, 255, 0.6);
+}
+/* Thème clair : le texte et les traits plus foncés, pour rester lisibles sur le blanc */
+:root[data-theme="light"] [data-module="subtitles"], :root[data-theme="light"] [data-home-module="subtitles"] {
+  --accent-hover: #b9e62a;
+  --accent-text: #4d7a00;
+  --accent-soft: rgba(126, 184, 0, 0.14);
+  --dropzone-hover: #f7fbe9;
+  --wave-played: #86b81b;
+}
+:root[data-theme="light"] [data-module="transcript"], :root[data-theme="light"] [data-home-module="transcript"] {
+  --accent-hover: #5fb4f5;
+  --accent-text: #0b66a6;
+  --accent-soft: rgba(11, 102, 166, 0.12);
+  --dropzone-hover: #eef6fd;
+  --wave-played: #4a9fe0;
+}
+:root[data-theme="light"] [data-module="thumbnail"], :root[data-theme="light"] [data-home-module="thumbnail"] {
+  --accent-hover: #ff8d4d;
+  --accent-text: #a84a14;
+  --accent-soft: rgba(168, 74, 20, 0.12);
+  --dropzone-hover: #fdf3ec;
+  --wave-played: #e07a3c;
+}
+:root[data-theme="light"] [data-module="music"], :root[data-theme="light"] [data-home-module="music"] {
+  --accent-hover: #b391ff;
+  --accent-text: #6b48d1;
+  --accent-soft: rgba(107, 72, 209, 0.12);
+  --dropzone-hover: #f5f1fe;
+  --wave-played: #9b7ff0;
 }
 
 
@@ -153,12 +219,10 @@ svg.i {
   -webkit-user-select: none;
 }
 
-.brand, .brand-mini { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
-.brand-mini { font-size: 14px; color: var(--muted); }
-.brand svg, .brand-mini svg { width: 26px; height: 26px; }
+.brand-mini { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .brand-mini svg { width: 22px; height: 22px; }
-.brand rect, .brand-mini rect { fill: var(--accent); }
-.brand path, .brand-mini path { fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; }
+.brand-mini rect { fill: var(--brand); }
+.brand-mini path { fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; }
 
 .privacy { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
 .privacy svg.i { width: 14px; height: 14px; }
@@ -362,31 +426,21 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
    Accueil
    --------------------------------------------------------------------------- */
 
+/* La colonne des modules (la même que dans le studio), puis l'espace du module choisi */
+.home-shell { display: flex; height: 100%; min-height: 0; }
+.home-shell > .view { flex: 1 1 auto; min-width: 0; }
+.rail-tools { display: flex; gap: 2px; margin-top: 6px; }
+.rail-tools .icon-btn { width: 36px; height: 36px; }
+
 .home-main { flex: 1 1 auto; min-width: 420px; display: flex; flex-direction: column; background: var(--stage); }
 
-/* Modules : celui choisi décide de ce que devient le fichier déposé */
-.home-modules { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 24px 14px; }
-.home-module {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 10px;
-  row-gap: 2px;
-  align-items: center;
-  padding: 12px 14px;
-  border: 1.5px solid transparent;
-  border-radius: 14px;
-  background: var(--well);
-  color: var(--text);
-  text-align: left;
-  transition: border-color 0.15s, background 0.15s;
-}
-.home-module svg.i { grid-row: 1 / 3; width: 22px; height: 22px; color: var(--muted); }
-.home-module:hover { background: var(--raised); }
-.home-module[aria-pressed="true"] { border-color: var(--accent-text); background: var(--accent-soft); }
-.home-module[aria-pressed="true"] svg.i, #music-open svg.i { color: var(--accent-text); }
-.hm-name { font-size: 14px; font-weight: 600; }
-.hm-desc { font-size: 12px; line-height: 1.35; color: var(--muted); }
+/* En-tête de l'espace : l'icône du module dans sa couleur, son nom et ce qu'il fait */
+.home-head { gap: 14px; }
+.home-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px; background: var(--accent); color: var(--on-accent); }
+.home-icon svg.i { width: 20px; height: 20px; }
+.home-title { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.home-title h1 { font-size: 18px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+.home-title p { margin: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #setup-card[data-module="thumbnail"] .settings, #setup-card:not([data-module="thumbnail"]) .home-thumb-info { display: none; }
 .home-thumb-info { display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.5; }
 .home-thumb-info p { margin: 0; }
@@ -570,7 +624,7 @@ input[type="text"]:focus, input[type="number"]:focus { outline: 1.5px solid var(
 .modules { flex: 0 0 84px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 4px 16px; background: var(--stage); }
 .modules-head { align-self: stretch; justify-content: center; padding: 0; }
 .modules-logo { width: 26px; height: 26px; }
-.modules-logo rect { fill: var(--accent); }
+.modules-logo rect { fill: var(--brand); }
 .modules-logo path { fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; }
 .module-btn {
   width: 76px;
@@ -1385,13 +1439,9 @@ html.maximized .resize-edges { display: none; }
    Petite fenêtre de navigateur : les colonnes passent l'une sous l'autre
    --------------------------------------------------------------------------- */
 
-@media (max-width: 1180px) {
-  .home-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 @media (max-width: 860px) {
   body { overflow: auto; }
-  .view { height: auto; min-height: 100%; flex-direction: column; }
+  .view, .home-shell { height: auto; min-height: 100%; flex-direction: column; }
   .home-main, .side, .stage, .panel, .result.is-audio .panel { flex: none; width: 100%; min-width: 0; }
   .dropzone { min-height: 360px; }
   .music-library { min-height: 420px; }
@@ -1400,6 +1450,7 @@ html.maximized .resize-edges { display: none; }
   .modules { flex: none; flex-direction: row; justify-content: flex-start; width: 100%; padding: 8px 16px; }
   .modules-head { display: none; }
   .module-btn.soon { margin: 0 0 0 auto; }
+  .rail-tools { margin: 0; align-self: center; }
 }
 
 /* ---------------------------------------------------------------------------

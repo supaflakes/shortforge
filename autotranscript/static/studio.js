@@ -468,7 +468,7 @@ function drawWave() {
   const width = Math.round(timeline.clientWidth);
   const height = Math.round(timeline.clientHeight);
   const ratio = window.devicePixelRatio || 1;
-  const colors = getComputedStyle(document.documentElement);
+  const colors = getComputedStyle(timeline); // la partie lue, dans la couleur du module choisi
   for (const [id, color] of [["wave", colors.getPropertyValue("--wave")], ["wave-played", colors.getPropertyValue("--wave-played")]]) {
     const canvas = $(id);
     canvas.width = Math.max(1, Math.round(width * ratio));

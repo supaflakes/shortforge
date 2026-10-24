@@ -121,8 +121,8 @@ function openMusic() {
   refreshMusic();
 }
 
-// Retour à l'accueil. Une création en cours continue (et l'état est toujours
-// suivi, pour prévenir quand elle est finie).
+// Un autre module choisi dans la colonne de gauche. Une création en cours continue
+// (et l'état est toujours suivi, pour prévenir quand elle est finie).
 function closeMusic() {
   music.open = false;
   stopTrack();
@@ -901,8 +901,6 @@ function openMusicFolder() {
 
 function initMusic() {
   applyMusicPrefs();
-  $("music-open").addEventListener("click", openMusic);
-  $("music-back").addEventListener("click", closeMusic);
   $("music-start").addEventListener("click", startMusic);
   $("music-cancel").addEventListener("click", cancelMusic);
   $("music-folder").addEventListener("click", openMusicFolder);

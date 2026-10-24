@@ -645,7 +645,7 @@ def run(url: str, test: bool = False, busy: Optional[Callable[[], Optional[str]]
         try:
             if window.events.loaded.wait(60):
                 for _ in range(40):  # la page charge ses scripts
-                    title = window.evaluate_js("document.querySelector('.brand span').textContent")
+                    title = window.evaluate_js("document.title")
                     ready = window.evaluate_js(ready_check)
                     if title == TITLE and ready:
                         outcome["ok"] = True

@@ -13,8 +13,8 @@ Transformez un fichier **audio ou vidéo** en texte, directement sur votre ordin
 Rien n'est envoyé sur Internet : la transcription est faite par un modèle **Whisper**
 (par exemple *Whisper Large V3 Turbo*) que l'application télécharge une seule fois.
 
-*English: the interface is also available in English (**FR / EN** button at the top of
-the home screen).*
+*English: the interface is also available in English (**FR / EN** button at the bottom of
+the left column of the home screen).*
 
 Ce que l'application sait faire :
 
@@ -110,9 +110,12 @@ fenêtre (sur Linux, elle peut s'ouvrir dans votre navigateur internet).
 
 ## 3. Utilisation
 
-**L'accueil et ses modules.** En haut de l'accueil, quatre modules : **Sous-titres** (choisi au
-démarrage), **Transcription**, **Miniature** et **Musique**. Le module choisi décide de ce que
-devient le fichier que vous déposez :
+**L'accueil et ses modules.** À gauche de l'accueil, une colonne avec les quatre modules :
+**Sous-titres** (choisi au démarrage), **Transcription**, **Miniature** et **Musique**. Chaque
+module a son propre espace, dans sa couleur (vert-jaune, bleu, orange, violet) : son nom, la zone
+où déposer un fichier, ses projets récents et ses réglages. Le studio a la même colonne à gauche
+(sans Musique), avec les mêmes couleurs. Le module choisi décide de ce que devient le fichier que
+vous déposez :
 
 - **Sous-titres** : la vidéo est transcrite, puis le studio s'ouvre sur ses sous-titres (un
   fichier audio s'ouvre sur sa transcription). C'est le choix du démarrage : glisser une vidéo
@@ -122,6 +125,9 @@ devient le fichier que vous déposez :
   le module Miniature (voir la partie 5). Une vidéo qui a déjà un projet (miniature commencée,
   ou transcription) le retrouve, au lieu d'en créer un autre.
 - **Musique** : ouvre l'atelier de musique (voir la partie 6).
+
+En bas de la colonne : **Modèles** (les modèles de transcription et les réglages de
+l'application), le bouton **FR / EN** et le bouton du thème.
 
 Pour les sous-titres et la transcription :
 
@@ -152,7 +158,8 @@ Pour les sous-titres et la transcription :
    en veille pendant le calcul, et l'application demande confirmation si vous la fermez
    avant la fin.
 6. Une fois terminé :
-   - pour une **vidéo**, le studio s'ouvre sur le module **Sous-titres** (voir la partie 4).
+   - pour une **vidéo**, le studio s'ouvre sur le module choisi sur l'accueil : **Sous-titres**
+     (voir la partie 4) ou **Transcription**.
      Le module **Transcription**, dans la colonne de gauche, exporte le texte, et le module
      **Miniature** crée l'image de couverture (voir la partie 5) ;
    - pour un **fichier audio**, le lecteur (la forme d'onde du son, avec un trait de couleur
@@ -188,13 +195,15 @@ fichier lancé pendant que la file tourne y est simplement ajouté. Un son et un
 préviennent quand toute la file est passée. Les transcriptions terminées rejoignent les
 « Projets récents » ; **« Retirer les fichiers terminés »** vide la file.
 
-**Langue de l'interface.** Le bouton **FR / EN**, en haut de l'accueil, passe l'interface en
-anglais (ou en français). Au premier démarrage, l'application prend la langue de
-l'ordinateur. Les noms par défaut dans les fichiers exportés suivent aussi (« Personne 1 »
-ou « Speaker 1 »).
+**Langue de l'interface.** Le bouton **FR / EN**, en bas de la colonne de gauche de l'accueil,
+passe l'interface en anglais (ou en français). Au premier démarrage, l'application prend la
+langue de l'ordinateur. Les noms par défaut dans les fichiers exportés suivent aussi
+(« Personne 1 » ou « Speaker 1 »).
 
 **Projets récents.** Le texte de chaque transcription est gardé sur votre ordinateur
-(les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Ouvrir une
+(les 30 dernières) : la liste est sur l'accueil, sous la zone de dépôt. Chaque module montre
+les siens : les vidéos pour Sous-titres et Miniature, tous les fichiers pour Transcription ; un
+projet ouvert depuis un module s'ouvre sur ce module. Ouvrir une
 transcription affiche à nouveau le texte, les mots à vérifier, les noms des personnes, les
 sous-titres corrigés (avec leurs mots en couleur et le style choisi), la miniature et les exports, sans
 refaire le calcul. Une transcription faite dans la fenêtre de l'application retrouve aussi
@@ -205,8 +214,9 @@ fermeture de l'application : une transcription plus ancienne s'ouvre « texte se
 lecture, pas de création de vidéo). La croix retire une transcription de la liste et de
 l'ordinateur.
 
-**Thème.** L'application suit le réglage clair ou sombre de votre ordinateur. Le bouton en
-haut à droite de l'accueil permet de forcer le thème clair ou sombre.
+**Thème.** L'application suit le réglage clair ou sombre de votre ordinateur. Le bouton à côté
+de **FR / EN**, en bas de la colonne de gauche de l'accueil, permet de forcer le thème clair ou
+sombre.
 
 
 ## 4. Sous-titres incrustés dans la vidéo
@@ -360,11 +370,11 @@ création de vidéo (une à la fois par projet).
 
 ## 6. Musique : des morceaux instrumentaux pour vos vidéos
 
-Le module **Musique** (en haut de l'accueil, avec les autres modules) ouvre un atelier
-qui crée des **morceaux instrumentaux** (sans voix), un peu comme Suno, mais **entièrement sur
-votre ordinateur** et gratuitement. Le calcul est fait par **ACE-Step 1.5**, un modèle de
-musique libre (licence MIT) : les morceaux créés vous appartiennent et peuvent servir dans
-vos vidéos, même monétisées.
+Le module **Musique** (dans la colonne de gauche de l'accueil, avec les autres modules) ouvre
+un atelier qui crée des **morceaux instrumentaux** (sans voix), un peu comme Suno, mais
+**entièrement sur votre ordinateur** et gratuitement. Le calcul est fait par **ACE-Step 1.5**,
+un modèle de musique libre (licence MIT) : les morceaux créés vous appartiennent et peuvent
+servir dans vos vidéos, même monétisées.
 
 **La première fois : choisir une version du modèle.** À droite, l'application indique ce
 qu'elle a trouvé dans votre ordinateur et propose les versions qui peuvent y tourner, la
