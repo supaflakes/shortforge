@@ -1,26 +1,17 @@
-## Correction de la version 3.5.1
+## Nouveautés de la version 3.6.0
 
-- Dans le module **Miniature**, cliquer sur un style (Gros titre, Bandeau, Néon…) ne faisait
-  rien : le module Musique avait une fonction du même nom qui prenait sa place. Le choix du
-  style remarche, et les styles du module Musique aussi.
-- Une vidéo ouverte depuis le module **Miniature** n'avait pas de forme d'onde sur la frise de
-  lecture (elle n'apparaissait qu'après la transcription). Elle est maintenant calculée juste
-  après l'ouverture, sans la ralentir, et gardée avec le projet ; les projets déjà ouverts
-  ainsi la retrouvent aussi.
-
-## Nouveautés de la version 3.5.0
-
-- **Un accueil avec les modules** : Sous-titres, Transcription, Miniature et Musique, en haut de
-  l'accueil. Le module choisi décide de ce que devient la vidéo déposée ; Sous-titres l'est au
-  démarrage, donc glisser une vidéo suffit, comme avant.
-- **Miniature sans transcription** : choisissez le module Miniature, puis la vidéo : elle s'ouvre
-  tout de suite, sans attendre de transcription. Vous pourrez la transcrire plus tard depuis le
-  module (pour les titres proposés, ou les sous-titres), dans le même projet, sans perdre votre
-  miniature. Une vidéo déjà ouverte retrouve son projet.
-- **La miniature au début de la vidéo, directement depuis le module Miniature** : « Créer la
-  vidéo avec la miniature », avec ou sans les sous-titres.
-- Et depuis la version 3.4 : refaire un passage d'un morceau de musique, versions détaillées
-  d'ACE-Step, enregistrement des fichiers réparé (3.4.1), liste des modèles au démarrage (3.4.2).
+- **Un nouvel accueil** : une colonne à gauche avec les modules (Sous-titres, Transcription,
+  Miniature et Musique), la même que dans le studio. Chaque module a son propre espace : sa
+  zone de dépôt, ses projets récents et ses réglages. La Musique s'ouvre dans la même fenêtre.
+- **Une couleur par module** : vert-jaune pour Sous-titres, bleu pour Transcription, orange
+  pour Miniature, violet pour Musique, à l'accueil comme dans le studio.
+- **Les projets récents de chaque module** : les vidéos pour Sous-titres et Miniature, tous les
+  fichiers pour Transcription. Un projet s'ouvre sur le module d'où vous l'ouvrez.
+- En bas de la colonne : **Modèles**, le bouton **FR / EN** et le bouton du thème.
+- Une vidéo transcrite depuis le module **Transcription** s'ouvrait sur les sous-titres au lieu
+  du texte. C'est réglé.
+- Et depuis la version 3.5 : choix du style de miniature réparé et forme d'onde d'une vidéo
+  ouverte sans transcription (3.5.1).
 
 ## Installer ShortForge sur Windows
 
