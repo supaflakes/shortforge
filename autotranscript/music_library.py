@@ -41,7 +41,11 @@ _lock = threading.Lock()
 
 # --------------------------------------------------------------------------
 # Styles proposés : un nom, et la description (en anglais, la langue qu'ACE-Step
-# comprend le mieux) qui remplit le champ « Description ».
+# comprend le mieux) qui remplit le champ « Description ». Comme le conseille
+# ACE-Step, elle combine le genre, l'ambiance, plusieurs instruments, le grain
+# du son et la production : plus elle est précise, plus le morceau est riche
+# (sans mot qui appellerait une voix : la musique est instrumentale).
+# `former` : les descriptions d'avant, remplacées dans le formulaire.
 # --------------------------------------------------------------------------
 
 
@@ -51,33 +55,69 @@ class Style:
     name: str
     name_en: str
     prompt: str
+    former: tuple[str, ...] = ()
 
 
 STYLES = (
     Style("lofi", "Lo-fi chill", "Lo-fi chill",
-          "lo-fi hip hop, mellow, warm Rhodes piano, dusty drums, soft vinyl crackle, relaxed, chill"),
+          "lo-fi hip hop, mellow and nostalgic, warm Rhodes electric piano, soft jazzy guitar chords, "
+          "dusty boom bap drums, deep round bass, gentle vinyl crackle, tape saturation, laid-back groove, "
+          "cozy late-night atmosphere",
+          ("lo-fi hip hop, mellow, warm Rhodes piano, dusty drums, soft vinyl crackle, relaxed, chill",)),
     Style("pop", "Pop joyeuse", "Happy pop",
-          "upbeat pop, happy and catchy, bright synth melody, acoustic guitar, energetic drums, feel-good"),
+          "upbeat modern pop, happy and catchy, bright synth lead melody, strummed acoustic guitar, "
+          "punchy drums with handclaps, bouncy bass, shimmering synth pads, polished studio production, "
+          "energetic feel-good groove",
+          ("upbeat pop, happy and catchy, bright synth melody, acoustic guitar, energetic drums, feel-good",)),
     Style("cinematique", "Cinématique épique", "Epic cinematic",
-          "epic cinematic orchestral, powerful strings, brass, taiko drums, heroic, building tension, trailer"),
+          "epic cinematic orchestral, heroic and powerful, soaring string section, bold French horns and brass, "
+          "taiko drums and timpani, deep low strings, cymbal swells, grand trailer build-up, wide concert hall "
+          "reverb, high-fidelity film score",
+          ("epic cinematic orchestral, powerful strings, brass, taiko drums, heroic, building tension, trailer",)),
     Style("edm", "Électro / EDM", "Electro / EDM",
-          "energetic EDM, electronic dance music, punchy kick, big synth drop, festival energy"),
+          "energetic EDM, progressive house, punchy four-on-the-floor kick, big supersaw synth chords, "
+          "catchy plucked lead melody, rolling sidechained bass, risers and noise sweeps, euphoric build-up "
+          "and drop, loud polished club mix",
+          ("energetic EDM, electronic dance music, punchy kick, big synth drop, festival energy",)),
     Style("hiphop", "Hip-hop / Trap", "Hip-hop / Trap",
-          "hip hop trap beat, deep 808 bass, crisp hi-hats, dark piano, confident and modern"),
+          "modern hip hop trap beat, dark and confident, deep sliding 808 bass, crisp rolling hi-hats, "
+          "hard snappy snare, moody piano melody, atmospheric synth pads, subtle bell accents, heavy low end, "
+          "polished modern mix",
+          ("hip hop trap beat, deep 808 bass, crisp hi-hats, dark piano, confident and modern",)),
     Style("acoustique", "Acoustique douce", "Soft acoustic",
-          "soft acoustic guitar, gentle folk, warm and intimate, light percussion, peaceful"),
+          "soft acoustic folk, warm and intimate, fingerpicked acoustic guitar, gentle piano, light cello, "
+          "soft brushed percussion, subtle mandolin, airy natural room sound, organic live recording, "
+          "peaceful and heartfelt",
+          ("soft acoustic guitar, gentle folk, warm and intimate, light percussion, peaceful",)),
     Style("ambiance", "Ambiance calme", "Calm ambient",
-          "ambient, atmospheric pads, calm and meditative, soft evolving textures, slow"),
+          "calm ambient, meditative and dreamy, slow evolving synth pads, soft felt piano notes, warm drones, "
+          "airy shimmering textures, distant chimes, gentle nature atmosphere, lush reverb, spacious and "
+          "soothing, slow tempo",
+          ("ambient, atmospheric pads, calm and meditative, soft evolving textures, slow",)),
     Style("motivant", "Motivant", "Uplifting",
-          "inspiring uplifting background music, piano and strings, light percussion, positive, motivational"),
+          "inspiring uplifting background music, positive and motivational, bright piano arpeggios, "
+          "warm string section, light acoustic guitar, steady modern percussion, soft synth pads, "
+          "gradual build to a full arrangement, polished production",
+          ("inspiring uplifting background music, piano and strings, light percussion, positive, motivational",)),
     Style("suspense", "Suspense", "Suspense",
-          "suspenseful dark cinematic, tense pulsing synth, low strings, mysterious, thriller"),
+          "suspenseful dark cinematic, tense and mysterious, pulsing low synth ostinato, staccato strings, "
+          "deep cello drones, ticking percussion, eerie piano notes, metallic textures, slow-building tension, "
+          "thriller film score",
+          ("suspenseful dark cinematic, tense pulsing synth, low strings, mysterious, thriller",)),
     Style("rock", "Rock énergique", "Energetic rock",
-          "energetic rock, driving electric guitars, powerful drums, bass, anthemic"),
+          "energetic rock, driving and anthemic, distorted electric guitar riffs, melodic lead guitar, "
+          "powerful live drums, solid bass guitar, Hammond organ layer, big chorus energy, raw stadium sound, "
+          "tight band performance",
+          ("energetic rock, driving electric guitars, powerful drums, bass, anthemic",)),
     Style("jazz", "Jazz lounge", "Jazz lounge",
-          "smooth jazz lounge, upright bass, brushed drums, piano, saxophone, relaxed evening"),
+          "smooth jazz lounge, relaxed evening mood, walking upright bass, brushed jazz drums, mellow piano "
+          "comping, smooth tenor saxophone melody, soft muted trumpet, intimate club atmosphere, warm analog "
+          "recording",
+          ("smooth jazz lounge, upright bass, brushed drums, piano, saxophone, relaxed evening",)),
     Style("funk", "Funk groovy", "Groovy funk",
-          "funky groove, slap bass, wah guitar, tight drums, brass stabs, upbeat and fun"),
+          "groovy funk, upbeat and fun, slap bass, wah-wah rhythm guitar, tight syncopated drums, punchy brass "
+          "stabs, clavinet, Hammond organ, 70s analog warmth, danceable groove",
+          ("funky groove, slap bass, wah guitar, tight drums, brass stabs, upbeat and fun",)),
 )
 
 
@@ -86,7 +126,7 @@ def get_style(style_id: str) -> Optional[Style]:
 
 
 def styles() -> list[dict]:
-    return [{"id": s.id, "name": s.name, "prompt": s.prompt} for s in STYLES]
+    return [{"id": s.id, "name": s.name, "prompt": s.prompt, "former": list(s.former)} for s in STYLES]
 
 
 # --------------------------------------------------------------------------

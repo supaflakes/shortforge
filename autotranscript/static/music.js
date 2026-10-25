@@ -323,7 +323,10 @@ function renderStyles(styles) {
     box.append(chip);
   }
   const pending = styles.find((s) => s.id === music.pendingStyle);
-  if (pending) box.querySelector(`[data-style="${pending.id}"]`).setAttribute("aria-pressed", "true");
+  if (!pending) return;
+  box.querySelector(`[data-style="${pending.id}"]`).setAttribute("aria-pressed", "true");
+  // Description gardée d'une version d'avant de ce style : la nouvelle, plus riche, la remplace.
+  if (pending.former.includes($("music-prompt").value.trim())) $("music-prompt").value = pending.prompt;
 }
 
 // Un style choisi remplit la description (sauf si l'utilisateur l'a écrite lui-même).
@@ -458,13 +461,12 @@ function composerNote(used, reason) {
 }
 
 function renderComposer() {
-  const known = music.data.composer;
+  const known = music.data.composers[$("music-version").value];
   const note = $("music-composer");
-  const shown = Boolean(known && known.version === $("music-version").value);
-  note.hidden = !shown;
-  if (!shown) return;
-  note.textContent = composerNote(known.used, known.reason);
-  note.classList.toggle("off", !known.used);
+  note.hidden = !$("music-version").value;
+  note.textContent = known ? composerNote(known.used, known.reason)
+    : tr("Le compositeur (il prépare la structure de chaque morceau) sera indiqué après la première création avec cette version.");
+  note.classList.toggle("off", Boolean(known) && !known.used);
 }
 
 // Variante ou passage refait : le formulaire reprend les réglages du morceau d'origine.

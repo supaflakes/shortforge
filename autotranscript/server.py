@@ -1078,7 +1078,7 @@ def _music_state() -> dict:
         "plans": music_library.plans(),
         "reference": music_library.reference_info(),
         "cover": music_library.reference_info("cover"),
-        "composer": music_maker.composer,
+        "composers": music_generation.known_composers(),
         "tracks": music_library.list_tracks(),
         "folder": str(music_library.library_dir()),
         "task": task.to_dict() if task is not None else None,

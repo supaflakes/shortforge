@@ -49,6 +49,35 @@ class WorkerStopped(Exception):
     pass
 
 
+def _composers_path() -> Path:
+    return data_dir() / "musique-compositeur.json"
+
+
+def known_composers() -> dict:
+    """Le compositeur de chaque version, la dernière fois qu'elle a servi sur
+    cet ordinateur (gardé d'un lancement à l'autre) : {"xl": {"used": true,
+    "reason": ""}} ; sans compositeur, « reason » dit pourquoi."""
+    try:
+        composers = json.loads(_composers_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return composers if isinstance(composers, dict) else {}
+
+
+def _remember_composer(version_id: str, used: bool, reason: str) -> None:
+    composers = known_composers()
+    if composers.get(version_id) == {"used": used, "reason": reason}:
+        return
+    composers[version_id] = {"used": used, "reason": reason}
+    path = _composers_path()
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_text(json.dumps(composers), encoding="utf-8")
+        os.replace(temporary, path)
+    except OSError:
+        pass  # connu seulement jusqu'à la fermeture
+
+
 class Worker:
     """Le processus qui crée la musique, avec une version du modèle chargée."""
 
@@ -237,8 +266,6 @@ class MusicGenerator:
         self.task: Optional[MusicTask] = None
         self._worker: Optional[Worker] = None
         self._idle: Optional[threading.Timer] = None
-        # Le compositeur à la dernière création : {"version", "used", "reason"}.
-        self.composer: Optional[dict] = None
 
     def busy(self) -> bool:
         task = self.task
@@ -335,7 +362,7 @@ class MusicGenerator:
                     task.index, task.fraction = index, 0.0
                     worker = self._worker_for(version, task)
                     task.device = worker.device
-                    self.composer = {"version": version.id, "used": worker.lm, "reason": worker.lm_reason}
+                    _remember_composer(version.id, worker.lm, worker.lm_reason)
                     if not task.passage and not task.cover:  # ACE-Step s'en passe pour un passage ou une reprise
                         task.composer, task.composer_reason = worker.lm, worker.lm_reason
                     self._make_track(task, version, worker)

@@ -151,10 +151,10 @@ class MusicVersion:
 
     @property
     def settings(self) -> dict:
-        """Étapes de calcul, guidage et « shift » du DiT."""
-        if self.detailed:
-            return {"steps": 50, "guidance": 7.0, "shift": 3.0}
-        return {"steps": 8, "guidance": 7.0, "shift": 1.0}  # Turbo : le guidage ne sert pas
+        """Étapes de calcul, guidage et « shift » du DiT : ceux de l'interface
+        d'ACE-Step (un « shift » de 3 bâtit d'abord la structure du morceau,
+        puis les détails ; Turbo n'utilise pas le guidage)."""
+        return {"steps": 50 if self.detailed else 8, "guidance": 7.0, "shift": 3.0}
 
     @property
     def components(self) -> tuple[str, ...]:

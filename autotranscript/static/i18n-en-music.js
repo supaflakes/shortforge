@@ -104,9 +104,10 @@ Object.assign(I18N.en, {
   "Version du modèle": "Model version",
   "Style": "Style",
   "Description": "Description",
-  "Ex. : calm lo-fi beat, soft piano, warm, relaxed": "E.g.: calm lo-fi beat, soft piano, warm, relaxed",
-  "Le style, l'ambiance et les instruments, de préférence en anglais. La musique est toujours instrumentale (sans voix).":
-    "The style, mood and instruments, preferably in English. The music is always instrumental (no vocals).",
+  "Ex. : calm lo-fi beat, warm Rhodes piano, soft guitar, dusty drums, deep bass, relaxed":
+    "E.g.: calm lo-fi beat, warm Rhodes piano, soft guitar, dusty drums, deep bass, relaxed",
+  "Le style, l'ambiance et plusieurs instruments, de préférence en anglais : plus la description est précise, plus le morceau est riche. La musique est toujours instrumentale (sans voix).":
+    "The style, mood and several instruments, preferably in English: the more precise the description, the richer the track. The music is always instrumental (no vocals).",
   "Durée": "Duration",
   "10 s": "10 s",
   "5 min": "5 min",
@@ -190,6 +191,8 @@ Object.assign(I18N.en, {
   // Compositeur
   "Compositeur actif : il prépare la structure de chaque morceau avant le son.":
     "Composer active: it prepares the structure of each track before the sound.",
+  "Le compositeur (il prépare la structure de chaque morceau) sera indiqué après la première création avec cette version.":
+    "The composer (it prepares the structure of each track) will be shown after the first creation with this version.",
   "Sans carte graphique, le compositeur n'est pas utilisé : les morceaux sont plus simples.":
     "Without a graphics card, the composer isn't used: tracks are simpler.",
   "La carte graphique n'a pas assez de mémoire pour le compositeur : les morceaux sont plus simples.":

@@ -412,7 +412,9 @@ supprime aussi le moteur ; les morceaux déjà créés sont gardés).
 
 - **Style** : un clic sur *Lo-fi chill*, *Pop joyeuse*, *Cinématique épique*, *Électro / EDM*,
   *Hip-hop / Trap*, *Acoustique douce*, *Ambiance calme*, *Motivant*, *Suspense*, *Rock
-  énergique*, *Jazz lounge* ou *Funk groovy* remplit la description.
+  énergique*, *Jazz lounge* ou *Funk groovy* remplit la description : une description
+  détaillée (le genre, l'ambiance, six ou sept instruments, le grain du son), pour des
+  morceaux riches sans rien écrire.
 - **Description** : le style, l'ambiance et les instruments, de préférence **en anglais** (le
   modèle le comprend mieux), par exemple `calm lo-fi beat, soft piano, warm, relaxed`. Vous
   pouvez modifier celle d'un style ou écrire la vôtre. Plus elle est précise (plusieurs
@@ -472,8 +474,9 @@ vous avez le droit d'utiliser.
 **Le compositeur.** Chaque version comprend un « compositeur », un modèle qui prépare la
 structure du morceau (et précise la description) avant que le son soit créé. Il lui faut de
 la mémoire : sans carte graphique, ou avec une carte de 6 Go de mémoire ou moins, ACE-Step
-s'en passe, et les morceaux sont plus simples. Après une première création, l'application
-indique sous la version choisie si le compositeur a travaillé, et sinon pourquoi ; les
+s'en passe, et les morceaux sont plus simples. Après une première création avec une version,
+l'application indique sous celle-ci si le compositeur a travaillé, et sinon pourquoi (elle
+s'en souvient d'un lancement à l'autre) ; les
 morceaux créés sans lui sont marqués « sans compositeur » dans la bibliothèque.
 
 **Les variantes.** Un morceau vous plaît presque ? Le bouton **variante** (les deux flèches)

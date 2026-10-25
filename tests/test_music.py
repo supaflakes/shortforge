@@ -61,7 +61,9 @@ def test_detailed_versions_use_the_settings_advised_by_ace_step(monkeypatch):
     detailed = music.get_version("xl-detaillee")
     assert (detailed.dit, detailed.lm, detailed.detailed) == ("acestep-v15-xl-sft", "acestep-5Hz-lm-1.7B", True)
     assert detailed.settings == {"steps": 50, "guidance": 7.0, "shift": 3.0}
-    assert music.get_version("turbo").settings["steps"] == 8
+    # Turbo : 8 étapes, et le « shift » de 3 que conseille ACE-Step (et que prend son interface).
+    assert music.get_version("turbo").settings == music.get_version("xl").settings == {"steps": 8, "guidance": 7.0,
+                                                                                       "shift": 3.0}
     hardware = computer(monkeypatch, cards=[GpuInfo("NVIDIA GeForce RTX 4070 Laptop GPU", 8.0, (8, 9))])
     assert music.fit(music.get_version("detaillee"), hardware) == "ok"
     hardware = computer(monkeypatch, cards=[GpuInfo("NVIDIA GeForce RTX 5080", 15.9, (12, 0))])
@@ -384,6 +386,16 @@ def test_requests_are_checked():
             music_generation.parse_request(body)
 
 
+def test_styles_are_detailed_and_replace_their_former_descriptions():
+    for style in music_library.STYLES:
+        # Plusieurs instruments, le grain du son… : une description riche, qui tient dans le champ.
+        assert style.prompt.count(",") >= 7 and len(style.prompt) <= music_generation.MAX_PROMPT
+        assert style.former and style.prompt not in style.former
+        assert not {"vocal", "vocals", "voice", "choir", "singer"} & set(style.prompt.replace(",", " ").split())
+    lofi = music_library.styles()[0]
+    assert lofi["id"] == "lofi" and lofi["former"] == list(music_library.get_style("lofi").former)
+
+
 def test_structures_stay_instrumental():
     clean = music_library.clean_structure
     assert clean("[Intro - calme]\n\n  [Climax]  ", 100) == "[Intro - calme]\n[Climax]"
@@ -652,7 +664,8 @@ def test_plan_reference_and_variants_reach_ace_step(fake_engine, tmp_path):
     # Sans carte graphique, pas de compositeur : c'est dit, pendant la création et sur le morceau.
     assert (task.composer, task.composer_reason, original["composer"]) == (False, "processeur", False)
     assert task.to_dict()["composer_reason"] == "processeur"
-    assert fake_engine.composer == {"version": "turbo", "used": False, "reason": "processeur"}
+    # Gardé pour cette version, d'un lancement de l'application à l'autre.
+    assert music_generation.known_composers() == {"turbo": {"used": False, "reason": "processeur"}}
 
     # Variantes : le point de départ du morceau d'origine, mélangé à un nouveau à chaque fois.
     task = fake_engine.start({"prompt": "soft piano", "count": 2, "version": "turbo",
@@ -810,7 +823,7 @@ def test_detailed_versions_reach_ace_step_with_their_settings(fake_engine):
     assert settings["config_path"] == "acestep-v15-sft"
     task = fake_engine.start({"prompt": "piano", "version": "turbo"}, "fr")
     assert wait_for(task) == "termine", task.error
-    assert (sent_to_ace_step()[-1]["steps"], sent_to_ace_step()[-1]["shift"]) == (8, 1.0)
+    assert (sent_to_ace_step()[-1]["steps"], sent_to_ace_step()[-1]["shift"]) == (8, 3.0)
 
 
 def test_a_composer_left_out_for_lack_of_memory_is_reported(fake_engine, monkeypatch):
@@ -818,6 +831,7 @@ def test_a_composer_left_out_for_lack_of_memory_is_reported(fake_engine, monkeyp
     task = fake_engine.start({"prompt": "piano", "version": "turbo"}, "fr")
     assert wait_for(task) == "termine", task.error
     assert task.device == "cuda" and (task.composer, task.composer_reason) == (False, "memoire")
+    assert music_generation.known_composers() == {"turbo": {"used": False, "reason": "memoire"}}
     log = (music_generation.data_dir() / "musique.log").read_text(encoding="utf-8")
     assert "acestep-5Hz-lm-0.6B non chargé" in log
 
@@ -849,7 +863,7 @@ def test_music_state_and_tracks_endpoints(client):
     assert state["versions"][0]["recommended"] and state["styles"][0]["id"] == "lofi"
     assert state["plans"][0]["id"] == "montee" and state["plans"][0]["text"].startswith("[Intro")
     assert state["tracks"] == [] and state["task"] is None
-    assert state["reference"] is None and state["cover"] is None and state["composer"] is None
+    assert state["reference"] is None and state["cover"] is None and state["composers"] == {}
 
     track = add("Essai")
     tracks = client.get("/api/music/tracks").json()
