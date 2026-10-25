@@ -1,17 +1,14 @@
-## Nouveautés de la version 3.6.0
+## Nouveautés de la version 3.7.0
 
-- **Un nouvel accueil** : une colonne à gauche avec les modules (Sous-titres, Transcription,
-  Miniature et Musique), la même que dans le studio. Chaque module a son propre espace : sa
-  zone de dépôt, ses projets récents et ses réglages. La Musique s'ouvre dans la même fenêtre.
-- **Une couleur par module** : vert-jaune pour Sous-titres, bleu pour Transcription, orange
-  pour Miniature, violet pour Musique, à l'accueil comme dans le studio.
-- **Les projets récents de chaque module** : les vidéos pour Sous-titres et Miniature, tous les
-  fichiers pour Transcription. Un projet s'ouvre sur le module d'où vous l'ouvrez.
-- En bas de la colonne : **Modèles**, le bouton **FR / EN** et le bouton du thème.
-- Une vidéo transcrite depuis le module **Transcription** s'ouvrait sur les sous-titres au lieu
-  du texte. C'est réglé.
-- Et depuis la version 3.5 : choix du style de miniature réparé et forme d'onde d'une vidéo
-  ouverte sans transcription (3.5.1).
+- **Les reprises, dans la Musique** : choisissez un de vos morceaux dans le nouveau champ
+  « Morceau à reprendre », décrivez un style, et l'IA le rejoue dans ce style en gardant sa
+  mélodie, son rythme, ses accords, sa durée et son tempo. Les reprises sont nommées
+  « … – reprise 1 », « … – reprise 2 »…
+- **Trois réglages** pour la reprise : la **fidélité à l'original** (Libre, Équilibrée, Fidèle,
+  Très fidèle), **Garder la mélodie**, et **Fidélité maximale** (l'IA suit le son exact de
+  votre morceau plutôt qu'un résumé : les accords sont mieux gardés).
+- La reprise se combine avec le **morceau de référence** : la structure de votre morceau, le
+  son de la référence.
 
 ## Installer ShortForge sur Windows
 
