@@ -1,3 +1,10 @@
+## Amélioration de la version 3.7.1
+
+- Pour une **reprise**, la description est maintenant **facultative** : sans description, la
+  reprise garde le style de votre morceau (ses instruments et son ambiance servent de
+  référence). Pratique pour réinterpréter une maquette sans changer d'esprit. Avec une
+  description, la reprise va toujours vers le style décrit.
+
 ## Nouveautés de la version 3.7.0
 
 - **Les reprises, dans la Musique** : choisissez un de vos morceaux dans le nouveau champ
