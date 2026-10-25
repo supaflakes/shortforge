@@ -359,17 +359,24 @@ def test_requests_are_checked():
     parsed = music_generation.parse_request({"style": "lofi", "duration": 3, "count": 2, "version": "turbo"})
     assert parsed["prompt"] == music_library.get_style("lofi").prompt  # le style sert de description
     assert parsed["duration"] == music_generation.MIN_DURATION and parsed["bpm"] is None
-    assert (parsed["structure"], parsed["reference"], parsed["variant"]) == ("", False, None)
+    assert (parsed["structure"], parsed["reference"], parsed["variant"], parsed["cover"]) == ("", False, None, None)
     parsed = music_generation.parse_request({"prompt": "  piano \n doux ", "style": "inconnu", "bpm": 128})
     assert (parsed["prompt"], parsed["style"], parsed["bpm"], parsed["count"]) == ("piano doux", "", 128, 1)
     parsed = music_generation.parse_request({"prompt": "x", "structure": "intro douce\n[Climax]", "reference": True,
                                              "variant": {"track": "abc"}})
     assert parsed["structure"] == "[intro douce]\n[Climax]" and parsed["reference"] is True
     assert parsed["variant"] == {"track": "abc", "amount": "proche"}
+    parsed = music_generation.parse_request({"prompt": "x", "cover": {"melody": True}})
+    assert parsed["cover"] == {"fidelity": "fidele", "melody": True, "exact": False}
     for body, message in [({}, "Décrivez"), ({"prompt": "x", "bpm": 500}, "tempo"),
                           ({"prompt": "x", "count": 50}, "nombre"), ({"prompt": "x", "duration": "long"}, "Durée"),
                           ({"prompt": "x", "structure": 3}, "Plan"), ({"prompt": "x", "variant": "abc"}, "Variante"),
-                          ({"prompt": "x", "variant": {"track": "abc", "amount": "loin"}}, "Variante")]:
+                          ({"prompt": "x", "variant": {"track": "abc", "amount": "loin"}}, "Variante"),
+                          ({"prompt": "x", "cover": "oui"}, "Reprise"),
+                          ({"prompt": "x", "cover": {"fidelity": "exacte"}}, "Reprise"),
+                          ({"prompt": "x", "cover": {"exact": "oui"}}, "Reprise"),
+                          # Un passage refait n'est jamais une reprise.
+                          ({"prompt": "x", "cover": {}, "passage": {"track": "a", "start": 0, "end": 5}}, "Reprise")]:
         with pytest.raises(ValueError, match=message):
             music_generation.parse_request(body)
 
@@ -410,12 +417,33 @@ def test_reference_track_is_converted_once(tmp_path):
     assert music_library.reference_info() is None and not music_library.reference_path().exists()
 
 
+def test_track_to_cover_is_kept_apart_from_the_reference(tmp_path):
+    reference = tmp_path / "ref.wav"
+    write_tone(reference)
+    music_library.set_reference(reference, reference.name)
+    assert music_library.reference_info("cover") is None
+    # Une reprise dure autant que l'original : 10 secondes au moins.
+    with pytest.raises(audio.AudioError, match="au moins 10 secondes"):
+        music_library.set_reference(reference, reference.name, "cover")
+    song = tmp_path / "Ma chanson.wav"
+    write_tone(song, seconds=12)
+    info = music_library.set_reference(song, song.name, "cover")
+    assert info == {"name": "Ma chanson", "duration": 12.0} and music_library.reference_info("cover") == info
+    assert music_library.reference_path("cover") == music_library.data_dir() / "musique-reprise.wav"
+    assert music_library.reference_info() == {"name": "ref", "duration": 2.0}  # la référence ne change pas
+    music_library.clear_reference("cover")
+    assert music_library.reference_info("cover") is None and music_library.reference_info() is not None
+
+
 # --------------------------------------------------------------------------
 # Création : le vrai processus de calcul (music_worker.py), avec un faux ACE-Step
 # --------------------------------------------------------------------------
 
 FAKE_ACESTEP = {
     "acestep/__init__.py": "",
+    "acestep/constants.py": """
+        TASK_INSTRUCTIONS = {"cover": "consigne de reprise", "cover-nofsq": "consigne de reprise exacte"}
+    """,
     "acestep/gpu_config.py": """
         from types import SimpleNamespace
 
@@ -474,6 +502,10 @@ FAKE_ACESTEP = {
                                       "repainting": [getattr(params, "repainting_start", None),
                                                      getattr(params, "repainting_end", None)],
                                       "chunk_mask_mode": getattr(params, "chunk_mask_mode", None),
+                                      "instruction": getattr(params, "instruction", None),
+                                      "cover_strength": getattr(params, "audio_cover_strength", None),
+                                      "cover_noise": getattr(params, "cover_noise_strength", None),
+                                      "duration": params.duration, "bpm": params.bpm,
                                       "fade_out": params.fade_out_duration, "steps": params.inference_steps,
                                       "guidance": params.guidance_scale, "shift": params.shift}) + "\\n")
             used = {"duration": params.duration, "cot_bpm": 96, "cot_keyscale": "A minor", "caption": params.caption,
@@ -695,6 +727,57 @@ def test_a_passage_can_be_redone(fake_engine):
                            "passage": {"track": original["id"], "start": 0, "end": 5}}, "fr")
 
 
+def test_a_track_can_be_covered(fake_engine, tmp_path):
+    song = tmp_path / "Ma chanson.flac.wav"
+    write_tone(song, seconds=12)
+    music_library.set_reference(song, "Ma chanson.wav", "cover")
+    # La durée, le tempo et les étapes demandés ne servent pas : ce sont ceux de l'original.
+    task = fake_engine.start({"prompt": "jazz piano trio", "version": "turbo", "count": 2, "duration": 60, "bpm": 128,
+                              "structure": "[Intro]", "cover": {"fidelity": "libre", "melody": True}}, "fr")
+    assert task.to_dict()["cover_of"] == "Ma chanson" and task.duration == 12
+    assert wait_for(task) == "termine", task.error
+    sent = sent_to_ace_step()[-2:]
+    # « cover » d'ACE-Step, sur le morceau préparé, avec la consigne de son interface.
+    assert {s["task_type"] for s in sent} == {"cover"} and sent[0]["src_audio"] == str(
+        music_library.reference_path("cover"))
+    assert (sent[0]["instruction"], sent[0]["cover_strength"], sent[0]["cover_noise"]) == ("consigne de reprise",
+                                                                                          0.4, 0.2)
+    assert (sent[0]["lyrics"], sent[0]["duration"], sent[0]["bpm"]) == ("[Instrumental]", 12.0, None)
+    assert sent[0]["seed"] != sent[1]["seed"]
+    covers = [music_library.get_track(track_id) for track_id in task.tracks]
+    assert [t["title"] for t in covers] == ["Ma chanson – reprise 1", "Ma chanson – reprise 2"]
+    assert covers[0]["cover"] == {"of": "Ma chanson", "fidelity": "libre", "melody": True, "exact": False}
+    assert (covers[0]["structure"], covers[0]["composer"], task.composer) == ("", None, None)  # sans compositeur
+    assert Path(music_library.reference_path("cover")).is_file()  # gardé pour les reprises suivantes
+
+    # Fidélité maximale : le son exact de l'original (« cover-nofsq »), sans mélodie forcée.
+    task = fake_engine.start({"prompt": "lo-fi", "version": "turbo", "cover": {"exact": True}}, "en")
+    assert wait_for(task) == "termine", task.error
+    sent = sent_to_ace_step()[-1]
+    assert (sent["task_type"], sent["instruction"]) == ("cover-nofsq", "consigne de reprise exacte")
+    assert (sent["cover_strength"], sent["cover_noise"]) == (0.8, 0.0)
+    assert music_library.get_track(task.tracks[0])["title"] == "Ma chanson – cover 1"
+
+    # Variante d'une reprise : le même point de départ, toujours sur le morceau à reprendre.
+    task = fake_engine.start({"prompt": "jazz piano trio", "version": "turbo", "cover": {"fidelity": "libre"},
+                              "variant": {"track": covers[0]["id"]}}, "fr")
+    assert wait_for(task) == "termine", task.error
+    sent = sent_to_ace_step()[-1]
+    assert (sent["task_type"], sent["seed"], sent["retake_variance"]) == ("cover", covers[0]["seed"], 0.3)
+    assert music_library.get_track(task.tracks[0])["title"] == "Ma chanson – reprise 1 – variante 1"
+
+    # Un passage refait d'une reprise : un « repaint », comme pour tout morceau.
+    set_duration(covers[0]["id"], 12.0)
+    task = fake_engine.start({"prompt": "x", "version": "turbo",
+                              "passage": {"track": covers[0]["id"], "start": 0, "end": 5}}, "fr")
+    assert wait_for(task) == "termine", task.error
+    assert sent_to_ace_step()[-1]["task_type"] == "repaint"
+
+    music_library.clear_reference("cover")
+    with pytest.raises(music.MusicError, match="à reprendre est introuvable"):
+        fake_engine.start({"prompt": "x", "version": "turbo", "cover": {}}, "fr")
+
+
 def test_detailed_versions_reach_ace_step_with_their_settings(fake_engine):
     for name in music.get_version("detaillee").components:
         (music.checkpoints_dir() / name).mkdir(parents=True, exist_ok=True)
@@ -745,7 +828,7 @@ def test_music_state_and_tracks_endpoints(client):
     assert state["versions"][0]["recommended"] and state["styles"][0]["id"] == "lofi"
     assert state["plans"][0]["id"] == "montee" and state["plans"][0]["text"].startswith("[Intro")
     assert state["tracks"] == [] and state["task"] is None
-    assert state["reference"] is None and state["composer"] is None
+    assert state["reference"] is None and state["cover"] is None and state["composer"] is None
 
     track = add("Essai")
     tracks = client.get("/api/music/tracks").json()
@@ -794,6 +877,25 @@ def test_reference_endpoints(client, tmp_path, monkeypatch):
     monkeypatch.undo()
     assert client.delete("/api/music/reference", headers=HEADERS).json() == {"ok": True}
     assert client.get("/api/music").json()["reference"] is None
+
+    # Le morceau à reprendre : de la même façon, à part.
+    assert client.post("/api/music/cover?name=a.wav", content=source.read_bytes()).status_code == 403
+    response = client.post("/api/music/cover?name=a.wav", content=source.read_bytes(), headers=HEADERS)
+    assert response.status_code == 400 and "au moins 10 secondes" in response.json()["error"]
+    song = tmp_path / "chanson.wav"
+    write_tone(song, seconds=12)
+    response = client.post("/api/music/cover?name=Ma%20chanson.mp3", content=song.read_bytes(), headers=HEADERS)
+    assert response.json() == {"name": "Ma chanson", "duration": 12.0}
+    state = client.get("/api/music").json()
+    assert state["cover"] == {"name": "Ma chanson", "duration": 12.0} and state["reference"] is None
+    assert not list(music_library.data_dir().glob("musique-reprise-envoi*"))
+    monkeypatch.setattr(server.music_maker, "busy", lambda: True)
+    response = client.post(f"/api/music/cover?path={urllib.parse.quote(str(song))}", headers=HEADERS)
+    assert response.status_code == 409 and "morceau à reprendre" in response.json()["error"]
+    assert client.delete("/api/music/cover", headers=HEADERS).status_code == 409
+    monkeypatch.undo()
+    assert client.delete("/api/music/cover", headers=HEADERS).json() == {"ok": True}
+    assert client.get("/api/music").json()["cover"] is None
 
 
 def test_closing_warns_about_music_in_progress(monkeypatch):

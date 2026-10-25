@@ -17,6 +17,8 @@ Object.assign(I18N.en, {
   "Variante {index} sur {count} de « {name} »": "Variation {index} of {count} of “{name}”",
   "Passage refait de « {name} »": "Reworked section of “{name}”",
   "Passage refait {index} sur {count} de « {name} »": "Reworked section {index} of {count} of “{name}”",
+  "Reprise de « {name} »": "Cover of “{name}”",
+  "Reprise {index} sur {count} de « {name} »": "Cover {index} of {count} of “{name}”",
   "Musique prête": "Music ready",
   "{n} morceau créé.": "{n} track created.",
   "{n} morceaux créés.": "{n} tracks created.",
@@ -51,6 +53,7 @@ Object.assign(I18N.en, {
   "Refaire un passage de ce morceau": "Rework a section of this track",
   "Refaire un passage de « {name} »": "Rework a section of “{name}”",
   "réf. {name}": "ref. {name}",
+  "reprise de {name}": "cover of {name}",
   "sans compositeur": "without composer",
   "Supprimer « {name} »": "Delete “{name}”",
   "Supprimer « {name} » ?": "Delete “{name}”?",
@@ -126,6 +129,8 @@ Object.assign(I18N.en, {
   "Créer {n} variantes": "Create {n} variations",
   "Refaire le passage": "Rework the section",
   "Refaire le passage {n} fois": "Rework the section {n} times",
+  "Créer la reprise": "Create the cover",
+  "Créer {n} reprises": "Create {n} covers",
 
   // Refaire un passage
   "Ne plus refaire de passage": "Stop reworking a section",
@@ -158,6 +163,27 @@ Object.assign(I18N.en, {
   "Retirer le morceau de référence": "Remove the reference track",
   "L'IA reprend le son de ce morceau (instruments, mixage, ambiance), pas sa mélodie. Utilisez un morceau que vous avez le droit d'utiliser.":
     "The AI picks up the sound of this track (instruments, mix, mood), not its melody. Use a track you have the right to use.",
+
+  // Morceau à reprendre
+  "Morceau à reprendre": "Track to cover",
+  "Ne plus reprendre ce morceau": "Stop covering this track",
+  "L'IA rejoue ce morceau dans le style décrit : elle garde sa mélodie, son rythme et ses accords, ainsi que sa durée et son tempo. Utilisez un morceau que vous avez le droit d'utiliser.":
+    "The AI plays this track again in the style described: it keeps its melody, rhythm and chords, as well as its length and tempo. Use a track you have the right to use.",
+  "Fidélité à l'original": "Faithfulness to the original",
+  "Libre": "Free",
+  "Équilibrée": "Balanced",
+  "Fidèle": "Faithful",
+  "Très fidèle": "Very faithful",
+  "Plus la reprise est fidèle, plus elle suit l'original ; « Libre » laisse plus de place au style décrit, pour un grand changement de genre.":
+    "The more faithful the cover, the more closely it follows the original; “Free” leaves more room for the style described, for a big change of genre.",
+  "Garder la mélodie": "Keep the melody",
+  "Le calcul part du son de l'original : la mélodie est mieux gardée, mais le style change moins.":
+    "The computation starts from the sound of the original: the melody is better kept, but the style changes less.",
+  "Fidélité maximale": "Maximum faithfulness",
+  "L'IA suit le son exact de l'original, pas un résumé : les accords sont mieux gardés, mais le style change difficilement.":
+    "The AI follows the exact sound of the original, not a summary: the chords are better kept, but the style is harder to change.",
+  "Pour que la variante suive encore « {name} », choisissez-le comme morceau à reprendre.":
+    "For the variation to keep following “{name}”, choose it as the track to cover.",
 
   // Compositeur
   "Compositeur actif : il prépare la structure de chaque morceau avant le son.":
@@ -240,6 +266,12 @@ Object.assign(I18N.en, {
     "Wait for the creation to finish before changing the reference track.",
   "Ce fichier est trop volumineux.": "This file is too large.",
   "Le morceau de référence n'a pas pu être préparé : {detail}": "The reference track couldn't be prepared: {detail}",
+  "Reprise invalide.": "Invalid cover.",
+  "Le morceau à reprendre est introuvable : choisissez-le à nouveau.": "The track to cover can't be found: choose it again.",
+  "Attendez la fin de la création pour changer de morceau à reprendre.":
+    "Wait for the creation to finish before changing the track to cover.",
+  "Le morceau à reprendre n'a pas pu être préparé : {detail}": "The track to cover couldn't be prepared: {detail}",
+  "Ce morceau est trop court : il faut au moins {n} secondes de son.": "This track is too short: it needs at least {n} seconds of sound.",
   "Ce fichier est silencieux.": "This file is silent.",
   "Ce morceau est trop court : il faut au moins une seconde de son.": "This track is too short: it needs at least one second of sound.",
 });

@@ -1,5 +1,5 @@
 """Module Musique : la bibliothèque des morceaux créés, les styles et les
-plans proposés, et le morceau de référence.
+plans proposés, le morceau de référence et le morceau à reprendre.
 
 Les morceaux (fichiers WAV) sont rangés dans le dossier « Musique » de
 l'utilisateur, sous-dossier « ShortForge » : faciles à retrouver pour les
@@ -10,8 +10,11 @@ l'application (« musique.json »). Un morceau dont le fichier a disparu
 
 Le morceau de référence (facultatif) est un fichier audio choisi par
 l'utilisateur, dont ACE-Step reprend le son (instruments, mixage, ambiance)
-sans sa mélodie. Il est converti une fois en WAV dans les données de
-l'application (« musique-reference.wav »), et sert jusqu'à ce qu'il soit retiré.
+sans sa mélodie. Le morceau à reprendre (facultatif aussi) est rejoué dans le
+style décrit : ACE-Step en garde la mélodie, le rythme et les accords
+(« cover »). Chacun est converti une fois en WAV dans les données de
+l'application (« musique-reference.wav », « musique-reprise.wav »), et sert
+jusqu'à ce qu'il soit retiré.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from .desktop import data_dir
 
 MAX_TITLE = 80
 REFERENCE_SECONDS = 300  # du morceau de référence, seules les 5 premières minutes servent
+COVER_SECONDS = 600  # du morceau à reprendre, les 10 premières minutes (le plus long que fait ACE-Step)
 
 _lock = threading.Lock()
 
@@ -189,6 +193,11 @@ def variant_title(title: str, lang: str = "fr") -> str:
     return f"{title} – {'variation' if lang == 'en' else 'variante'}"
 
 
+def cover_title(name: str, lang: str = "fr") -> str:
+    """« Mon morceau – reprise » : titre des reprises d'un morceau."""
+    return f"{name} – {'cover' if lang == 'en' else 'reprise'}"
+
+
 def passage_title(title: str, lang: str = "fr") -> str:
     """« Lo-fi chill 1 – passage refait » : un morceau dont un passage a été refait."""
     return f"{title} – {'reworked section' if lang == 'en' else 'passage refait'}"
@@ -257,11 +266,12 @@ def taken_titles() -> set[str]:
 def add_track(*, title: str, path: Path, prompt: str, style: str, duration: float, bpm: Optional[int],
               keyscale: str, seed: int, version: str, structure: str = "", reference: str = "",
               composer: Optional[bool] = None, variation: Optional[dict] = None,
-              passage: Optional[dict] = None) -> dict:
+              passage: Optional[dict] = None, cover: Optional[dict] = None) -> dict:
     """Range un morceau créé. `seed` : son point de départ (celui du morceau
     d'origine pour une variante, `variation` disant alors de combien elle
     s'en écarte) ; `passage` : pour un passage refait, le morceau d'origine et
-    le passage ; `reference` : nom du morceau de référence ; `composer` : le
+    le passage ; `reference` : nom du morceau de référence ; `cover` : pour
+    une reprise, le nom du morceau repris et ses réglages ; `composer` : le
     compositeur a-t-il préparé le morceau ? (None : sans objet)"""
     track = {
         "id": uuid.uuid4().hex[:12],
@@ -277,6 +287,7 @@ def add_track(*, title: str, path: Path, prompt: str, style: str, duration: floa
         "seed": int(seed),
         "variation": variation,
         "passage": passage,
+        "cover": cover,
         "version": version,
         "composer": composer,
         "created_at": time.time(),
@@ -332,54 +343,67 @@ def delete_track(track_id: str) -> None:
 
 
 # --------------------------------------------------------------------------
-# Morceau de référence
+# Morceaux choisis dans l'ordinateur : le morceau de référence (`kind`
+# « reference ») et le morceau à reprendre (« cover »)
 # --------------------------------------------------------------------------
 
+# Pour chacun : le nom de ses fichiers, ce qui en est gardé et la durée la plus
+# courte acceptée, en secondes (une reprise dure autant que l'original : au
+# moins 10 secondes, comme tout morceau d'ACE-Step), et le nom donné quand le
+# fichier n'en a pas.
+CHOSEN = {
+    "reference": ("musique-reference", REFERENCE_SECONDS, 1, "Référence"),
+    "cover": ("musique-reprise", COVER_SECONDS, 10, "Morceau"),
+}
 
-def reference_path() -> Path:
-    return data_dir() / "musique-reference.wav"
+
+def reference_path(kind: str = "reference") -> Path:
+    return data_dir() / f"{CHOSEN[kind][0]}.wav"
 
 
-def _reference_info_path() -> Path:
-    return data_dir() / "musique-reference.json"
+def _reference_info_path(kind: str) -> Path:
+    return data_dir() / f"{CHOSEN[kind][0]}.json"
 
 
-def reference_upload_path(suffix: str = "") -> Path:
+def reference_upload_path(suffix: str = "", kind: str = "reference") -> Path:
     """Où recevoir un fichier envoyé par la page, avant de le préparer."""
     data_dir().mkdir(parents=True, exist_ok=True)
-    return data_dir() / f"musique-reference-envoi{suffix[:10]}"
+    return data_dir() / f"{CHOSEN[kind][0]}-envoi{suffix[:10]}"
 
 
-def reference_info() -> Optional[dict]:
-    """Le morceau de référence : son nom et sa durée (None s'il n'y en a pas)."""
-    if not reference_path().is_file():
+def reference_info(kind: str = "reference") -> Optional[dict]:
+    """Le morceau choisi : son nom et sa durée (None s'il n'y en a pas)."""
+    if not reference_path(kind).is_file():
         return None
     try:
-        info = json.loads(_reference_info_path().read_text(encoding="utf-8"))
+        info = json.loads(_reference_info_path(kind).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         info = {}
     if not isinstance(info, dict):
         info = {}
-    return {"name": str(info.get("name") or "Référence"), "duration": float(info.get("duration") or 0)}
+    return {"name": str(info.get("name") or CHOSEN[kind][3]), "duration": float(info.get("duration") or 0)}
 
 
-def set_reference(source: Path, name: str) -> dict:
+def set_reference(source: Path, name: str, kind: str = "reference") -> dict:
     """Prend le son de `source` (fichier audio ou vidéo) comme morceau de
-    référence ; audio.AudioError si ce fichier ne convient pas."""
+    référence, ou comme morceau à reprendre ; audio.AudioError si ce fichier
+    ne convient pas."""
+    stem, max_seconds, min_seconds, default_name = CHOSEN[kind]
     data_dir().mkdir(parents=True, exist_ok=True)
-    temporary = reference_path().with_name("musique-reference.preparation.wav")
+    temporary = reference_path(kind).with_name(f"{stem}.preparation.wav")
     try:
-        duration = audio.export_wav(str(source), str(temporary), max_seconds=REFERENCE_SECONDS)
-        if duration < 1:
-            raise audio.AudioError("Ce morceau est trop court : il faut au moins une seconde de son.")
-        os.replace(temporary, reference_path())
+        duration = audio.export_wav(str(source), str(temporary), max_seconds=max_seconds)
+        if duration < min_seconds:
+            raise audio.AudioError("Ce morceau est trop court : il faut au moins une seconde de son." if min_seconds == 1
+                                   else f"Ce morceau est trop court : il faut au moins {min_seconds} secondes de son.")
+        os.replace(temporary, reference_path(kind))
     finally:
         temporary.unlink(missing_ok=True)
-    info = {"name": clean_title(Path(name).stem) or "Référence", "duration": round(duration, 1)}
-    _reference_info_path().write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    info = {"name": clean_title(Path(name).stem) or default_name, "duration": round(duration, 1)}
+    _reference_info_path(kind).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
     return info
 
 
-def clear_reference() -> None:
-    reference_path().unlink(missing_ok=True)
-    _reference_info_path().unlink(missing_ok=True)
+def clear_reference(kind: str = "reference") -> None:
+    reference_path(kind).unlink(missing_ok=True)
+    _reference_info_path(kind).unlink(missing_ok=True)

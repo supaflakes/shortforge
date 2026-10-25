@@ -316,6 +316,7 @@
               <label><input type="radio" name="music-variation" value="differente"><span>Assez différente</span></label>
             </div>
             <small class="hint">La variante part du même point de départ que le morceau d'origine. Vous pouvez aussi changer la description ou le plan.</small>
+            <p class="music-variant-note" id="music-variant-cover" hidden></p>
           </section>
           <!-- Refaire un passage d'un morceau de la bibliothèque : le reste est gardé -->
           <section class="music-variant music-passage" id="music-passage" aria-labelledby="music-passage-title" hidden>
@@ -359,7 +360,51 @@
             <textarea id="music-prompt" rows="4" maxlength="500" spellcheck="false" placeholder="Ex. : calm lo-fi beat, soft piano, warm, relaxed"></textarea>
             <small class="hint">Le style, l'ambiance et les instruments, de préférence en anglais. La musique est toujours instrumentale (sans voix).</small>
           </div>
-          <div class="field">
+          <!-- Reprise : un morceau de l'ordinateur rejoué dans le style décrit (mélodie, rythme et accords gardés) -->
+          <div class="field" id="music-cover-field">
+            <span class="field-label" id="music-cover-label">Morceau à reprendre <span class="faint">(facultatif)</span></span>
+            <div class="music-reference" id="music-cover" role="group" aria-labelledby="music-cover-label">
+              <button type="button" class="btn small" id="music-cover-choose">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
+                <span id="music-cover-choose-text">Choisir un fichier audio…</span>
+              </button>
+              <div class="music-reference-file" id="music-cover-file" hidden>
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
+                <span class="music-reference-name" id="music-cover-name"></span>
+                <span class="mono faint" id="music-cover-duration"></span>
+                <button type="button" class="icon-btn" id="music-cover-clear" aria-label="Ne plus reprendre ce morceau" title="Ne plus reprendre ce morceau">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
+              </div>
+            </div>
+            <input type="file" id="music-cover-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac" hidden>
+            <small class="hint">L'IA rejoue ce morceau dans le style décrit : elle garde sa mélodie, son rythme et ses accords, ainsi que sa durée et son tempo. Utilisez un morceau que vous avez le droit d'utiliser.</small>
+            <div class="music-cover-options" id="music-cover-options" hidden>
+              <span class="field-label" id="music-fidelity-label">Fidélité à l'original</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="music-fidelity-label">
+                <label><input type="radio" name="music-fidelity" value="libre"><span>Libre</span></label>
+                <label><input type="radio" name="music-fidelity" value="equilibree"><span>Équilibrée</span></label>
+                <label><input type="radio" name="music-fidelity" value="fidele" checked><span>Fidèle</span></label>
+                <label><input type="radio" name="music-fidelity" value="tres_fidele"><span>Très fidèle</span></label>
+              </div>
+              <small class="hint">Plus la reprise est fidèle, plus elle suit l'original ; « Libre » laisse plus de place au style décrit, pour un grand changement de genre.</small>
+              <label class="switch-row">
+                <span>
+                  Garder la mélodie
+                  <small>Le calcul part du son de l'original : la mélodie est mieux gardée, mais le style change moins.</small>
+                </span>
+                <input type="checkbox" class="switch" id="music-cover-melody">
+              </label>
+              <label class="switch-row">
+                <span>
+                  Fidélité maximale
+                  <small>L'IA suit le son exact de l'original, pas un résumé : les accords sont mieux gardés, mais le style change difficilement.</small>
+                </span>
+                <input type="checkbox" class="switch" id="music-cover-exact">
+              </label>
+            </div>
+          </div>
+          <div class="field" id="music-plan-field">
             <label class="field-label" for="music-plan">Plan du morceau</label>
             <span class="select"><select id="music-plan">
               <option value="">Automatique</option>
@@ -392,7 +437,7 @@
             <input type="range" class="rng" id="music-duration" min="10" max="300" step="5" value="60">
             <div class="range-scale"><span>10 s</span><span>5 min</span></div>
           </div>
-          <label class="field">
+          <label class="field" id="music-bpm-field">
             <span class="field-label">Tempo</span>
             <span class="select"><select id="music-bpm">
               <option value="">Automatique (selon le style)</option>

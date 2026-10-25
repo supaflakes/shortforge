@@ -418,6 +418,8 @@ supprime aussi le moteur ; les morceaux déjà créés sont gardés).
   pouvez modifier celle d'un style ou écrire la vôtre. Plus elle est précise (plusieurs
   instruments, le grain du son, l'époque, comment le morceau évolue), plus le résultat est
   riche.
+- **Morceau à reprendre** (facultatif) : un de vos morceaux (fichier audio, ou vidéo), que
+  l'IA rejoue dans le style décrit : c'est une **reprise**. Voir « Les reprises » plus bas.
 - **Plan du morceau** : les étapes du morceau, dans l'ordre, pour qu'il évolue au lieu de
   tourner en rond. *Automatique* laisse le modèle décider ; *Montée progressive*,
   *Couplets et refrains*, *Fond sonore régulier*, *Montée et drop (électro)* et *Épique
@@ -439,6 +441,32 @@ plus) ; il reste ensuite chargé quelques minutes, les suivantes démarrent tout
 Chaque morceau apparaît dans la bibliothèque dès qu'il est prêt ; **« Annuler »** arrête la
 création (les morceaux déjà finis sont gardés).
 
+**Les reprises.** Vous avez composé un morceau et voulez l'entendre dans un autre style ?
+Choisissez-le dans **« Morceau à reprendre »** : l'IA garde sa mélodie, son rythme et ses
+accords, ainsi que sa durée et son tempo (le plan, la durée et le tempo du formulaire
+disparaissent donc), et change le reste d'après la description (par exemple `jazz piano
+trio, upright bass, brushed drums`). L'application en garde une copie (les 10 premières
+minutes, 10 secondes au moins) jusqu'à ce que vous la retiriez avec la croix. Trois
+réglages :
+
+- **Fidélité à l'original** : *Libre* pour un grand changement de genre (de la country au
+  metal), *Équilibrée*, *Fidèle* (le réglage de départ) ou *Très fidèle* pour un changement
+  léger. Plus c'est fidèle, plus la reprise suit l'original, mais moins le style change.
+- **Garder la mélodie** : le calcul part du son de l'original au lieu de partir de rien ; la
+  mélodie est mieux gardée, mais le style change moins.
+- **Fidélité maximale** : d'habitude, l'IA suit un résumé de votre morceau (environ 5
+  instants par seconde) ; ici, elle suit son son exact. Les accords sont mieux gardés, mais
+  le style change difficilement.
+
+Cliquez sur **« Créer la reprise »** ; les reprises sont nommées « … – reprise 1 »… L'IA
+« écoute » votre morceau, elle ne lit pas une partition : avec une fidélité élevée, les
+accords sont en général gardés, mais des changements d'accords très rapides, ou des accords
+riches (septièmes, neuvièmes), peuvent être simplifiés. Créez-en plusieurs d'un coup
+(« Nombre de morceaux ») et gardez la meilleure ; un morceau clair donne de meilleurs
+résultats. Le **morceau de référence** se combine avec la reprise : la structure de votre
+morceau, le son de la référence. Le compositeur ne sert pas ici. Utilisez un morceau que
+vous avez le droit d'utiliser.
+
 **Le compositeur.** Chaque version comprend un « compositeur », un modèle qui prépare la
 structure du morceau (et précise la description) avant que le son soit créé. Il lui faut de
 la mémoire : sans carte graphique, ou avec une carte de 6 Go de mémoire ou moins, ACE-Step
@@ -451,6 +479,7 @@ remet ses réglages dans le formulaire et prépare des variantes : elles partent
 de départ que lui, plus ou moins modifié (*Très proche*, *Proche*, *Assez différente*). Vous
 pouvez aussi changer la description ou le plan. Elles sont nommées « … – variante 1 »,
 « … – variante 2 »… La croix du cadre « Variante de … » revient à des morceaux tout neufs.
+La variante d'une reprise suit encore l'original tant qu'il est le morceau à reprendre.
 
 **Refaire un passage.** Un morceau est bon, sauf à un endroit ? Le bouton **passage** (les
 barres entre crochets) ouvre le cadre « Refaire un passage de … » : choisissez le début et la

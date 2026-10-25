@@ -35,6 +35,14 @@ MAX_STRUCTURE = 1000
 # (« retake » d'ACE-Step) ; 0 : le même morceau, 1 : un morceau tout autre.
 VARIATIONS = {"tres_proche": 0.15, "proche": 0.3, "differente": 0.5}
 MIN_PASSAGE, MAX_PASSAGE = 3, 90  # passage refait : de 3 s à 1 min 30 (conseil d'ACE-Step)
+# Reprise d'un morceau (« cover » d'ACE-Step) : la part du calcul guidée par la
+# structure de l'original (mélodie, rythme, accords), le reste suivant
+# librement la description (valeurs conseillées par ACE-Step selon le
+# changement de style voulu, du plus grand au plus léger).
+FIDELITIES = {"libre": 0.4, "equilibree": 0.6, "fidele": 0.8, "tres_fidele": 1.0}
+# « Garder la mélodie » : le calcul part du son de l'original, brouillé, plutôt
+# que de rien (ACE-Step conseille de 0,1 à 0,25).
+MELODY = 0.2
 
 
 class WorkerStopped(Exception):
@@ -108,7 +116,8 @@ class MusicTask:
     """Une demande : `count` morceaux d'après la même description. `origin` :
     le morceau d'origine, pour des variantes ou pour refaire un de ses
     passages (`passage` : début et fin, en secondes) ; `reference` : nom du
-    morceau de référence, s'il sert."""
+    morceau de référence, s'il sert ; `cover` : pour une reprise, le nom du
+    morceau à reprendre (`of`) et les réglages (`fidelity`, `melody`, `exact`)."""
 
     prompt: str
     style: str
@@ -122,6 +131,7 @@ class MusicTask:
     origin: Optional[dict] = None
     variation: str = ""  # écart des variantes (VARIATIONS)
     passage: Optional[tuple[float, float]] = None
+    cover: Optional[dict] = None
     composer: Optional[bool] = None  # le compositeur a-t-il préparé les morceaux ? (connu au chargement)
     composer_reason: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -151,6 +161,7 @@ class MusicTask:
             "composer_reason": self.composer_reason,
             "variant_of": self.origin["title"] if self.origin and not self.passage else "",
             "passage_of": self.origin["title"] if self.origin and self.passage else "",
+            "cover_of": self.cover["of"] if self.cover else "",
             "elapsed": round(time.time() - self.started_at, 1),
             "prompt": self.prompt,
             "duration": self.duration,
@@ -186,6 +197,13 @@ def parse_request(body: dict) -> dict:
         if start < 0 or not MIN_PASSAGE <= end - start <= MAX_PASSAGE:
             raise ValueError(f"Le passage doit durer entre {MIN_PASSAGE} secondes et 1 min 30.")
         passage = {"track": passage["track"], "start": round(float(start), 2), "end": round(float(end), 2)}
+    cover = body.get("cover")
+    if cover is not None:
+        if not isinstance(cover, dict) or passage is not None or cover.get("fidelity", "fidele") not in FIDELITIES \
+                or not all(isinstance(cover.get(name, False), bool) for name in ("melody", "exact")):
+            raise ValueError("Reprise invalide.")
+        cover = {"fidelity": cover.get("fidelity", "fidele"), "melody": cover.get("melody", False),
+                 "exact": cover.get("exact", False)}
     duration = body.get("duration", 60)
     if isinstance(duration, bool) or not isinstance(duration, (int, float)):
         raise ValueError("Durée invalide.")
@@ -208,6 +226,7 @@ def parse_request(body: dict) -> dict:
         "reference": bool(body.get("reference")),
         "variant": variant,
         "passage": passage,
+        "cover": cover,
     }
 
 
@@ -258,13 +277,22 @@ class MusicGenerator:
             origin = {"id": track["id"], "title": track["title"], "path": track["path"],
                       "duration": float(track.get("duration") or 0)}
             passage = (start, end)
+        cover = None
+        if request["cover"]:
+            info = music_library.reference_info("cover")
+            if info is None:
+                raise music.MusicError("Le morceau à reprendre est introuvable : choisissez-le à nouveau.")
+            cover = {"of": info["name"], **request["cover"]}
+            # La reprise suit l'original : sa durée, son tempo et ses étapes.
+            request.update(duration=round(info["duration"]), bpm=None, structure="")
         with self._lock:
             if self.busy():
                 raise music.MusicBusy("Une création de musique est déjà en cours.")
             task = MusicTask(prompt=request["prompt"], style=request["style"], structure=request["structure"],
                              duration=request["duration"], bpm=request["bpm"], count=request["count"],
                              version=request["version"], lang=lang, reference=reference, origin=origin,
-                             variation=request["variant"]["amount"] if request["variant"] else "", passage=passage)
+                             variation=request["variant"]["amount"] if request["variant"] else "", passage=passage,
+                             cover=cover)
             self.task = task
             self._cancel_idle()
         threading.Thread(target=self._run, args=(task, version), daemon=True).start()
@@ -308,7 +336,7 @@ class MusicGenerator:
                     worker = self._worker_for(version, task)
                     task.device = worker.device
                     self.composer = {"version": version.id, "used": worker.lm, "reason": worker.lm_reason}
-                    if not task.passage:  # un passage refait n'utilise jamais le compositeur (ACE-Step)
+                    if not task.passage and not task.cover:  # ACE-Step s'en passe pour un passage ou une reprise
                         task.composer, task.composer_reason = worker.lm, worker.lm_reason
                     self._make_track(task, version, worker)
             except WorkerStopped:
@@ -336,6 +364,8 @@ class MusicGenerator:
             base = music_library.passage_title(task.origin["title"], task.lang)
         elif task.origin:
             base = music_library.variant_title(task.origin["title"], task.lang)
+        elif task.cover:
+            base = music_library.cover_title(task.cover["of"], task.lang)
         else:
             base = music_library.base_title(task.prompt, task.style, task.lang)
         title = music_library.numbered_title(base, music_library.taken_titles())
@@ -359,13 +389,18 @@ class MusicGenerator:
                 raise music.MusicError("Le morceau d'origine est introuvable.") from None
             passage = {"source": str(source), "start": task.passage[0], "end": task.passage[1],
                        "ending": task.passage[1] >= task.origin["duration"] - 1}  # la fin aussi est refaite
+        cover = None
+        if task.cover:
+            cover = {"source": str(music_library.reference_path("cover")),
+                     "strength": FIDELITIES[task.cover["fidelity"]],
+                     "melody": MELODY if task.cover["melody"] else 0.0, "exact": task.cover["exact"]}
         try:
             worker.send({
                 "prompt": task.prompt, "structure": task.structure, "duration": task.duration, "bpm": task.bpm,
                 "seed": seed, "retake_seed": variation["seed"] if variation else None,
                 "retake_variance": variation["amount"] if variation else 0.0,
                 "reference": str(music_library.reference_path()) if task.reference else None,
-                "passage": passage, **version.settings, "output": str(output), "work": str(work),
+                "passage": passage, "cover": cover, **version.settings, "output": str(output), "work": str(work),
             })
             while True:
                 event = worker.read()
@@ -389,7 +424,7 @@ class MusicGenerator:
             title=title, path=output, prompt=task.prompt, style=task.style, structure=task.structure,
             reference=task.reference, duration=event.get("duration") or task.duration, bpm=event.get("bpm"),
             keyscale=event.get("keyscale", ""), seed=seed, version=version.id,
-            composer=None if task.passage else worker.lm, variation=variation,
+            composer=None if task.passage or task.cover else worker.lm, variation=variation, cover=task.cover,
             passage={"of": task.origin["id"], "start": task.passage[0], "end": task.passage[1]} if task.passage else None)
         task.tracks.append(track["id"])
         task.fraction = 1.0

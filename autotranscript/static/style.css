@@ -1417,6 +1417,12 @@ html.maximized .resize-edges { display: none; }
 .music-reference-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 10px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); }
 .music-reference-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-size: 13px; font-weight: 500; }
 
+/* Reprise : ses réglages, sous le morceau à reprendre */
+.music-cover-options { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.music-cover-options .segmented { width: 100%; }
+.music-cover-options .segmented label { flex: 1; }
+.music-variant-note { margin: 0; color: var(--warn); font-size: 12px; }
+
 /* Compositeur : actif, ou pourquoi il ne l'est pas */
 .music-composer-note { margin: 0; color: var(--faint); font-size: 12px; }
 .music-composer-note.off, .music-task .music-composer-note { color: var(--warn); }

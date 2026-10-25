@@ -1077,6 +1077,7 @@ def _music_state() -> dict:
         "styles": music_library.styles(),
         "plans": music_library.plans(),
         "reference": music_library.reference_info(),
+        "cover": music_library.reference_info("cover"),
         "composer": music_maker.composer,
         "tracks": music_library.list_tracks(),
         "folder": str(music_library.library_dir()),
@@ -1146,22 +1147,39 @@ async def start_music(request: Request) -> Response:
 
 
 MAX_REFERENCE_BYTES = 2_000_000_000
-REFERENCE_BUSY = "Attendez la fin de la création pour changer de morceau de référence."
+# Morceau de référence, ou morceau à reprendre : pendant une création, il ne
+# change pas ; s'il ne peut pas être préparé, pourquoi.
+CHOSEN_MESSAGES = {
+    "reference": ("Attendez la fin de la création pour changer de morceau de référence.",
+                  "Le morceau de référence n'a pas pu être préparé : {}"),
+    "cover": ("Attendez la fin de la création pour changer de morceau à reprendre.",
+              "Le morceau à reprendre n'a pas pu être préparé : {}"),
+}
 
 
 async def set_music_reference(request: Request) -> Response:
-    """Morceau de référence : un fichier de l'ordinateur (« path », fenêtre de
-    l'application) ou envoyé par la page (« name », le fichier dans la demande)."""
+    return await _set_chosen_track(request, "reference")
+
+
+async def set_music_cover(request: Request) -> Response:
+    return await _set_chosen_track(request, "cover")
+
+
+async def _set_chosen_track(request: Request, kind: str) -> Response:
+    """Morceau de référence, ou morceau à reprendre : un fichier de l'ordinateur
+    (« path », fenêtre de l'application) ou envoyé par la page (« name », le
+    fichier dans la demande)."""
+    busy, failed = CHOSEN_MESSAGES[kind]
     if music_maker.busy():
-        return _error(REFERENCE_BUSY, 409)
+        return _error(busy, 409)
     params = request.query_params
     source = _source_path(params.get("path", ""))
     if params.get("path") and source is None:
         return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
     received = None
     if source is None:
-        name = Path(params.get("name", "")).name or "reference"
-        received = music_library.reference_upload_path(Path(name).suffix)
+        name = Path(params.get("name", "")).name or kind
+        received = music_library.reference_upload_path(Path(name).suffix, kind)
         try:
             size = 0
             with open(received, "wb") as out:
@@ -1179,11 +1197,11 @@ async def set_music_reference(request: Request) -> Response:
     else:
         name = source.name
     try:
-        info = await run_in_threadpool(music_library.set_reference, source, name)
+        info = await run_in_threadpool(music_library.set_reference, source, name, kind)
     except AudioError as exc:
         return _error(str(exc))
     except OSError as exc:
-        return _error(f"Le morceau de référence n'a pas pu être préparé : {exc}", 500)
+        return _error(failed.format(exc), 500)
     finally:
         if received is not None:
             received.unlink(missing_ok=True)
@@ -1191,9 +1209,17 @@ async def set_music_reference(request: Request) -> Response:
 
 
 async def clear_music_reference(request: Request) -> Response:
+    return await _clear_chosen_track("reference")
+
+
+async def clear_music_cover(request: Request) -> Response:
+    return await _clear_chosen_track("cover")
+
+
+async def _clear_chosen_track(kind: str) -> Response:
     if music_maker.busy():
-        return _error(REFERENCE_BUSY, 409)
-    await run_in_threadpool(music_library.clear_reference)
+        return _error(CHOSEN_MESSAGES[kind][0], 409)
+    await run_in_threadpool(music_library.clear_reference, kind)
     return JSONResponse({"ok": True})
 
 
@@ -1337,6 +1363,8 @@ routes = [
     Route("/api/music/task", music_task),
     Route("/api/music/reference", set_music_reference, methods=["POST"]),
     Route("/api/music/reference", clear_music_reference, methods=["DELETE"]),
+    Route("/api/music/cover", set_music_cover, methods=["POST"]),
+    Route("/api/music/cover", clear_music_cover, methods=["DELETE"]),
     Route("/api/music/cancel", cancel_music, methods=["POST"]),
     Route("/api/music/tracks", list_music_tracks),
     Route("/api/music/tracks/{track_id}", update_music_track, methods=["PUT"]),

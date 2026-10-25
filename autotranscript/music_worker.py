@@ -13,12 +13,15 @@ Lancé par : python -m autotranscript.music_worker <moteur> <checkpoints> <dit> 
   « memoire » ou « erreur ») ;
 - il lit une demande : {"prompt": "…", "structure": "[Intro]\n…", "duration": 60, "bpm": null,
   "seed": 123, "retake_seed": null, "retake_variance": 0.0, "reference": null, "passage": null,
-  "steps": 8, "guidance": 7.0, "shift": 1.0, "output": "…/morceau.wav", "work": "dossier de travail"}
+  "cover": null, "steps": 8, "guidance": 7.0, "shift": 1.0, "output": "…/morceau.wav",
+  "work": "dossier de travail"}
   (« structure » : le plan du morceau, "" pour laisser le modèle décider ; « retake_… » :
   pour une variante ; « reference » : le morceau de référence, en WAV ; « passage » :
   {"source": "…/origine.wav", "start": 12.0, "end": 20.0, "ending": false} pour refaire ce
-  passage d'un morceau en gardant le reste (« ending » : il va jusqu'à la fin) ; « steps », « guidance », « shift » : réglages du DiT,
-  selon la version) ;
+  passage d'un morceau en gardant le reste (« ending » : il va jusqu'à la fin) ; « cover » :
+  {"source": "…/reprise.wav", "strength": 0.8, "melody": 0.0, "exact": false} pour rejouer ce
+  morceau dans le style décrit, en gardant sa mélodie, son rythme et ses accords ; « steps »,
+  « guidance », « shift » : réglages du DiT, selon la version) ;
 - il écrit l'avancement : {"event": "progress", "stage": "composition", "fraction": 0.4}
   (étapes : « composition », la structure par le compositeur ; « creation », le son ;
   « finition », le fichier audio) ;
@@ -148,12 +151,26 @@ def _generate(handler, llm, request: dict) -> dict:
     from acestep.inference import GenerationConfig, GenerationParams, generate_music
 
     with_lm = llm is not None
-    # Refaire un passage (« repaint ») : le reste du morceau est gardé ; ACE-Step
-    # se passe alors du compositeur.
+    # Refaire un passage (« repaint ») : le reste du morceau est gardé. Une reprise
+    # (« cover ») : le morceau est rejoué en gardant sa structure, d'après un
+    # résumé de son son (5 fois par seconde), ou son son exact (« cover-nofsq ») :
+    # plus fidèle, mais le style change moins. ACE-Step se passe alors du compositeur.
     passage = request.get("passage") or {}
-    repaint = {"task_type": "repaint", "src_audio": passage["source"], "repainting_start": float(passage["start"]),
-               "repainting_end": float(passage["end"]), "chunk_mask_mode": "explicit"} if passage else {}
-    composing = with_lm and not passage
+    cover = request.get("cover") or {}
+    if passage:
+        task = {"task_type": "repaint", "src_audio": passage["source"], "repainting_start": float(passage["start"]),
+                "repainting_end": float(passage["end"]), "chunk_mask_mode": "explicit"}
+    elif cover:
+        from acestep.constants import TASK_INSTRUCTIONS
+
+        task_type = "cover-nofsq" if cover.get("exact") else "cover"
+        task = {"task_type": task_type, "src_audio": cover["source"],
+                "instruction": TASK_INSTRUCTIONS[task_type],  # la consigne que donne l'interface d'ACE-Step
+                "audio_cover_strength": float(cover["strength"]),
+                "cover_noise_strength": float(cover.get("melody") or 0.0)}
+    else:
+        task = {}
+    composing = with_lm and not task
 
     def progress(value, desc=None, **kwargs):
         try:
@@ -166,7 +183,7 @@ def _generate(handler, llm, request: dict) -> dict:
         send("progress", stage=stage, fraction=round(min(max(value, 0.0), 1.0), 3))
 
     params = GenerationParams(
-        **repaint,
+        **task,
         caption=request["prompt"],
         # Le plan du morceau prend la place des paroles : des étapes entre crochets, sans mots à chanter.
         lyrics=request.get("structure") or "[Instrumental]",
