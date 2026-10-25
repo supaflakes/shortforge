@@ -445,7 +445,9 @@ création (les morceaux déjà finis sont gardés).
 Choisissez-le dans **« Morceau à reprendre »** : l'IA garde sa mélodie, son rythme et ses
 accords, ainsi que sa durée et son tempo (le plan, la durée et le tempo du formulaire
 disparaissent donc), et change le reste d'après la description (par exemple `jazz piano
-trio, upright bass, brushed drums`). L'application en garde une copie (les 10 premières
+trio, upright bass, brushed drums`). La description est facultative ici : sans elle, la
+reprise garde le style de l'original (il sert alors aussi de morceau de référence, pour ses
+instruments et son ambiance), pratique pour réinterpréter une maquette sans changer d'esprit. L'application en garde une copie (les 10 premières
 minutes, 10 secondes au moins) jusqu'à ce que vous la retiriez avec la croix. Trois
 réglages :
 

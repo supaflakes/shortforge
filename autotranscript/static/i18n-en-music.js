@@ -167,6 +167,8 @@ Object.assign(I18N.en, {
   // Morceau à reprendre
   "Morceau à reprendre": "Track to cover",
   "Ne plus reprendre ce morceau": "Stop covering this track",
+  "Facultative pour une reprise : sans description, elle garde le style de l'original.":
+    "Optional for a cover: without a description, it keeps the style of the original.",
   "L'IA rejoue ce morceau dans le style décrit : elle garde sa mélodie, son rythme et ses accords, ainsi que sa durée et son tempo. Utilisez un morceau que vous avez le droit d'utiliser.":
     "The AI plays this track again in the style described: it keeps its melody, rhythm and chords, as well as its length and tempo. Use a track you have the right to use.",
   "Fidélité à l'original": "Faithfulness to the original",

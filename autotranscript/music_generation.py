@@ -176,7 +176,7 @@ def parse_request(body: dict) -> dict:
         style = ""
     if not prompt and style:
         prompt = music_library.get_style(style).prompt
-    if not prompt:
+    if not prompt and body.get("cover") is None:  # une reprise sans description garde le style de l'original
         raise ValueError("Décrivez la musique, ou choisissez un style.")
     structure = body.get("structure") or ""
     if not isinstance(structure, str):
@@ -389,7 +389,11 @@ class MusicGenerator:
                 raise music.MusicError("Le morceau d'origine est introuvable.") from None
             passage = {"source": str(source), "start": task.passage[0], "end": task.passage[1],
                        "ending": task.passage[1] >= task.origin["duration"] - 1}  # la fin aussi est refaite
-        cover = None
+        cover = reference = None
+        if task.reference:
+            reference = music_library.reference_path()
+        elif task.cover and not task.prompt:
+            reference = music_library.reference_path("cover")  # sans description : le son de l'original
         if task.cover:
             cover = {"source": str(music_library.reference_path("cover")),
                      "strength": FIDELITIES[task.cover["fidelity"]],
@@ -399,7 +403,7 @@ class MusicGenerator:
                 "prompt": task.prompt, "structure": task.structure, "duration": task.duration, "bpm": task.bpm,
                 "seed": seed, "retake_seed": variation["seed"] if variation else None,
                 "retake_variance": variation["amount"] if variation else 0.0,
-                "reference": str(music_library.reference_path()) if task.reference else None,
+                "reference": str(reference) if reference else None,
                 "passage": passage, "cover": cover, **version.settings, "output": str(output), "work": str(work),
             })
             while True:

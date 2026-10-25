@@ -368,6 +368,9 @@ def test_requests_are_checked():
     assert parsed["variant"] == {"track": "abc", "amount": "proche"}
     parsed = music_generation.parse_request({"prompt": "x", "cover": {"melody": True}})
     assert parsed["cover"] == {"fidelity": "fidele", "melody": True, "exact": False}
+    # Une reprise peut se passer de description (elle garde alors le style de l'original).
+    parsed = music_generation.parse_request({"prompt": " ", "cover": {}})
+    assert (parsed["prompt"], parsed["cover"]["fidelity"]) == ("", "fidele")
     for body, message in [({}, "Décrivez"), ({"prompt": "x", "bpm": 500}, "tempo"),
                           ({"prompt": "x", "count": 50}, "nombre"), ({"prompt": "x", "duration": "long"}, "Durée"),
                           ({"prompt": "x", "structure": 3}, "Plan"), ({"prompt": "x", "variant": "abc"}, "Variante"),
@@ -772,6 +775,24 @@ def test_a_track_can_be_covered(fake_engine, tmp_path):
                               "passage": {"track": covers[0]["id"], "start": 0, "end": 5}}, "fr")
     assert wait_for(task) == "termine", task.error
     assert sent_to_ace_step()[-1]["task_type"] == "repaint"
+
+    # Sans description : l'original sert aussi de morceau de référence (son son), sauf
+    # si un morceau de référence est choisi.
+    assert sent_to_ace_step()[-2]["reference_audio"] is None  # avec une description
+    task = fake_engine.start({"prompt": "", "version": "turbo", "cover": {}}, "fr")
+    assert wait_for(task) == "termine", task.error
+    sent = sent_to_ace_step()[-1]
+    assert (sent["task_type"], sent["reference_audio"]) == ("cover", str(music_library.reference_path("cover")))
+    track = music_library.get_track(task.tracks[0])
+    assert (track["title"], track["prompt"], track["reference"]) == ("Ma chanson – reprise 3", "", "")
+    reference = tmp_path / "ref.wav"
+    write_tone(reference)
+    music_library.set_reference(reference, "Ma référence.wav")
+    task = fake_engine.start({"prompt": "", "version": "turbo", "cover": {}, "reference": True}, "fr")
+    assert wait_for(task) == "termine", task.error
+    assert sent_to_ace_step()[-1]["reference_audio"] == str(music_library.reference_path())
+    with pytest.raises(ValueError, match="Décrivez"):  # hors reprise, la description reste nécessaire
+        fake_engine.start({"prompt": "", "version": "turbo"}, "fr")
 
     music_library.clear_reference("cover")
     with pytest.raises(music.MusicError, match="à reprendre est introuvable"):

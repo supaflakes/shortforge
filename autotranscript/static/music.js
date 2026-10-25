@@ -444,6 +444,7 @@ function renderCover() {
   const cover = isCover();
   $("music-cover-field").hidden = Boolean(music.passage);
   $("music-cover-options").hidden = !cover;
+  $("music-prompt-cover").hidden = !cover;
   $("music-plan-field").hidden = cover;
   $("music-bpm-field").hidden = cover;
   $("music-duration-field").hidden = cover || Boolean(music.passage); // un passage garde la durée de son morceau
@@ -625,7 +626,7 @@ function updateMusicStart() {
   let hint = "";
   if (running) hint = tr("Une création est en cours.");
   else if (downloading) hint = tr("Attendez la fin du téléchargement.");
-  else if (!prompt) hint = tr("Choisissez un style ou écrivez une description.");
+  else if (!prompt && !isCover()) hint = tr("Choisissez un style ou écrivez une description.");
   button.disabled = Boolean(hint) || !$("music-version").value;
   const count = Number(radioValue("music-number")) || 1;
   if (music.variant) button.textContent = count > 1 ? tr("Créer {n} variantes", { n: count }) : tr("Créer la variante");
