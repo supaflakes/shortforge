@@ -1,21 +1,16 @@
-## Amélioration de la version 3.7.1
+## Nouveautés de la version 3.8.0
 
-- Pour une **reprise**, la description est maintenant **facultative** : sans description, la
-  reprise garde le style de votre morceau (ses instruments et son ambiance servent de
-  référence). Pratique pour réinterpréter une maquette sans changer d'esprit. Avec une
-  description, la reprise va toujours vers le style décrit.
+De meilleurs morceaux dans le module **Musique**, sans rien régler :
 
-## Nouveautés de la version 3.7.0
-
-- **Les reprises, dans la Musique** : choisissez un de vos morceaux dans le nouveau champ
-  « Morceau à reprendre », décrivez un style, et l'IA le rejoue dans ce style en gardant sa
-  mélodie, son rythme, ses accords, sa durée et son tempo. Les reprises sont nommées
-  « … – reprise 1 », « … – reprise 2 »…
-- **Trois réglages** pour la reprise : la **fidélité à l'original** (Libre, Équilibrée, Fidèle,
-  Très fidèle), **Garder la mélodie**, et **Fidélité maximale** (l'IA suit le son exact de
-  votre morceau plutôt qu'un résumé : les accords sont mieux gardés).
-- La reprise se combine avec le **morceau de référence** : la structure de votre morceau, le
-  son de la référence.
+- **Des styles plus riches** : chaque style (*Lo-fi chill*, *Cinématique épique*, *Jazz
+  lounge*…) a maintenant une description détaillée, avec le genre, l'ambiance, six ou sept
+  instruments et le grain du son. Un clic sur un style suffit pour un morceau plus fourni.
+- **Un calcul mieux réglé** pour les versions Turbo, XL et XL Max : celui que conseille
+  ACE-Step, qui bâtit d'abord la structure du morceau, puis les détails.
+- **Le compositeur toujours indiqué** sous la version du modèle : l'application s'en souvient
+  d'un lancement à l'autre, et dit avant la première création qu'il sera indiqué après.
+- Et depuis la version 3.7 : les **reprises** de vos propres morceaux, dans un autre style, en
+  gardant leur mélodie et leurs accords (3.7.0), avec une description facultative (3.7.1).
 
 ## Installer ShortForge sur Windows
 
