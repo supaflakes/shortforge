@@ -1,4 +1,4 @@
 """ShortForge (anciennement Auto Transcript) : transcription et sous-titres de
 vidéos courtes, sur votre ordinateur."""
 
-__version__ = "3.8.0"
+__version__ = "3.9.0"

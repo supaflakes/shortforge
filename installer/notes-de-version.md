@@ -1,16 +1,17 @@
-## Nouveautés de la version 3.8.0
+## Nouveautés de la version 3.9.0
 
-De meilleurs morceaux dans le module **Musique**, sans rien régler :
+Des morceaux plus riches dans le module **Musique** :
 
-- **Des styles plus riches** : chaque style (*Lo-fi chill*, *Cinématique épique*, *Jazz
-  lounge*…) a maintenant une description détaillée, avec le genre, l'ambiance, six ou sept
-  instruments et le grain du son. Un clic sur un style suffit pour un morceau plus fourni.
-- **Un calcul mieux réglé** pour les versions Turbo, XL et XL Max : celui que conseille
-  ACE-Step, qui bâtit d'abord la structure du morceau, puis les détails.
-- **Le compositeur toujours indiqué** sous la version du modèle : l'application s'en souvient
-  d'un lancement à l'autre, et dit avant la première création qu'il sera indiqué après.
-- Et depuis la version 3.7 : les **reprises** de vos propres morceaux, dans un autre style, en
-  gardant leur mélodie et leurs accords (3.7.0), avec une description facultative (3.7.1).
+- **Un plan pour chaque style** : avec un style et le plan « Automatique », le morceau suit
+  maintenant un plan fait pour ce style, qui met chaque instrument en avant (pour *Jazz
+  lounge* : le thème au saxophone, un solo de piano, un solo de trompette, puis le retour du
+  thème). Plus d'instruments entendus, et des parties qui contrastent.
+- **Des styles décrits en phrases**, comme les descriptions avec lesquelles l'IA a appris :
+  qui ouvre le morceau, qui joue la mélodie, les solos.
+- **Nouveau réglage « Créativité du compositeur »** : *Inventive* donne des mélodies et des
+  arrangements moins attendus (mais parfois moins cohérents). Les morceaux créés ainsi sont
+  marqués « compositeur inventif » dans la bibliothèque.
+- Et depuis la version 3.8 : des styles plus détaillés et un calcul mieux réglé.
 
 ## Installer ShortForge sur Windows
 
