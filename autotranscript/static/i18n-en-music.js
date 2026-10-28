@@ -149,8 +149,17 @@ Object.assign(I18N.en, {
   "Étapes du morceau": "Track sections",
   "[Intro - calm]\n[Main Theme - piano]\n[Climax - powerful]\n[Outro - fade out]":
     "[Intro - calm]\n[Main Theme - piano]\n[Climax - powerful]\n[Outro - fade out]",
-  "Les étapes du morceau, dans l'ordre : il évolue au lieu de tourner en rond. Automatique : le modèle décide.":
-    "The sections of the track, in order: it evolves instead of going round in circles. Automatic: the model decides.",
+  "Les étapes du morceau, dans l'ordre : il évolue au lieu de tourner en rond. Automatique : avec un style (sans changer sa description), un plan fait pour lui, avec des solos et des passages pour chaque instrument ; sinon, le modèle décide.":
+    "The sections of the track, in order: it evolves instead of going round in circles. Automatic: with a style (its description unchanged), a structure made for it, with solos and sections for each instrument; otherwise, the model decides.",
+
+  // Créativité du compositeur
+  "Créativité du compositeur": "Composer creativity",
+  "Normale": "Normal",
+  "Inventive": "Inventive",
+  "Inventive : des mélodies et des arrangements moins attendus, mais parfois moins cohérents. Sans compositeur, ce réglage ne change rien.":
+    "Inventive: less predictable melodies and arrangements, but sometimes less coherent. Without a composer, this setting changes nothing.",
+  "compositeur inventif": "inventive composer",
+  "Créativité invalide.": "Invalid creativity.",
   "Montée progressive": "Gradual build",
   "Couplets et refrains": "Verses and choruses",
   "Fond sonore régulier": "Steady background",

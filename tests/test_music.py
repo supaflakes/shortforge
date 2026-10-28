@@ -5,6 +5,7 @@ création par le vrai processus de calcul, avec un faux ACE-Step."""
 
 import io
 import json
+import re
 import sys
 import textwrap
 import time
@@ -361,6 +362,8 @@ def test_requests_are_checked():
     parsed = music_generation.parse_request({"style": "lofi", "duration": 3, "count": 2, "version": "turbo"})
     assert parsed["prompt"] == music_library.get_style("lofi").prompt  # le style sert de description
     assert parsed["duration"] == music_generation.MIN_DURATION and parsed["bpm"] is None
+    assert parsed["creativity"] == "normale"
+    assert music_generation.parse_request({"prompt": "x", "creativity": "inventive"})["creativity"] == "inventive"
     assert (parsed["structure"], parsed["reference"], parsed["variant"], parsed["cover"]) == ("", False, None, None)
     parsed = music_generation.parse_request({"prompt": "  piano \n doux ", "style": "inconnu", "bpm": 128})
     assert (parsed["prompt"], parsed["style"], parsed["bpm"], parsed["count"]) == ("piano doux", "", 128, 1)
@@ -375,6 +378,8 @@ def test_requests_are_checked():
     assert (parsed["prompt"], parsed["cover"]["fidelity"]) == ("", "fidele")
     for body, message in [({}, "Décrivez"), ({"prompt": "x", "bpm": 500}, "tempo"),
                           ({"prompt": "x", "count": 50}, "nombre"), ({"prompt": "x", "duration": "long"}, "Durée"),
+                          ({"prompt": "x", "creativity": "folle"}, "Créativité"),
+                          ({"prompt": "x", "creativity": ["inventive"]}, "Créativité"),
                           ({"prompt": "x", "structure": 3}, "Plan"), ({"prompt": "x", "variant": "abc"}, "Variante"),
                           ({"prompt": "x", "variant": {"track": "abc", "amount": "loin"}}, "Variante"),
                           ({"prompt": "x", "cover": "oui"}, "Reprise"),
@@ -386,14 +391,39 @@ def test_requests_are_checked():
             music_generation.parse_request(body)
 
 
+def words(text):
+    return set(re.findall(r"[a-z]+", text.lower()))
+
+
 def test_styles_are_detailed_and_replace_their_former_descriptions():
     for style in music_library.STYLES:
-        # Plusieurs instruments, le grain du son… : une description riche, qui tient dans le champ.
-        assert style.prompt.count(",") >= 7 and len(style.prompt) <= music_generation.MAX_PROMPT
+        # En phrases, comme les descriptions d'ACE-Step (l'arrangement au fil du morceau), qui tiennent dans le champ.
+        assert style.prompt.count(". ") >= 3 and len(style.prompt) <= music_generation.MAX_PROMPT
+        # Telle que la page l'envoie (espaces simples) : sinon, son plan ne servirait pas.
+        assert music_generation.parse_request({"prompt": style.prompt})["prompt"] == style.prompt
         assert style.former and style.prompt not in style.former
-        assert not {"vocal", "vocals", "voice", "choir", "singer"} & set(style.prompt.replace(",", " ").split())
+        # Les deux versions d'avant sont remplacées dans le formulaire.
+        assert len(style.former) == 2 and style.former[0].count(",") >= 7
+        assert not {"vocal", "vocals", "voice", "choir", "singer", "sings", "tempo"} & words(style.prompt)
     lofi = music_library.styles()[0]
     assert lofi["id"] == "lofi" and lofi["former"] == list(music_library.get_style("lofi").former)
+
+
+def test_each_style_has_its_own_plan():
+    for style in music_library.STYLES:
+        steps = style.plan.splitlines()
+        assert 5 <= len(steps) <= 7 and style.plan.startswith("[Intro")
+        assert music_library.clean_structure(style.plan, music_generation.MAX_STRUCTURE) == style.plan
+        # Rien qui appellerait une voix, et ses instruments sont ceux de la description (sans contradiction).
+        assert not {"vocal", "voice", "verse", "chorus", "hook", "sings"} & words(style.plan)
+        named = words(style.plan) - {"intro", "outro", "main", "theme", "solo", "interlude", "build", "up", "climax",
+                                     "breakdown", "variation", "bridge", "drop", "finale", "and", "full"}
+        assert len(named & words(style.prompt)) >= len(named) * 0.6, style.id
+    plan = music_library.style_plan
+    jazz = music_library.get_style("jazz")
+    assert "[Piano Solo]" in plan("jazz", jazz.prompt, 60) and plan("jazz", jazz.prompt, 60) == jazz.plan
+    # Description changée, morceau trop court ou pas de style : le modèle décide.
+    assert plan("jazz", jazz.prompt + " with flute", 60) == plan("jazz", jazz.prompt, 20) == plan("", "x", 60) == ""
 
 
 def test_structures_stay_instrumental():
@@ -402,8 +432,8 @@ def test_structures_stay_instrumental():
     # Du texte sans crochets serait chanté : il est mis entre crochets.
     assert clean("intro douce\n[Drop] [Outro]", 100) == "[intro douce]\n[Drop]\n[Outro]"
     assert clean("[a]\n[bb]\n[ccc]", 9) == "[a]\n[bb]"  # s'arrête à la dernière étape entière
-    for plan in music_library.PLANS:
-        assert clean(plan.text, music_generation.MAX_STRUCTURE) == plan.text
+    for text in [plan.text for plan in music_library.PLANS] + [style.plan for style in music_library.STYLES]:
+        assert clean(text, music_generation.MAX_STRUCTURE) == text
 
 
 def test_reference_track_is_converted_once(tmp_path):
@@ -522,7 +552,8 @@ FAKE_ACESTEP = {
                                       "cover_noise": getattr(params, "cover_noise_strength", None),
                                       "duration": params.duration, "bpm": params.bpm,
                                       "fade_out": params.fade_out_duration, "steps": params.inference_steps,
-                                      "guidance": params.guidance_scale, "shift": params.shift}) + "\\n")
+                                      "guidance": params.guidance_scale, "shift": params.shift,
+                                      "lm_temperature": params.lm_temperature}) + "\\n")
             used = {"duration": params.duration, "cot_bpm": 96, "cot_keyscale": "A minor", "caption": params.caption,
                     "instrumental": params.instrumental, "seed": params.seed}
             return SimpleNamespace(success=True, error=None, status_message="", audios=[{"path": path, "params": used}])
@@ -690,6 +721,38 @@ def test_plan_reference_and_variants_reach_ace_step(fake_engine, tmp_path):
         fake_engine.start({"prompt": "x", "version": "turbo", "reference": True}, "fr")
 
 
+def test_style_plan_and_creativity_reach_ace_step(fake_engine):
+    jazz = music_library.get_style("jazz")
+    # Plan « Automatique » avec un style : ACE-Step reçoit le plan du style ; le morceau garde « Automatique ».
+    task = fake_engine.start({"style": "jazz", "duration": 60, "version": "turbo"}, "fr")
+    assert wait_for(task) == "termine", task.error
+    sent = sent_to_ace_step()[-1]
+    assert (sent["lyrics"], sent["lm_temperature"]) == (jazz.plan, 0.85)
+    track = music_library.get_track(task.tracks[0])
+    assert (track["structure"], track["creativity"]) == ("", "normale")
+    # Sa variante aussi ; un compositeur inventif choisit plus librement.
+    task = fake_engine.start({"style": "jazz", "duration": 60, "version": "turbo", "creativity": "inventive",
+                              "variant": {"track": track["id"]}}, "fr")
+    assert wait_for(task) == "termine", task.error
+    sent = sent_to_ace_step()[-1]
+    assert (sent["lyrics"], sent["lm_temperature"]) == (jazz.plan, 1.1)
+    assert music_library.get_track(task.tracks[0])["creativity"] == "inventive"
+    # Un plan choisi, une description changée ou un morceau trop court : pas de plan du style.
+    for body, lyrics in [({"structure": "[Intro]\n[Outro]"}, "[Intro]\n[Outro]"),
+                         ({"prompt": jazz.prompt + " With a flute."}, "[Instrumental]"),
+                         ({"duration": 20}, "[Instrumental]")]:
+        task = fake_engine.start({"style": "jazz", "duration": 60, "version": "turbo", **body}, "fr")
+        assert wait_for(task) == "termine", task.error
+        assert sent_to_ace_step()[-1]["lyrics"] == lyrics
+    # Un passage refait se passe du compositeur : sa créativité est sans objet.
+    set_duration(track["id"], 60.0)
+    task = fake_engine.start({"style": "jazz", "duration": 60, "version": "turbo", "creativity": "inventive",
+                              "passage": {"track": track["id"], "start": 10, "end": 20}}, "fr")
+    assert wait_for(task) == "termine", task.error
+    assert sent_to_ace_step()[-1]["lyrics"] == jazz.plan  # comme le morceau d'origine
+    assert music_library.get_track(task.tracks[0])["creativity"] is None
+
+
 def set_duration(track_id, seconds):
     """Le faux ACE-Step ne fait que 2 s de son : la bibliothèque est corrigée à la main."""
     tracks = json.loads(music_library.index_path().read_text(encoding="utf-8"))
@@ -764,6 +827,7 @@ def test_a_track_can_be_covered(fake_engine, tmp_path):
     assert [t["title"] for t in covers] == ["Ma chanson – reprise 1", "Ma chanson – reprise 2"]
     assert covers[0]["cover"] == {"of": "Ma chanson", "fidelity": "libre", "melody": True, "exact": False}
     assert (covers[0]["structure"], covers[0]["composer"], task.composer) == ("", None, None)  # sans compositeur
+    assert covers[0]["creativity"] is None
     assert Path(music_library.reference_path("cover")).is_file()  # gardé pour les reprises suivantes
 
     # Fidélité maximale : le son exact de l'original (« cover-nofsq »), sans mélodie forcée.
@@ -806,6 +870,15 @@ def test_a_track_can_be_covered(fake_engine, tmp_path):
     assert sent_to_ace_step()[-1]["reference_audio"] == str(music_library.reference_path())
     with pytest.raises(ValueError, match="Décrivez"):  # hors reprise, la description reste nécessaire
         fake_engine.start({"prompt": "", "version": "turbo"}, "fr")
+
+    # Une reprise dans un style suit les étapes de l'original, pas le plan du style.
+    long_song = tmp_path / "Longue.wav"
+    write_tone(long_song, seconds=40)
+    music_library.set_reference(long_song, "Longue.wav", "cover")
+    task = fake_engine.start({"style": "jazz", "version": "turbo", "cover": {}}, "fr")
+    assert task.duration == 40
+    assert wait_for(task) == "termine", task.error
+    assert sent_to_ace_step()[-1]["lyrics"] == "[Instrumental]"
 
     music_library.clear_reference("cover")
     with pytest.raises(music.MusicError, match="à reprendre est introuvable"):

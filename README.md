@@ -412,9 +412,11 @@ supprime aussi le moteur ; les morceaux déjà créés sont gardés).
 
 - **Style** : un clic sur *Lo-fi chill*, *Pop joyeuse*, *Cinématique épique*, *Électro / EDM*,
   *Hip-hop / Trap*, *Acoustique douce*, *Ambiance calme*, *Motivant*, *Suspense*, *Rock
-  énergique*, *Jazz lounge* ou *Funk groovy* remplit la description : une description
-  détaillée (le genre, l'ambiance, six ou sept instruments, le grain du son), pour des
-  morceaux riches sans rien écrire.
+  énergique*, *Jazz lounge* ou *Funk groovy* remplit la description : quelques phrases en
+  anglais, écrites comme celles avec lesquelles le modèle a appris, qui donnent le genre,
+  l'ambiance, six ou sept instruments, le grain du son et **comment l'arrangement évolue**
+  (qui ouvre le morceau, qui joue la mélodie, les solos). Des morceaux riches sans rien
+  écrire.
 - **Description** : le style, l'ambiance et les instruments, de préférence **en anglais** (le
   modèle le comprend mieux), par exemple `calm lo-fi beat, soft piano, warm, relaxed`. Vous
   pouvez modifier celle d'un style ou écrire la vôtre. Plus elle est précise (plusieurs
@@ -423,12 +425,21 @@ supprime aussi le moteur ; les morceaux déjà créés sont gardés).
 - **Morceau à reprendre** (facultatif) : un de vos morceaux (fichier audio, ou vidéo), que
   l'IA rejoue dans le style décrit : c'est une **reprise**. Voir « Les reprises » plus bas.
 - **Plan du morceau** : les étapes du morceau, dans l'ordre, pour qu'il évolue au lieu de
-  tourner en rond. *Automatique* laisse le modèle décider ; *Montée progressive*,
+  tourner en rond. *Automatique* : avec un style dont vous n'avez pas changé la description,
+  le morceau suit un plan fait pour ce style, qui met chaque instrument en avant (pour *Jazz
+  lounge* : le thème au saxophone, un solo de piano, un solo de trompette, puis le retour du
+  thème) ; il faut au moins 30 secondes de musique pour ces étapes. Sinon, *Automatique*
+  laisse le modèle décider. *Montée progressive*,
   *Couplets et refrains*, *Fond sonore régulier*, *Montée et drop (électro)* et *Épique
   (bande-annonce)* remplissent les étapes, que vous pouvez modifier (*Personnalisé*) : une
   étape par ligne, entre crochets, de préférence en anglais, par exemple `[Intro - calm]`,
   `[Climax - powerful]`. Il n'y a jamais de paroles : un texte écrit sans crochets y est mis,
   pour que la musique reste instrumentale.
+- **Créativité du compositeur** : *Normale* (le réglage conseillé par ACE-Step) ou
+  *Inventive* : le compositeur (voir plus bas) fait des choix moins attendus pour la mélodie
+  et l'arrangement, mais parfois moins cohérents. Essayez-la si les morceaux vous semblent
+  trop simples ; sans compositeur, elle ne change rien. Les morceaux créés ainsi sont marqués
+  « compositeur inventif » dans la bibliothèque.
 - **Morceau de référence** (facultatif) : un fichier audio, ou une vidéo, dont l'IA reprend
   **le son** (instruments, mixage, ambiance), sans sa mélodie. L'application en garde une
   copie (les 5 premières minutes) jusqu'à ce que vous la retiriez avec la croix. Utilisez un
@@ -472,7 +483,8 @@ morceau, le son de la référence. Le compositeur ne sert pas ici. Utilisez un m
 vous avez le droit d'utiliser.
 
 **Le compositeur.** Chaque version comprend un « compositeur », un modèle qui prépare la
-structure du morceau (et précise la description) avant que le son soit créé. Il lui faut de
+structure du morceau, sa mélodie et le choix des instruments (et précise la description)
+avant que le son soit créé. Il lui faut de
 la mémoire : sans carte graphique, ou avec une carte de 6 Go de mémoire ou moins, ACE-Step
 s'en passe, et les morceaux sont plus simples. Après une première création avec une version,
 l'application indique sous celle-ci si le compositeur a travaillé, et sinon pourquoi (elle
@@ -722,7 +734,7 @@ Organisation du code (dossier `autotranscript/`) :
 | `video.py` | Analyse de la vidéo, aperçu exact, image pour la miniature, création de la vidéo sous-titrée (processeur ou carte graphique, miniature au début) |
 | `music.py` | Musique : versions du modèle selon l'ordinateur (dont les versions détaillées et leurs réglages), installation du moteur (pip) et des modèles |
 | `music_generation.py`, `music_worker.py` | Musique : création des morceaux (une demande à la fois), dans un processus séparé qui fait tourner ACE-Step |
-| `music_library.py` | Musique : bibliothèque des morceaux (fichiers WAV, liste, titres), styles et plans proposés, morceau de référence |
+| `music_library.py` | Musique : bibliothèque des morceaux (fichiers WAV, liste, titres), styles (description et plan de chacun) et plans proposés, morceau de référence |
 | `awake.py` | Empêche la mise en veille pendant un calcul |
 | `jobs.py` | Déroulement d'une transcription en arrière-plan, file d'attente (une transcription à la fois, dans l'ordre), vidéo ouverte pour sa miniature sans transcription (transcrite ensuite dans le même projet) |
 | `server.py`, `static/` | Serveur local et interface (`studio.js` : lecteur, forme d'onde, éditeur de sous-titres, repères, recherche ; `transcript.js` : texte cliquable des fichiers audio ; `review.js` : mots à vérifier et lexique ; `thumbnail.js` : miniature (dessin, styles, textes, enregistrement) ; `music.js` : écran Musique (versions, création, plan, morceau de référence, variantes, passages refaits, bibliothèque) ; `frame.js` : boutons et bords de la fenêtre) |

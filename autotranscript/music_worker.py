@@ -13,15 +13,16 @@ Lancé par : python -m autotranscript.music_worker <moteur> <checkpoints> <dit> 
   « memoire » ou « erreur ») ;
 - il lit une demande : {"prompt": "…", "structure": "[Intro]\n…", "duration": 60, "bpm": null,
   "seed": 123, "retake_seed": null, "retake_variance": 0.0, "reference": null, "passage": null,
-  "cover": null, "steps": 8, "guidance": 7.0, "shift": 1.0, "output": "…/morceau.wav",
-  "work": "dossier de travail"}
+  "cover": null, "steps": 8, "guidance": 7.0, "shift": 1.0, "lm_temperature": 0.85,
+  "output": "…/morceau.wav", "work": "dossier de travail"}
   (« structure » : le plan du morceau, "" pour laisser le modèle décider ; « retake_… » :
   pour une variante ; « reference » : le morceau de référence, en WAV ; « passage » :
   {"source": "…/origine.wav", "start": 12.0, "end": 20.0, "ending": false} pour refaire ce
   passage d'un morceau en gardant le reste (« ending » : il va jusqu'à la fin) ; « cover » :
   {"source": "…/reprise.wav", "strength": 0.8, "melody": 0.0, "exact": false} pour rejouer ce
   morceau dans le style décrit, en gardant sa mélodie, son rythme et ses accords ; « steps »,
-  « guidance », « shift » : réglages du DiT, selon la version) ;
+  « guidance », « shift » : réglages du DiT, selon la version ; « lm_temperature » : la
+  créativité du compositeur) ;
 - il écrit l'avancement : {"event": "progress", "stage": "composition", "fraction": 0.4}
   (étapes : « composition », la structure par le compositeur ; « creation », le son ;
   « finition », le fichier audio) ;
@@ -198,6 +199,7 @@ def _generate(handler, llm, request: dict) -> dict:
         guidance_scale=float(request.get("guidance") or 7.0),
         shift=float(request.get("shift") or 1.0),
         thinking=with_lm,
+        lm_temperature=float(request.get("lm_temperature") or 0.85),  # créativité du compositeur
         use_cot_caption=with_lm,  # le compositeur précise la description (et la traduit si besoin)
         # Une fin propre, sans coupure sèche (un passage refait au milieu garde la fin d'origine).
         fade_out_duration=1.5 if not passage or passage.get("ending") else 0.0,

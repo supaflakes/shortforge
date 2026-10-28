@@ -412,7 +412,15 @@
               <option value="perso">Personnalisé</option>
             </select></span>
             <textarea id="music-structure" rows="5" maxlength="1000" spellcheck="false" aria-label="Étapes du morceau" placeholder="[Intro - calm]&#10;[Main Theme - piano]&#10;[Climax - powerful]&#10;[Outro - fade out]" hidden></textarea>
-            <small class="hint" id="music-plan-hint">Les étapes du morceau, dans l'ordre : il évolue au lieu de tourner en rond. Automatique : le modèle décide.</small>
+            <small class="hint" id="music-plan-hint">Les étapes du morceau, dans l'ordre : il évolue au lieu de tourner en rond. Automatique : avec un style (sans changer sa description), un plan fait pour lui, avec des solos et des passages pour chaque instrument ; sinon, le modèle décide.</small>
+          </div>
+          <div class="field" id="music-creativity-field">
+            <span class="field-label" id="music-creativity-label">Créativité du compositeur</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="music-creativity-label">
+              <label><input type="radio" name="music-creativity" value="normale" checked><span>Normale</span></label>
+              <label><input type="radio" name="music-creativity" value="inventive"><span>Inventive</span></label>
+            </div>
+            <small class="hint">Inventive : des mélodies et des arrangements moins attendus, mais parfois moins cohérents. Sans compositeur, ce réglage ne change rien.</small>
           </div>
           <div class="field">
             <span class="field-label" id="music-reference-label">Morceau de référence <span class="faint">(facultatif)</span></span>

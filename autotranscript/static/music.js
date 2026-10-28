@@ -88,6 +88,7 @@ function saveMusicPrefs() {
     duration: Number($("music-duration").value),
     bpm: $("music-bpm").value,
     count: Number(radioValue("music-number")) || 1,
+    creativity: radioValue("music-creativity"),
     variation: radioValue("music-variation"),
     fidelity: radioValue("music-fidelity"),
     melody: $("music-cover-melody").checked,
@@ -106,6 +107,7 @@ function applyMusicPrefs() {
   if (prefs.duration) $("music-duration").value = prefs.duration;
   if (prefs.bpm !== undefined) $("music-bpm").value = prefs.bpm; // valeur inconnue : « Automatique »
   if (prefs.count) setRadio("music-number", String(prefs.count));
+  if (prefs.creativity) setRadio("music-creativity", prefs.creativity);
   if (prefs.variation) setRadio("music-variation", prefs.variation);
   if (prefs.fidelity) setRadio("music-fidelity", prefs.fidelity);
   $("music-cover-melody").checked = Boolean(prefs.melody);
@@ -442,13 +444,15 @@ function isCover() {
 }
 
 // Une reprise garde la durée, le tempo et les étapes de l'original : ces
-// réglages laissent la place à ceux de la reprise.
+// réglages laissent la place à ceux de la reprise. Pour une reprise ou un
+// passage refait, ACE-Step se passe du compositeur : sa créativité est cachée.
 function renderCover() {
   const cover = isCover();
   $("music-cover-field").hidden = Boolean(music.passage);
   $("music-cover-options").hidden = !cover;
   $("music-prompt-cover").hidden = !cover;
   $("music-plan-field").hidden = cover;
+  $("music-creativity-field").hidden = cover || Boolean(music.passage);
   $("music-bpm-field").hidden = cover;
   $("music-duration-field").hidden = cover || Boolean(music.passage); // un passage garde la durée de son morceau
 }
@@ -483,6 +487,7 @@ function fillFromTrack(track) {
   if (structure) $("music-structure").value = structure;
   showStructure();
   if ([...$("music-version").options].some((o) => o.value === track.version)) $("music-version").value = track.version;
+  if (track.creativity) setRadio("music-creativity", track.creativity);
   if (track.cover) {
     setRadio("music-fidelity", track.cover.fidelity);
     $("music-cover-melody").checked = Boolean(track.cover.melody);
@@ -649,6 +654,7 @@ async function startMusic() {
     duration: Number($("music-duration").value),
     bpm: $("music-bpm").value ? Number($("music-bpm").value) : null,
     count: Number(radioValue("music-number")) || 1,
+    creativity: radioValue("music-creativity") || "normale",
   };
   if (music.variant) body.variant = { track: music.variant.id, amount: radioValue("music-variation") || "proche" };
   if (music.passage) body.passage = { track: music.passage.id, start: music.passage.start, end: music.passage.end };
@@ -749,6 +755,7 @@ function trackFacts(track) {
   if (track.cover) facts.push(tr("reprise de {name}", { name: track.cover.of }));
   if (track.reference) facts.push(tr("réf. {name}", { name: track.reference }));
   if (track.composer === false) facts.push(tr("sans compositeur"));
+  else if (track.composer && track.creativity === "inventive") facts.push(tr("compositeur inventif"));
   facts.push(formatDate(track.created_at));
   return facts.join(" · ");
 }
@@ -974,6 +981,7 @@ function initMusic() {
     saveMusicPrefs();
   });
   for (const input of [$("music-version"), $("music-bpm"), ...document.querySelectorAll('input[name="music-number"]'),
+    ...document.querySelectorAll('input[name="music-creativity"]'),
     ...document.querySelectorAll('input[name="music-variation"]'), ...document.querySelectorAll('input[name="music-fidelity"]'),
     $("music-cover-melody"), $("music-cover-exact")]) {
     input.addEventListener("change", () => {

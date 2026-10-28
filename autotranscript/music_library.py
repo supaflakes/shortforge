@@ -40,13 +40,18 @@ _lock = threading.Lock()
 
 
 # --------------------------------------------------------------------------
-# Styles proposés : un nom, et la description (en anglais, la langue qu'ACE-Step
-# comprend le mieux) qui remplit le champ « Description ». Comme le conseille
-# ACE-Step, elle combine le genre, l'ambiance, plusieurs instruments, le grain
-# du son et la production : plus elle est précise, plus le morceau est riche
-# (sans mot qui appellerait une voix : la musique est instrumentale).
-# `former` : les descriptions d'avant, remplacées dans le formulaire.
+# Styles proposés : un nom, la description qui remplit le champ « Description »
+# et le plan qui sert quand le plan du morceau reste « Automatique ».
+# La description est écrite comme celles avec lesquelles ACE-Step a appris (en
+# anglais, en phrases) : le genre, l'ambiance, six ou sept instruments, le
+# grain du son, et comment l'arrangement évolue (qui ouvre le morceau, qui
+# prend la mélodie, les solos). Le plan reprend ces moments, avec les mêmes
+# instruments (ACE-Step s'embrouille si le plan et la description ne disent
+# pas la même chose) ; jamais de mot qui appellerait une voix : la musique est
+# instrumentale. `former` : les descriptions d'avant, remplacées dans le formulaire.
 # --------------------------------------------------------------------------
+
+STYLE_PLAN_MIN_SECONDS = 30  # plus court, les étapes du plan d'un style seraient trop serrées
 
 
 @dataclass(frozen=True)
@@ -55,69 +60,148 @@ class Style:
     name: str
     name_en: str
     prompt: str
+    plan: str
     former: tuple[str, ...] = ()
 
 
 STYLES = (
     Style("lofi", "Lo-fi chill", "Lo-fi chill",
-          "lo-fi hip hop, mellow and nostalgic, warm Rhodes electric piano, soft jazzy guitar chords, "
-          "dusty boom bap drums, deep round bass, gentle vinyl crackle, tape saturation, laid-back groove, "
-          "cozy late-night atmosphere",
-          ("lo-fi hip hop, mellow, warm Rhodes piano, dusty drums, soft vinyl crackle, relaxed, chill",)),
+          "A mellow, nostalgic lo-fi hip hop instrumental with a cozy late-night atmosphere. A warm Rhodes "
+          "electric piano plays jazzy chords over dusty boom bap drums and a deep, round bassline, with gentle "
+          "vinyl crackle and tape saturation. A soft jazzy guitar answers with a relaxed melody, and a short "
+          "Rhodes solo brings some variation before the guitar melody returns. Laid-back, warm and intimate "
+          "until a gentle fade.",
+          "[Intro - Rhodes piano and vinyl crackle]\n[Main Theme - jazzy guitar melody]\n[Rhodes Solo]\n"
+          "[Breakdown - drums and bass]\n[Main Theme - jazzy guitar melody]\n[Outro - gentle fade]",
+          ("lo-fi hip hop, mellow and nostalgic, warm Rhodes electric piano, soft jazzy guitar chords, "
+           "dusty boom bap drums, deep round bass, gentle vinyl crackle, tape saturation, laid-back groove, "
+           "cozy late-night atmosphere",
+           "lo-fi hip hop, mellow, warm Rhodes piano, dusty drums, soft vinyl crackle, relaxed, chill")),
     Style("pop", "Pop joyeuse", "Happy pop",
-          "upbeat modern pop, happy and catchy, bright synth lead melody, strummed acoustic guitar, "
-          "punchy drums with handclaps, bouncy bass, shimmering synth pads, polished studio production, "
-          "energetic feel-good groove",
-          ("upbeat pop, happy and catchy, bright synth melody, acoustic guitar, energetic drums, feel-good",)),
+          "An upbeat, happy modern pop instrumental with catchy, feel-good energy. Strummed acoustic guitar "
+          "and a bouncy bass open the track, then punchy drums with handclaps kick in. A bright synth lead "
+          "carries a memorable hook over shimmering synth pads, and a short breakdown strips back to handclaps "
+          "and bass before the full arrangement returns even bigger. Polished studio production with a wide, "
+          "sparkling mix.",
+          "[Intro - acoustic guitar]\n[Main Theme - bright synth lead]\n[Climax - full and catchy]\n"
+          "[Breakdown - handclaps and bass]\n[Climax - full and catchy]\n[Outro]",
+          ("upbeat modern pop, happy and catchy, bright synth lead melody, strummed acoustic guitar, "
+           "punchy drums with handclaps, bouncy bass, shimmering synth pads, polished studio production, "
+           "energetic feel-good groove",
+           "upbeat pop, happy and catchy, bright synth melody, acoustic guitar, energetic drums, feel-good")),
     Style("cinematique", "Cinématique épique", "Epic cinematic",
-          "epic cinematic orchestral, heroic and powerful, soaring string section, bold French horns and brass, "
-          "taiko drums and timpani, deep low strings, cymbal swells, grand trailer build-up, wide concert hall "
-          "reverb, high-fidelity film score",
-          ("epic cinematic orchestral, powerful strings, brass, taiko drums, heroic, building tension, trailer",)),
+          "An epic, heroic orchestral piece in the style of a high-fidelity film trailer score. It opens with "
+          "quiet low strings and distant cymbal swells, then taiko drums and timpani build the tension. Bold "
+          "French horns and brass state a powerful main theme over a soaring string section, and after a brief "
+          "passage for solo strings the full orchestra returns for a grand, triumphant climax. Wide concert "
+          "hall reverb and huge dynamics.",
+          "[Intro - quiet low strings]\n[Build-up - taiko drums and timpani]\n[Main Theme - French horns and brass]\n"
+          "[Interlude - solo strings]\n[Climax - full orchestra, epic]\n[Outro - resolving]",
+          ("epic cinematic orchestral, heroic and powerful, soaring string section, bold French horns and brass, "
+           "taiko drums and timpani, deep low strings, cymbal swells, grand trailer build-up, wide concert hall "
+           "reverb, high-fidelity film score",
+           "epic cinematic orchestral, powerful strings, brass, taiko drums, heroic, building tension, trailer")),
     Style("edm", "Électro / EDM", "Electro / EDM",
-          "energetic EDM, progressive house, punchy four-on-the-floor kick, big supersaw synth chords, "
-          "catchy plucked lead melody, rolling sidechained bass, risers and noise sweeps, euphoric build-up "
-          "and drop, loud polished club mix",
-          ("energetic EDM, electronic dance music, punchy kick, big synth drop, festival energy",)),
+          "An energetic progressive house instrumental with a euphoric festival feel. A catchy plucked synth "
+          "lead opens over soft pads, then a punchy four-on-the-floor kick and a rolling sidechained bass drive "
+          "the build-up, with risers and noise sweeps raising the tension. The drop explodes with big supersaw "
+          "chords, followed by a calm breakdown and a second, even bigger drop. Loud, polished club mix with a "
+          "wide stereo image.",
+          "[Intro - plucked synth]\n[Build-up - risers and noise sweeps]\n[Drop - big supersaw chords]\n"
+          "[Breakdown - soft pads]\n[Build-up - rising tension]\n[Drop - euphoric, full energy]\n[Outro]",
+          ("energetic EDM, progressive house, punchy four-on-the-floor kick, big supersaw synth chords, "
+           "catchy plucked lead melody, rolling sidechained bass, risers and noise sweeps, euphoric build-up "
+           "and drop, loud polished club mix",
+           "energetic EDM, electronic dance music, punchy kick, big synth drop, festival energy")),
     Style("hiphop", "Hip-hop / Trap", "Hip-hop / Trap",
-          "modern hip hop trap beat, dark and confident, deep sliding 808 bass, crisp rolling hi-hats, "
-          "hard snappy snare, moody piano melody, atmospheric synth pads, subtle bell accents, heavy low end, "
-          "polished modern mix",
-          ("hip hop trap beat, deep 808 bass, crisp hi-hats, dark piano, confident and modern",)),
+          "A dark, confident modern trap instrumental with a heavy low end. A moody piano melody opens over "
+          "atmospheric synth pads, then a deep sliding 808 bass, crisp rolling hi-hats and a hard snappy snare "
+          "kick in. A haunting bell melody takes the lead in the middle section, and a short beat switch strips "
+          "the drums back before the full beat returns. Polished modern mix with punchy, hard-hitting drums.",
+          "[Intro - moody piano]\n[Main Theme - 808 and rolling hi-hats]\n[Variation - bell melody]\n"
+          "[Breakdown - beat switch]\n[Main Theme - full beat]\n[Outro - piano]",
+          ("modern hip hop trap beat, dark and confident, deep sliding 808 bass, crisp rolling hi-hats, "
+           "hard snappy snare, moody piano melody, atmospheric synth pads, subtle bell accents, heavy low end, "
+           "polished modern mix",
+           "hip hop trap beat, deep 808 bass, crisp hi-hats, dark piano, confident and modern")),
     Style("acoustique", "Acoustique douce", "Soft acoustic",
-          "soft acoustic folk, warm and intimate, fingerpicked acoustic guitar, gentle piano, light cello, "
-          "soft brushed percussion, subtle mandolin, airy natural room sound, organic live recording, "
-          "peaceful and heartfelt",
-          ("soft acoustic guitar, gentle folk, warm and intimate, light percussion, peaceful",)),
+          "A soft, warm acoustic folk instrumental with an intimate, heartfelt mood. A fingerpicked acoustic "
+          "guitar opens alone, then a gentle piano and soft brushed percussion join in. A light cello plays a "
+          "warm melody in the middle section, and a subtle mandolin adds sparkle as the arrangement grows, "
+          "before the guitar closes the piece alone. Airy natural room sound, like an organic live recording.",
+          "[Intro - fingerpicked guitar]\n[Main Theme - guitar and gentle piano]\n[Interlude - cello melody]\n"
+          "[Main Theme - mandolin joins]\n[Outro - guitar alone]",
+          ("soft acoustic folk, warm and intimate, fingerpicked acoustic guitar, gentle piano, light cello, "
+           "soft brushed percussion, subtle mandolin, airy natural room sound, organic live recording, "
+           "peaceful and heartfelt",
+           "soft acoustic guitar, gentle folk, warm and intimate, light percussion, peaceful")),
     Style("ambiance", "Ambiance calme", "Calm ambient",
-          "calm ambient, meditative and dreamy, slow evolving synth pads, soft felt piano notes, warm drones, "
-          "airy shimmering textures, distant chimes, gentle nature atmosphere, lush reverb, spacious and "
-          "soothing, slow tempo",
-          ("ambient, atmospheric pads, calm and meditative, soft evolving textures, slow",)),
+          "A calm, meditative ambient instrumental with a dreamy, soothing atmosphere. Warm drones and slowly "
+          "evolving synth pads open the piece, then soft felt piano notes drift in with a delicate melody. "
+          "Airy shimmering textures, distant chimes and a gentle nature atmosphere float through a lush reverb, "
+          "and the layers slowly swell and recede before fading into silence. Spacious, peaceful and unhurried.",
+          "[Intro - warm drones]\n[Main Theme - soft felt piano]\n[Interlude - shimmering textures and chimes]\n"
+          "[Main Theme - evolving pads]\n[Outro - fade into silence]",
+          ("calm ambient, meditative and dreamy, slow evolving synth pads, soft felt piano notes, warm drones, "
+           "airy shimmering textures, distant chimes, gentle nature atmosphere, lush reverb, spacious and "
+           "soothing, slow tempo",
+           "ambient, atmospheric pads, calm and meditative, soft evolving textures, slow")),
     Style("motivant", "Motivant", "Uplifting",
-          "inspiring uplifting background music, positive and motivational, bright piano arpeggios, "
-          "warm string section, light acoustic guitar, steady modern percussion, soft synth pads, "
-          "gradual build to a full arrangement, polished production",
-          ("inspiring uplifting background music, piano and strings, light percussion, positive, motivational",)),
+          "An inspiring, uplifting instrumental with positive, motivational energy. Bright piano arpeggios "
+          "open the track, then a warm string section and light acoustic guitar join over soft synth pads. "
+          "Steady modern percussion enters and the arrangement builds to a full, powerful climax, with a brief "
+          "reflective moment for piano and guitar before a final, triumphant lift. Polished, modern production.",
+          "[Intro - piano arpeggios]\n[Main Theme - strings and acoustic guitar]\n[Build-up - percussion enters]\n"
+          "[Climax - full and uplifting]\n[Bridge - piano and guitar]\n[Finale - triumphant]",
+          ("inspiring uplifting background music, positive and motivational, bright piano arpeggios, "
+           "warm string section, light acoustic guitar, steady modern percussion, soft synth pads, "
+           "gradual build to a full arrangement, polished production",
+           "inspiring uplifting background music, piano and strings, light percussion, positive, motivational")),
     Style("suspense", "Suspense", "Suspense",
-          "suspenseful dark cinematic, tense and mysterious, pulsing low synth ostinato, staccato strings, "
-          "deep cello drones, ticking percussion, eerie piano notes, metallic textures, slow-building tension, "
-          "thriller film score",
-          ("suspenseful dark cinematic, tense pulsing synth, low strings, mysterious, thriller",)),
+          "A tense, mysterious dark cinematic instrumental in the style of a thriller film score. Ticking "
+          "percussion and deep cello drones open the piece, then a pulsing low synth ostinato drives the "
+          "tension forward. Eerie piano notes and cold metallic textures appear in a quieter, unsettling "
+          "passage, before staccato strings join and the tension builds to a dark, intense climax. Wide, "
+          "cinematic and ominous.",
+          "[Intro - ticking percussion and cello drones]\n[Main Theme - pulsing synth ostinato]\n"
+          "[Interlude - eerie piano]\n[Build-up - staccato strings]\n[Climax - dark and intense]\n"
+          "[Outro - fading tension]",
+          ("suspenseful dark cinematic, tense and mysterious, pulsing low synth ostinato, staccato strings, "
+           "deep cello drones, ticking percussion, eerie piano notes, metallic textures, slow-building tension, "
+           "thriller film score",
+           "suspenseful dark cinematic, tense pulsing synth, low strings, mysterious, thriller")),
     Style("rock", "Rock énergique", "Energetic rock",
-          "energetic rock, driving and anthemic, distorted electric guitar riffs, melodic lead guitar, "
-          "powerful live drums, solid bass guitar, Hammond organ layer, big chorus energy, raw stadium sound, "
-          "tight band performance",
-          ("energetic rock, driving electric guitars, powerful drums, bass, anthemic",)),
+          "An energetic, anthemic rock instrumental with a raw stadium sound. Distorted electric guitar riffs "
+          "open the track, then powerful live drums and a solid bass guitar kick in as a tight band. A Hammond "
+          "organ fills out a short bridge, followed by a soaring, melodic lead guitar solo, before the main "
+          "riff returns with big, driving energy. Loud, punchy and full of attitude.",
+          "[Intro - distorted guitar riff]\n[Main Theme - full band]\n[Bridge - Hammond organ]\n"
+          "[Guitar Solo - melodic]\n[Main Theme - big and anthemic]\n[Outro - final chord]",
+          ("energetic rock, driving and anthemic, distorted electric guitar riffs, melodic lead guitar, "
+           "powerful live drums, solid bass guitar, Hammond organ layer, big chorus energy, raw stadium sound, "
+           "tight band performance",
+           "energetic rock, driving electric guitars, powerful drums, bass, anthemic")),
     Style("jazz", "Jazz lounge", "Jazz lounge",
-          "smooth jazz lounge, relaxed evening mood, walking upright bass, brushed jazz drums, mellow piano "
-          "comping, smooth tenor saxophone melody, soft muted trumpet, intimate club atmosphere, warm analog "
-          "recording",
-          ("smooth jazz lounge, upright bass, brushed drums, piano, saxophone, relaxed evening",)),
+          "A smooth jazz lounge instrumental with a relaxed evening mood. Mellow piano comping opens over a "
+          "walking upright bass and brushed jazz drums, then a smooth tenor saxophone plays the main melody. "
+          "The piano takes an expressive solo, followed by a soft muted trumpet solo, before the saxophone "
+          "returns with the theme. Intimate club atmosphere and a warm analog recording.",
+          "[Intro - piano]\n[Main Theme - tenor saxophone]\n[Piano Solo]\n[Trumpet Solo - muted]\n"
+          "[Main Theme - tenor saxophone]\n[Outro - soft ending]",
+          ("smooth jazz lounge, relaxed evening mood, walking upright bass, brushed jazz drums, mellow piano "
+           "comping, smooth tenor saxophone melody, soft muted trumpet, intimate club atmosphere, warm analog "
+           "recording",
+           "smooth jazz lounge, upright bass, brushed drums, piano, saxophone, relaxed evening")),
     Style("funk", "Funk groovy", "Groovy funk",
-          "groovy funk, upbeat and fun, slap bass, wah-wah rhythm guitar, tight syncopated drums, punchy brass "
-          "stabs, clavinet, Hammond organ, 70s analog warmth, danceable groove",
-          ("funky groove, slap bass, wah guitar, tight drums, brass stabs, upbeat and fun",)),
+          "An upbeat, groovy 70s funk instrumental, fun and danceable. A tight syncopated drum break opens the "
+          "track, then a slap bass and a wah-wah rhythm guitar lock into the groove. Punchy brass stabs answer "
+          "the main riff, a clavinet takes a funky solo over a Hammond organ, and the full band returns for a "
+          "final groove. Warm analog sound with a tight, live band feel.",
+          "[Intro - drum break]\n[Main Theme - slap bass and wah guitar]\n[Interlude - brass stabs]\n"
+          "[Clavinet Solo]\n[Main Theme - full groove]\n[Outro - fade out]",
+          ("groovy funk, upbeat and fun, slap bass, wah-wah rhythm guitar, tight syncopated drums, punchy brass "
+           "stabs, clavinet, Hammond organ, 70s analog warmth, danceable groove",
+           "funky groove, slap bass, wah guitar, tight drums, brass stabs, upbeat and fun")),
 )
 
 
@@ -127,6 +211,17 @@ def get_style(style_id: str) -> Optional[Style]:
 
 def styles() -> list[dict]:
     return [{"id": s.id, "name": s.name, "prompt": s.prompt, "former": list(s.former)} for s in STYLES]
+
+
+def style_plan(style_id: str, prompt: str, duration: float) -> str:
+    """Le plan d'un style, quand le plan du morceau reste « Automatique » : si
+    la description est encore celle du style (changée, elle pourrait ne plus
+    citer les instruments du plan) et si le morceau dure assez pour ses
+    étapes ; "" sinon (le modèle décide)."""
+    style = get_style(style_id)
+    if style is None or prompt.strip() != style.prompt or duration < STYLE_PLAN_MIN_SECONDS:
+        return ""
+    return style.plan
 
 
 # --------------------------------------------------------------------------
@@ -305,14 +400,15 @@ def taken_titles() -> set[str]:
 
 def add_track(*, title: str, path: Path, prompt: str, style: str, duration: float, bpm: Optional[int],
               keyscale: str, seed: int, version: str, structure: str = "", reference: str = "",
-              composer: Optional[bool] = None, variation: Optional[dict] = None,
+              composer: Optional[bool] = None, creativity: Optional[str] = None, variation: Optional[dict] = None,
               passage: Optional[dict] = None, cover: Optional[dict] = None) -> dict:
     """Range un morceau créé. `seed` : son point de départ (celui du morceau
     d'origine pour une variante, `variation` disant alors de combien elle
     s'en écarte) ; `passage` : pour un passage refait, le morceau d'origine et
     le passage ; `reference` : nom du morceau de référence ; `cover` : pour
     une reprise, le nom du morceau repris et ses réglages ; `composer` : le
-    compositeur a-t-il préparé le morceau ? (None : sans objet)"""
+    compositeur a-t-il préparé le morceau ? `creativity` : sa créativité
+    demandée (None, l'un comme l'autre : sans objet)"""
     track = {
         "id": uuid.uuid4().hex[:12],
         "title": clean_title(title),
@@ -330,6 +426,7 @@ def add_track(*, title: str, path: Path, prompt: str, style: str, duration: floa
         "cover": cover,
         "version": version,
         "composer": composer,
+        "creativity": creativity,
         "created_at": time.time(),
         "favorite": False,
     }

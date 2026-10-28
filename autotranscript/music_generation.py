@@ -43,6 +43,11 @@ FIDELITIES = {"libre": 0.4, "equilibree": 0.6, "fidele": 0.8, "tres_fidele": 1.0
 # « Garder la mélodie » : le calcul part du son de l'original, brouillé, plutôt
 # que de rien (ACE-Step conseille de 0,1 à 0,25).
 MELODY = 0.2
+# Créativité du compositeur : la « température » à laquelle il choisit la
+# mélodie et l'arrangement. 0,85 : le réglage d'ACE-Step ; plus haut, des choix
+# moins attendus mais parfois moins cohérents (ACE-Step conseille de 0,9 à 1,1
+# pour des morceaux plus variés).
+CREATIVITY = {"normale": 0.85, "inventive": 1.1}
 
 
 class WorkerStopped(Exception):
@@ -161,6 +166,8 @@ class MusicTask:
     variation: str = ""  # écart des variantes (VARIATIONS)
     passage: Optional[tuple[float, float]] = None
     cover: Optional[dict] = None
+    creativity: str = "normale"  # du compositeur (CREATIVITY)
+    style_plan: str = ""  # plan « Automatique » : celui du style, s'il sert (music_library.style_plan)
     composer: Optional[bool] = None  # le compositeur a-t-il préparé les morceaux ? (connu au chargement)
     composer_reason: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -244,6 +251,9 @@ def parse_request(body: dict) -> dict:
     count = body.get("count", 1)
     if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_COUNT:
         raise ValueError(f"Le nombre de morceaux doit être entre 1 et {MAX_COUNT}.")
+    creativity = body.get("creativity") or "normale"
+    if not isinstance(creativity, str) or creativity not in CREATIVITY:
+        raise ValueError("Créativité invalide.")
     return {
         "prompt": prompt,
         "style": style,
@@ -251,6 +261,7 @@ def parse_request(body: dict) -> dict:
         "duration": int(min(max(duration, MIN_DURATION), MAX_DURATION)),
         "bpm": int(bpm) if bpm is not None else None,
         "count": count,
+        "creativity": creativity,
         "version": str(body.get("version") or ""),
         "reference": bool(body.get("reference")),
         "variant": variant,
@@ -312,6 +323,9 @@ class MusicGenerator:
             cover = {"of": info["name"], **request["cover"]}
             # La reprise suit l'original : sa durée, son tempo et ses étapes.
             request.update(duration=round(info["duration"]), bpm=None, structure="")
+        # Plan « Automatique » avec un style : le plan de ce style (pas pour une reprise).
+        style_plan = "" if cover or request["structure"] else music_library.style_plan(
+            request["style"], request["prompt"], request["duration"])
         with self._lock:
             if self.busy():
                 raise music.MusicBusy("Une création de musique est déjà en cours.")
@@ -319,7 +333,7 @@ class MusicGenerator:
                              duration=request["duration"], bpm=request["bpm"], count=request["count"],
                              version=request["version"], lang=lang, reference=reference, origin=origin,
                              variation=request["variant"]["amount"] if request["variant"] else "", passage=passage,
-                             cover=cover)
+                             cover=cover, creativity=request["creativity"], style_plan=style_plan)
             self.task = task
             self._cancel_idle()
         threading.Thread(target=self._run, args=(task, version), daemon=True).start()
@@ -427,11 +441,12 @@ class MusicGenerator:
                      "melody": MELODY if task.cover["melody"] else 0.0, "exact": task.cover["exact"]}
         try:
             worker.send({
-                "prompt": task.prompt, "structure": task.structure, "duration": task.duration, "bpm": task.bpm,
-                "seed": seed, "retake_seed": variation["seed"] if variation else None,
+                "prompt": task.prompt, "structure": task.structure or task.style_plan, "duration": task.duration,
+                "bpm": task.bpm, "seed": seed, "retake_seed": variation["seed"] if variation else None,
                 "retake_variance": variation["amount"] if variation else 0.0,
                 "reference": str(reference) if reference else None,
-                "passage": passage, "cover": cover, **version.settings, "output": str(output), "work": str(work),
+                "passage": passage, "cover": cover, **version.settings,
+                "lm_temperature": CREATIVITY[task.creativity], "output": str(output), "work": str(work),
             })
             while True:
                 event = worker.read()
@@ -455,7 +470,8 @@ class MusicGenerator:
             title=title, path=output, prompt=task.prompt, style=task.style, structure=task.structure,
             reference=task.reference, duration=event.get("duration") or task.duration, bpm=event.get("bpm"),
             keyscale=event.get("keyscale", ""), seed=seed, version=version.id,
-            composer=None if task.passage or task.cover else worker.lm, variation=variation, cover=task.cover,
+            composer=None if task.passage or task.cover else worker.lm,
+            creativity=None if task.passage or task.cover else task.creativity, variation=variation, cover=task.cover,
             passage={"of": task.origin["id"], "start": task.passage[0], "end": task.passage[1]} if task.passage else None)
         task.tracks.append(track["id"])
         task.fraction = 1.0
