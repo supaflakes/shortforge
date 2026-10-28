@@ -68,6 +68,8 @@ jobs:
         with:
           name: installateur-windows
           path: dist/*.exe
+          # Les builds de test ne sont gardés que 3 jours (les releases ne sont pas concernées).
+          retention-days: 3
 
       - name: Publier la release
         if: github.ref_type == 'tag' || inputs.version != ''
