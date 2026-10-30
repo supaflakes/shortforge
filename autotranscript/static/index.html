@@ -584,6 +584,11 @@
           <div class="thumb-frame" id="thumb-frame">
             <canvas class="thumb-canvas" id="thumb-canvas" aria-label="Aperçu de la miniature"></canvas>
             <span class="thumb-loading" id="thumb-loading" hidden>Chargement de l'image…</span>
+            <!-- « Ma miniature » choisi, sans image encore importée -->
+            <button type="button" class="btn raised thumb-empty" id="thumb-empty" hidden>
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
+              Choisir mon image…
+            </button>
           </div>
         </div>
         <!-- Fichier audio : le texte complet, cliquable et corrigeable (transcript.js) -->
@@ -1008,13 +1013,26 @@
           </section>
 
           <section class="tb-section">
-            <h3 class="section-label">Image</h3>
-            <p class="hint">Choisissez le moment sur la frise, sous l'aperçu, ou cliquez sur une image proposée.</p>
-            <div class="tb-strip" id="tb-strip" aria-label="Images proposées"></div>
-            <label class="switch-row">
+            <h3 class="section-label" id="tb-picture-label">Image</h3>
+            <div class="segmented" role="radiogroup" aria-labelledby="tb-picture-label">
+              <label><input type="radio" name="tb-picture" value="video" checked><span>Image de la vidéo</span></label>
+              <label><input type="radio" name="tb-picture" value="own"><span>Ma miniature</span></label>
+            </div>
+            <p class="hint tb-frame-only">Choisissez le moment sur la frise, sous l'aperçu, ou cliquez sur une image proposée.</p>
+            <div class="tb-strip tb-frame-only" id="tb-strip" aria-label="Images proposées"></div>
+            <label class="switch-row tb-frame-only">
               <span>Avec les sous-titres <small>Les sous-titres de ce moment, dans le style choisi (module Sous-titres).</small></span>
               <input type="checkbox" class="switch" id="tb-subtitles">
             </label>
+            <!-- Sa propre miniature, faite dans un autre logiciel : posée telle quelle -->
+            <div class="tb-own tb-own-only">
+              <p class="hint">Une miniature déjà prête, faite dans un autre logiciel (Canva, Photoshop…) : elle est utilisée telle quelle, sans style ni texte ajouté. JPG, PNG ou WebP.</p>
+              <button type="button" class="btn raised" id="tb-own-choose">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
+                <span id="tb-own-choose-text">Choisir mon image…</span>
+              </button>
+              <input type="file" id="tb-own-input" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+            </div>
             <div class="field">
               <span class="field-label" id="tb-fit-label">Cadrage</span>
               <div class="segmented" role="radiogroup" aria-labelledby="tb-fit-label">
@@ -1032,7 +1050,7 @@
             </div>
           </section>
 
-          <section class="tb-section">
+          <section class="tb-section tb-frame-only">
             <h3 class="section-label">Styles prêts à l'emploi</h3>
             <div class="tb-styles" id="tb-styles"></div>
             <div class="tb-line tb-mine-head">
@@ -1047,13 +1065,13 @@
             <p class="hint" id="tb-mystyles-empty">Réglez une miniature à votre goût, puis « Enregistrer comme style… » : vous la retrouverez ici pour vos prochaines vidéos.</p>
           </section>
 
-          <section class="tb-section">
+          <section class="tb-section tb-frame-only">
             <h3 class="section-label">Texte</h3>
             <div class="tb-texts" id="tb-texts"></div>
             <p class="hint">Mettez des mots entre *étoiles* pour les mettre en valeur. Glissez un texte sur l'aperçu pour le déplacer.</p>
           </section>
 
-          <section class="tb-section">
+          <section class="tb-section tb-frame-only">
             <div class="tb-line">
               <h3 class="section-label">Retouche de l'image</h3>
               <span class="spacer"></span>

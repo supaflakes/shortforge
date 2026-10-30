@@ -28,7 +28,9 @@ Object.assign(I18N.en, {
   "Horizontal 16:9": "Landscape 16:9",
   "TikTok, Instagram Reels, YouTube Shorts.": "TikTok, Instagram Reels, YouTube Shorts.",
   "YouTube, et les vidéos horizontales.": "YouTube, and landscape videos.",
-  "Image": "Frame",
+  "Image": "Picture",
+  "Image de la vidéo": "Video frame",
+  "Ma miniature": "My thumbnail",
   "Choisissez le moment sur la frise, sous l'aperçu, ou cliquez sur une image proposée.":
     "Choose the moment on the timeline, below the preview, or click a suggested frame.",
   "Images proposées": "Suggested frames",
@@ -44,6 +46,10 @@ Object.assign(I18N.en, {
   "Aucune image proposée pour cette vidéo.": "No suggested frames for this video.",
   "Prendre l'image de {time}": "Use the frame at {time}",
   "Conseillée": "Best",
+  "Une miniature déjà prête, faite dans un autre logiciel (Canva, Photoshop…) : elle est utilisée telle quelle, sans style ni texte ajouté. JPG, PNG ou WebP.":
+    "A ready-made thumbnail, made in another app (Canva, Photoshop…): it's used as is, with no style or text added. JPG, PNG or WebP.",
+  "Choisir mon image…": "Choose my image…",
+  "Remplacer mon image…": "Replace my image…",
 
   // Styles
   "Styles prêts à l'emploi": "Ready-made styles",
@@ -136,6 +142,10 @@ Object.assign(I18N.en, {
   "La vidéo n'est plus disponible : la miniature ne peut pas être créée. Relancez la transcription du fichier.":
     "The video is no longer available: the thumbnail can't be created. Transcribe the file again.",
   "La miniature du début de la vidéo n'a pas pu être préparée : {message}": "The thumbnail for the start of the video couldn't be prepared: {message}",
+  "Cette image n'a pas pu être lue.": "This image couldn't be read.",
+  "Votre miniature n'a pas pu être lue.": "Your thumbnail couldn't be read.",
+  "Choisissez d'abord votre miniature (module Miniature, « Ma miniature »).":
+    "Choose your thumbnail first (Thumbnail module, “My thumbnail”).",
 
   // Messages du serveur (thumbnail.py, server.py)
   "Style invalide : {message}": "Invalid style: {message}",
@@ -151,5 +161,8 @@ Object.assign(I18N.en, {
   "La miniature du début de la vidéo n'a pas été préparée.": "The thumbnail for the start of the video hasn't been prepared.",
   "Image trop volumineuse.": "Image too large.",
   "Image invalide.": "Invalid image.",
+  "Choisissez une image JPG, PNG ou WebP.": "Choose a JPG, PNG or WebP image.",
+  "L'image n'a pas pu être gardée : {message}": "The image couldn't be kept: {message}",
+  "Aucune miniature importée.": "No imported thumbnail.",
   "Demande invalide.": "Invalid request.",
 });

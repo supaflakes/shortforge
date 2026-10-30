@@ -13,6 +13,10 @@
 // Positions : parts de la largeur et de la hauteur de l'image ; tailles de
 // texte : parts de son petit côté. Chaque calque peut avoir des valeurs à part
 // pour le format horizontal (« wide »).
+//
+// « Ma miniature » : une image déjà prête, faite dans un autre logiciel, prend
+// la place de l'image de la vidéo ; elle est posée telle quelle (sans style ni
+// retouche), seulement cadrée au format.
 // ---------------------------------------------------------------------------
 
 const THUMB_SIZES = { "9:16": [1080, 1920], "16:9": [1920, 1080] }; // taille du fichier enregistré
@@ -20,6 +24,9 @@ const THUMB_ROLES = ["title", "subtitle", "tag"];
 const ROLE_LABELS = { title: "Titre", subtitle: "Texte secondaire", tag: "Étiquette" };
 const LIVE_MAX = 1280; // images prises dans le lecteur pendant qu'on parcourt la frise : réduites à cette taille
 const MINI_MAX = 360; // image réduite pour les vignettes des styles
+const OWN_MAX = 3840; // miniature importée : réduite à cette taille au plus (celle d'une vidéo 4K)
+const OWN_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const PLAIN_FILTERS = { brightness: 1, contrast: 1, saturation: 1, vignette: 0 };
 const UNDO_PAUSE_MS = 900; // modifications rapprochées (curseur, frappe) : un seul « Annuler »
 
 const thumb = {
@@ -35,6 +42,9 @@ const thumb = {
   autoTime: false, // moment pas encore choisi par l'utilisateur : la meilleure image proposée sera prise
   active: false, // module Miniature affiché
   base: null, // image de la vidéo : { canvas, width, height, time, exact, key, cache, mini }
+  hasOwn: false, // une miniature importée est gardée avec le projet
+  own: null, // cette miniature, chargée : { canvas, width, height, cache, mini }
+  ownLoad: null, // son chargement en cours (promesse)
   frameTimer: null,
   frameRequest: 0,
   proposals: null, // images proposées : [{ time, score, best }]
@@ -72,7 +82,7 @@ function fillLayer(layer) {
 function normalizeDesign(data) {
   if (!data || typeof data !== "object") return null;
   return {
-    time: 0, format: "9:16", subtitles: false, fit: "fill", zoom: 1, pan_x: 0.5, pan_y: 0.5, style: "",
+    time: 0, format: "9:16", subtitles: false, own_image: false, fit: "fill", zoom: 1, pan_x: 0.5, pan_y: 0.5, style: "",
     intro: false, intro_seconds: 0, image_format: "jpg",
     ...data,
     filters: { ...thumb.filterDefaults, ...(data.filters || {}) },
@@ -638,16 +648,19 @@ function renderThumbnail(canvas, design, base, { width: W, height: H, scale = 1,
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, W, H);
-  if (base) drawPicture(ctx, design, base, W, H);
-  drawVignette(ctx, design.filters.vignette, W, H);
+  const own = design.own_image; // sa propre miniature : telle quelle, sans style ni retouche
+  if (base) drawPicture(ctx, own ? { ...design, filters: PLAIN_FILTERS } : design, base, W, H);
   const boxes = [];
-  for (const layer of design.layers) {
-    if (layer.type === "gradient") drawGradient(ctx, layer, W, H);
-    else if (layer.type === "rect") drawRect(ctx, layer, W, H);
-    else if (layer.type === "frame") drawFrame(ctx, layer, W, H);
-    else if (layer.type === "text") {
-      const box = drawText(ctx, layer, layerText(design, layer, placeholder), W, H, scale);
-      if (box) boxes.push(box);
+  if (!own) {
+    drawVignette(ctx, design.filters.vignette, W, H);
+    for (const layer of design.layers) {
+      if (layer.type === "gradient") drawGradient(ctx, layer, W, H);
+      else if (layer.type === "rect") drawRect(ctx, layer, W, H);
+      else if (layer.type === "frame") drawFrame(ctx, layer, W, H);
+      else if (layer.type === "text") {
+        const box = drawText(ctx, layer, layerText(design, layer, placeholder), W, H, scale);
+        if (box) boxes.push(box);
+      }
     }
   }
   if (guides) drawGuides(ctx, W, H, scale);
@@ -694,7 +707,7 @@ function captureLive() {
   return true;
 }
 
-function loadImage(blob) {
+function loadImage(blob, failure = "L'image de la vidéo n'a pas pu être lue.") {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const image = new Image();
@@ -704,7 +717,7 @@ function loadImage(blob) {
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error(tr("L'image de la vidéo n'a pas pu être lue.")));
+      reject(new Error(tr(failure)));
     };
     image.src = url;
   });
@@ -734,7 +747,7 @@ function scheduleExactFrame(delay = 250) {
 
 async function requestExactFrame() {
   const design = thumb.design;
-  if (!design || !thumb.active || !thumb.hasFile) return;
+  if (!design || design.own_image || !thumb.active || !thumb.hasFile) return;
   if (!videoEl().paused) return; // pendant la lecture, les images du lecteur suffisent
   if (thumb.base && thumb.base.exact && thumb.base.key === frameKey(design)) return;
   const request = ++thumb.frameRequest;
@@ -766,6 +779,90 @@ async function exactBase() {
   return base;
 }
 
+// ---------------------------------------------------------------------------
+// Ma miniature : une image faite dans un autre logiciel, gardée avec le projet
+// ---------------------------------------------------------------------------
+
+// L'image posée sous la miniature : la miniature importée, ou l'image de la vidéo.
+function pictureOf(design) {
+  return design && design.own_image ? thumb.own : thumb.base;
+}
+
+function ownBase(image) {
+  const ratio = Math.min(1, OWN_MAX / Math.max(image.naturalWidth, image.naturalHeight));
+  return makeBase(image, Math.max(1, Math.round(image.naturalWidth * ratio)),
+    Math.max(1, Math.round(image.naturalHeight * ratio)));
+}
+
+// La miniature importée, demandée à l'application (une seule fois).
+function loadOwnImage() {
+  if (thumb.own || !thumb.hasOwn || !thumb.jobId) return Promise.resolve(thumb.own);
+  if (!thumb.ownLoad) {
+    const jobId = thumb.jobId;
+    thumb.ownLoad = api(`/api/jobs/${jobId}/thumbnail/own`)
+      .then(async (response) => loadImage(await response.blob(), "Votre miniature n'a pas pu être lue."))
+      .then((image) => {
+        if (thumb.jobId !== jobId) return null;
+        if (!thumb.own) thumb.own = ownBase(image); // (une image importée entre-temps reste)
+        scheduleThumbDraw();
+        return thumb.own;
+      })
+      .finally(() => {
+        if (thumb.jobId === jobId) thumb.ownLoad = null;
+      });
+  }
+  return thumb.ownLoad;
+}
+
+// La miniature importée, prête à être enregistrée ou posée au début de la vidéo.
+async function ownPicture() {
+  const own = await loadOwnImage();
+  if (!own) throw new Error(tr("Choisissez d'abord votre miniature (module Miniature, « Ma miniature »)."));
+  return own;
+}
+
+function chooseOwnImage() {
+  $("tb-own-input").value = "";
+  $("tb-own-input").click();
+}
+
+// Une image choisie sur l'ordinateur : vérifiée (lisible), envoyée à
+// l'application qui la garde avec le projet, puis utilisée comme miniature.
+async function importOwnImage(file) {
+  if (!file || !thumb.design) return;
+  if (!OWN_TYPES.includes(file.type)) {
+    showError(tr("Choisissez une image JPG, PNG ou WebP."));
+    return;
+  }
+  const jobId = thumb.jobId;
+  const view = state.view;
+  $("tb-own-choose").disabled = $("thumb-empty").disabled = true;
+  try {
+    const image = await loadImage(file, "Cette image n'a pas pu être lue.");
+    await api(`/api/jobs/${jobId}/thumbnail/own`, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+    if (!stillShowing(view) || thumb.jobId !== jobId) return;
+    thumb.own = ownBase(image);
+    thumb.hasOwn = true;
+    beginThumbChange(`own-${Date.now()}`);
+    Object.assign(thumb.design, { own_image: true, zoom: 1, pan_x: 0.5, pan_y: 0.5 }); // nouvelle image : recentrée
+    writeThumbControls();
+    thumbChanged();
+  } catch (error) {
+    if (stillShowing(view)) showError(error.message);
+  } finally {
+    $("tb-own-choose").disabled = $("thumb-empty").disabled = false;
+  }
+}
+
+// Image de la vidéo ou « Ma miniature » : le panneau ne montre que ce qui sert.
+function renderPictureChoice() {
+  const own = thumb.design.own_image;
+  setRadio("tb-picture", own ? "own" : "video");
+  $("thumb-panel").classList.toggle("own-picture", own);
+  $("tb-own-choose-text").textContent = thumb.hasOwn ? tr("Remplacer mon image…") : tr("Choisir mon image…");
+  if (own) loadOwnImage().catch((error) => showError(error.message));
+}
+
 async function fontsReady(design) {
   const fonts = new Set(textLayers(design).map((l) => l.font));
   await Promise.all([...fonts].map((font) => document.fonts.load(`64px "AT-${font}"`).catch(() => {})));
@@ -792,7 +889,8 @@ function scheduleThumbDraw() {
 function drawThumbPreview() {
   if (!thumb.active || !thumb.design) return;
   const [W, H] = thumbSize();
-  thumb.boxes = renderThumbnail(thumbCanvas(), thumb.design, thumb.base, {
+  $("thumb-empty").hidden = !(thumb.design.own_image && !thumb.hasOwn);
+  thumb.boxes = renderThumbnail(thumbCanvas(), thumb.design, pictureOf(thumb.design), {
     width: W, height: H, scale: thumbScale(), guides: $("tb-guides").checked,
     selected: thumb.showSelection ? thumb.selected : null,
   });
@@ -845,7 +943,7 @@ function renderStyleCards() {
 // Chaque vignette : le style posé sur l'image choisie, avec le titre écrit.
 function drawStyleCards() {
   const design = thumb.design;
-  if (!design || !thumb.active) return;
+  if (!design || design.own_image || !thumb.active) return; // (styles cachés avec « Ma miniature »)
   const [W, H] = thumbSize();
   const base = miniOf(thumb.base);
   for (const button of document.querySelectorAll(".tb-style-btn")) {
@@ -873,6 +971,7 @@ function percent(value) {
 function writeThumbControls() {
   const design = thumb.design;
   if (!design) return;
+  renderPictureChoice();
   setRadio("tb-format", design.format);
   setRadio("tb-fit", design.fit);
   setRadio("tb-type", design.image_format);
@@ -1152,9 +1251,10 @@ function textAt(point) {
 }
 
 function canPan() {
-  if (!thumb.base) return false;
+  const base = pictureOf(thumb.design);
+  if (!base) return false;
   const [W, H] = thumbSize();
-  const rect = pictureRect(thumb.design, thumb.base, W, H);
+  const rect = pictureRect(thumb.design, base, W, H);
   return Math.abs(rect.w - W) > 1 || Math.abs(rect.h - H) > 1;
 }
 
@@ -1205,8 +1305,8 @@ function onThumbPointerMove(event) {
       target.x = Math.round(x * 1000) / 1000;
       target.y = Math.round(y * 1000) / 1000;
     }
-  } else if (thumb.base) {
-    const rect = pictureRect({ ...thumb.design, pan_x: 0.5, pan_y: 0.5 }, thumb.base, W, H);
+  } else if (pictureOf(thumb.design)) {
+    const rect = pictureRect({ ...thumb.design, pan_x: 0.5, pan_y: 0.5 }, pictureOf(thumb.design), W, H);
     const pan = (start, delta, free) => (Math.abs(free) > 1 ? Math.min(1, Math.max(0, start + delta / free)) : start);
     thumb.design.pan_x = Math.round(pan(drag.pan[0], dx, W - rect.w) * 1000) / 1000;
     thumb.design.pan_y = Math.round(pan(drag.pan[1], dy, H - rect.h) * 1000) / 1000;
@@ -1319,7 +1419,7 @@ async function saveThumbnailImage() {
   button.disabled = true;
   const jobId = thumb.jobId;
   try {
-    const base = await exactBase();
+    const base = design.own_image ? await ownPicture() : await exactBase();
     const [W, H] = THUMB_SIZES[design.format];
     const type = design.image_format === "png" ? "image/png" : "image/jpeg";
     const blob = await thumbnailBlob(design, base, W, H, type);
@@ -1341,7 +1441,7 @@ async function saveThumbnailImage() {
 async function prepareIntro() {
   const design = thumb.design;
   if (!design || !design.intro || !studio.video || !thumb.ready) return null;
-  const base = await exactBase();
+  const base = design.own_image ? await ownPicture() : await exactBase();
   const blob = await thumbnailBlob(design, base, studio.video.width, studio.video.height, "image/png");
   await api(`/api/jobs/${thumb.jobId}/thumbnail/image?kind=intro&format=png`, {
     method: "PUT", headers: { "Content-Type": "image/png" }, body: blob,
@@ -1469,6 +1569,7 @@ function setupThumbnail(job) {
   thumb.view = state.view;
   thumb.jobId = state.jobId;
   thumb.hasFile = Boolean(job.result.video && job.result.has_file);
+  thumb.hasOwn = Boolean(job.result.own_thumbnail);
   thumb.design = job.result.video ? normalizeDesign(job.result.thumbnail) : null;
   $("tb-notice").hidden = thumb.hasFile;
   $("tb-notice").textContent = tr("La vidéo n'est plus disponible : la miniature ne peut pas être créée. Relancez la transcription du fichier.");
@@ -1483,13 +1584,15 @@ function resetThumbnail() {
   clearTimeout(thumb.cardsTimer);
   thumb.frameRequest += 1;
   Object.assign(thumb, {
-    jobId: null, hasFile: false, design: null, autoTime: false, active: false, base: null, proposals: null,
+    jobId: null, hasFile: false, design: null, autoTime: false, active: false, base: null, hasOwn: false, own: null,
+    ownLoad: null, proposals: null,
     titles: null, titleIndex: 0, selected: "title", showSelection: false, boxes: [], drag: null, undo: [], redo: [],
     lastChange: { kind: "", at: 0 }, saveFor: null,
   });
   $("tb-strip").replaceChildren();
   $("tb-texts").replaceChildren();
   $("result-card").classList.remove("thumb-wide");
+  $("thumb-empty").hidden = true;
   setThumbLoading(false);
   updateThumbUndoButtons();
 }
@@ -1497,6 +1600,19 @@ function resetThumbnail() {
 // Commandes du panneau : chacune modifie les réglages, puis l'aperçu est redessiné.
 function bindThumbControls() {
   const design = () => thumb.design;
+  for (const radio of document.querySelectorAll('input[name="tb-picture"]')) {
+    radio.addEventListener("change", () => {
+      const own = radio.value === "own";
+      beginThumbChange(`picture-${Date.now()}`);
+      design().own_image = own;
+      writeThumbControls();
+      thumbChanged({ cards: !own, frame: !own });
+      if (own && !thumb.hasOwn) chooseOwnImage(); // pas encore d'image : la fenêtre de choix s'ouvre
+    });
+  }
+  $("tb-own-choose").addEventListener("click", chooseOwnImage);
+  $("thumb-empty").addEventListener("click", chooseOwnImage);
+  $("tb-own-input").addEventListener("change", () => importOwnImage($("tb-own-input").files[0]));
   for (const radio of document.querySelectorAll('input[name="tb-format"]')) {
     radio.addEventListener("change", () => {
       beginThumbChange(`format-${Date.now()}`);

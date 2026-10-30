@@ -340,6 +340,7 @@ def _result(job: Job) -> dict:
         "cues": [cue_to_json(c) for c in job.cues] if job.cues is not None else None,
         "style": job.style,
         "thumbnail": job.thumbnail,  # réglages de la miniature (None : pas encore faite)
+        "own_thumbnail": history.image_path(job.id) is not None,  # miniature importée par l'utilisateur
         # False : vidéo ouverte pour sa miniature, pas encore transcrite (et pourquoi
         # la dernière transcription demandée a échoué, s'il y a lieu).
         "transcribed": job.transcribed,
@@ -883,6 +884,14 @@ async def render_file(request: Request) -> Response:
 
 MAX_IMAGE_BYTES = 40_000_000
 IMAGE_TYPES = {"jpg": ("image/jpeg", b"\xff\xd8\xff"), "png": ("image/png", b"\x89PNG\r\n\x1a\n")}
+OWN_IMAGE_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}  # miniature importée
+
+
+def _image_extension(data: bytes) -> str:
+    """« jpg », « png » ou « webp » d'après le début du fichier (vide : autre chose)."""
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "webp"
+    return next((ext for ext, (_, magic) in IMAGE_TYPES.items() if data.startswith(magic)), "")
 
 
 async def list_thumbnail_styles(request: Request) -> Response:
@@ -1053,6 +1062,36 @@ async def upload_thumbnail_image(request: Request) -> Response:
     filename = thumbnail.image_name(job.source_name, image_format, size, _lang(request))
     job.thumbnail_file = (job.work_dir / name, filename)
     return JSONResponse({"filename": filename, "size": len(data)})
+
+
+async def upload_own_thumbnail(request: Request) -> Response:
+    """Sa propre miniature, faite dans un autre logiciel (JPG, PNG ou WebP) :
+    gardée avec le projet, elle remplace la précédente."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None or job.video is None:
+        return _error("Transcription introuvable.", 404)
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > MAX_IMAGE_BYTES:
+            return _error("Image trop volumineuse.")
+    extension = _image_extension(bytes(data[:16]))
+    if not extension:
+        return _error("Choisissez une image JPG, PNG ou WebP.")
+    try:
+        await run_in_threadpool(history.save_image, job.id, bytes(data), extension)
+    except OSError as exc:
+        return _error(f"L'image n'a pas pu être gardée : {exc}", 500)
+    return JSONResponse({"ok": True})
+
+
+async def own_thumbnail(request: Request) -> Response:
+    """La miniature importée pour ce projet."""
+    job = _job_or_404(request)
+    path = history.image_path(job.id) if job is not None else None
+    if path is None:
+        return _error("Aucune miniature importée.", 404)
+    return FileResponse(path, media_type=OWN_IMAGE_TYPES[path.suffix[1:]], headers={"Cache-Control": "no-store"})
 
 
 async def thumbnail_image(request: Request) -> Response:
@@ -1355,6 +1394,8 @@ routes = [
     Route("/api/jobs/{job_id}/thumbnail/titles", thumbnail_titles),
     Route("/api/jobs/{job_id}/thumbnail/image", upload_thumbnail_image, methods=["PUT"]),
     Route("/api/jobs/{job_id}/thumbnail/image", thumbnail_image, methods=["GET"]),
+    Route("/api/jobs/{job_id}/thumbnail/own", upload_own_thumbnail, methods=["PUT"]),
+    Route("/api/jobs/{job_id}/thumbnail/own", own_thumbnail, methods=["GET"]),
     Route("/api/music", music_state),
     Route("/api/music/versions/{version_id}/download", download_music_version, methods=["POST"]),
     Route("/api/music/versions/{version_id}/cancel", cancel_music_download, methods=["POST"]),

@@ -1546,6 +1546,7 @@ html.maximized .resize-edges { display: none; }
   white-space: nowrap;
   pointer-events: none;
 }
+.thumb-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .frame-step { display: inline-flex; gap: 4px; }
 .frame-step .icon-btn.raised { width: 32px; height: 32px; }
 .stage .chip-check span { background: var(--stage-raised); }
@@ -1556,6 +1557,9 @@ html.maximized .resize-edges { display: none; }
 .tb-section .section-label { margin-bottom: 0; }
 .tb-line { display: flex; align-items: center; gap: 10px; }
 .tb-line .hint { flex: 1; }
+/* « Ma miniature » : l'image importée remplace l'image de la vidéo, ses styles, textes et retouches */
+.thumb-panel.own-picture .tb-frame-only, .thumb-panel:not(.own-picture) .tb-own-only { display: none; }
+.tb-own { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .tb-mine-head { margin-top: 8px; }
 
 /* Images proposées : une bande de petites images, la choisie entourée */

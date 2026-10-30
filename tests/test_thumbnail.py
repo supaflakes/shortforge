@@ -52,7 +52,7 @@ def test_design_values_are_kept_in_bounds():
             "nimporte quoi",
         ],
         "texts": {"title": "Ligne 1\nLigne 2\n\x00Ligne 3\n4\n5\n6", "tag": 12, "autre": "x"},
-        "intro": True, "intro_seconds": 0.7, "image_format": "gif",
+        "intro": True, "intro_seconds": 0.7, "image_format": "gif", "own_image": 1,
     })
     assert design["time"] == 0 and design["format"] == "9:16" and design["subtitles"] is True
     assert design["fit"] == "fill" and design["zoom"] == 4 and design["pan_x"] == 0.5 and design["pan_y"] == 0.2
@@ -65,9 +65,11 @@ def test_design_values_are_kept_in_bounds():
     assert gradient == {**thumbnail.LAYER_DEFAULTS["gradient"], "opacity": 0.5}
     assert design["texts"] == {"title": "Ligne 1\nLigne 2\nLigne 3\n4"}  # 4 lignes au plus, pas d'invisibles
     assert design["intro"] is True and design["intro_seconds"] == 0.5 and design["image_format"] == "jpg"
+    assert design["own_image"] is True
     assert thumbnail.clean_design(None) is None and thumbnail.clean_design([]) is None
     many = thumbnail.clean_design({"layers": [{"type": "rect"}] * 40, "style": "y" * 999, "texts": {"tag": "z" * 999}})
     assert len(many["layers"]) == thumbnail.MAX_LAYERS and len(many["style"]) == 40 and len(many["texts"]["tag"]) == 200
+    assert many["own_image"] is False  # l'image de la vidéo, au départ
 
 
 def test_saved_styles_are_kept_replaced_and_deleted(isolated_data_dir):
@@ -313,6 +315,33 @@ def test_thumbnail_image_is_prepared_then_saved(client, video_job):
                          ({"kind": "intro", "format": "jpg"}, jpeg), ({"kind": "autre", "format": "jpg"}, jpeg)]:
         assert client.put(url, params=params, content=body, headers=HEADERS).status_code == 400
     assert client.put(url, params={"kind": "export", "format": "jpg"}, content=jpeg).status_code == 403
+
+
+def test_own_thumbnail_is_kept_with_the_project(client, video_job):
+    url = f"/api/jobs/{video_job.id}/thumbnail/own"
+    jpeg = video.capture_frame(video_job.input_path, video_job.work_dir, video_job.video, 1.0, max_height=100)
+    assert client.get(f"/api/jobs/{video_job.id}").json()["result"]["own_thumbnail"] is False
+    assert client.get(url).status_code == 404
+    assert client.put(url, content=jpeg).status_code == 403  # sans l'en-tête
+    response = client.put(url, content=b"GIF89a" + bytes(40), headers=HEADERS)
+    assert response.status_code == 400 and "JPG, PNG ou WebP" in response.json()["error"]
+    assert client.put(url, content=jpeg, headers=HEADERS).json() == {"ok": True}
+    saved = client.get(url)
+    assert saved.content == jpeg and saved.headers["content-type"] == "image/jpeg"
+    assert client.get(f"/api/jobs/{video_job.id}").json()["result"]["own_thumbnail"] is True
+    # Une autre image la remplace (PNG, WebP).
+    webp = b"RIFF\x10\x00\x00\x00WEBPVP8 " + bytes(8)
+    assert client.put(url, content=webp, headers=HEADERS).json() == {"ok": True}
+    saved = client.get(url)
+    assert saved.content == webp and saved.headers["content-type"] == "image/webp"
+    assert history.image_path(video_job.id).suffix == ".webp"
+    # Projet rouvert plus tard : la miniature importée est retrouvée.
+    design = {"own_image": True}
+    assert client.put(f"/api/jobs/{video_job.id}/thumbnail", json={"design": design}, headers=HEADERS).status_code == 200
+    server.jobs.discard(video_job)
+    assert client.get(url).content == webp
+    result = client.get(f"/api/jobs/{video_job.id}").json()["result"]
+    assert result["own_thumbnail"] is True and result["thumbnail"]["own_image"] is True
 
 
 def test_render_with_the_thumbnail_at_the_start(client, video_job, tmp_path):
