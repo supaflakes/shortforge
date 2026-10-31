@@ -13,7 +13,9 @@ Une vidéo ouverte pour sa miniature, sans transcription, y est aussi (texte vid
 Avec le texte sont gardés : les noms des personnes, les sous-titres corrigés à
 la main, le style choisi et la miniature (pour retrouver le travail en cours), et le chemin
 du fichier d'origine quand il a été lu directement là où il est : s'il n'a pas
-bougé, la transcription rouverte retrouve sa vidéo.
+bougé, la transcription rouverte retrouve sa vidéo. Une miniature faite dans un
+autre logiciel et importée par l'utilisateur est rangée à côté
+(« <id>-miniature.jpg », « .png » ou « .webp »).
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from .subtitles import cue_to_json
 from .transcript import Transcript, Word
 
 MAX_ENTRIES = 30
+IMAGE_EXTENSIONS = ("jpg", "png", "webp")  # miniature importée par l'utilisateur
 VERSION = 3  # 2 : sous-titres corrigés, style et chemin du fichier d'origine ; 3 : miniature
 
 _lock = threading.Lock()
@@ -169,6 +172,7 @@ def save(job) -> None:
         entries.sort(key=lambda e: -float(e.get("created_at", 0)))
         for old in entries[MAX_ENTRIES:]:
             entry_path(old["id"]).unlink(missing_ok=True)
+            _remove_image(old["id"])
         _write_index(entries[:MAX_ENTRIES])
 
 
@@ -192,7 +196,39 @@ def load(job_id: str) -> Optional[dict]:
 def delete(job_id: str) -> None:
     with _lock:
         entry_path(job_id).unlink(missing_ok=True)
+        _remove_image(job_id)
         _write_index([e for e in _read_index() if e["id"] != job_id])
+
+
+# --------------------------------------------------------------------------
+# Miniature importée : une image faite dans un autre logiciel (Canva, Photoshop…)
+# --------------------------------------------------------------------------
+
+
+def image_path(job_id: str) -> Optional[Path]:
+    """La miniature importée pour ce projet (None : aucune)."""
+    for extension in IMAGE_EXTENSIONS:
+        path = history_dir() / f"{job_id}-miniature.{extension}"
+        if path.is_file():
+            return path
+    return None
+
+
+def _remove_image(job_id: str) -> None:
+    for extension in IMAGE_EXTENSIONS:
+        (history_dir() / f"{job_id}-miniature.{extension}").unlink(missing_ok=True)
+
+
+def save_image(job_id: str, data: bytes, extension: str) -> None:
+    """Garde la miniature importée avec le projet (elle remplace la précédente)."""
+    if extension not in IMAGE_EXTENSIONS:
+        raise ValueError("type d'image inconnu")
+    path = history_dir() / f"{job_id}-miniature.{extension}"
+    temporary = path.with_name(path.name + ".tmp")
+    with _lock:
+        temporary.write_bytes(data)
+        _remove_image(job_id)
+        os.replace(temporary, path)
 
 
 def stamp() -> float:

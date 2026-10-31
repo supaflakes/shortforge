@@ -58,8 +58,18 @@ def test_history_saves_lists_and_prunes(isolated_data_dir):
     loaded = history.load(jobs[1].id)
     assert loaded["names"] == {"0": "Marie"} and loaded["video"]["width"] == 1080
     assert history.load("../index") is None and history.load("inconnu") is None
+    # Une miniature importée est rangée avec le projet, et supprimée avec lui.
+    history.save_image(jobs[0].id, b"\xff\xd8\xffjpeg", "jpg")
+    history.save_image(jobs[1].id, b"\xff\xd8\xffjpeg", "jpg")
+    history.save_image(jobs[1].id, b"\x89PNG\r\n\x1a\npng", "png")  # remplace la précédente
+    assert history.image_path(jobs[1].id).name == f"{jobs[1].id}-miniature.png"
+    assert sorted(p.name for p in isolated_data_dir.glob(f"{jobs[1].id}-*")) == [f"{jobs[1].id}-miniature.png"]
+    assert history.image_path(jobs[2].id) is None
+    with pytest.raises(ValueError):
+        history.save_image(jobs[2].id, b"GIF89a", "gif")
     history.delete(jobs[1].id)
     assert [e["id"] for e in history.list_entries()] == [jobs[2].id, jobs[0].id]
+    assert history.image_path(jobs[1].id) is None
     # Au-delà de la limite, les plus anciennes disparaissent.
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(history, "MAX_ENTRIES", 2)
@@ -67,7 +77,7 @@ def test_history_saves_lists_and_prunes(isolated_data_dir):
         extra.created_at = 2000.0
         history.save(extra)
     assert [e["name"] for e in history.list_entries()] == ["Fichier 9.mp4", "Fichier 2.mp4"]
-    assert not history.entry_path(jobs[0].id).exists()
+    assert not history.entry_path(jobs[0].id).exists() and history.image_path(jobs[0].id) is None
 
 
 def test_restored_job_keeps_text_but_not_the_file():

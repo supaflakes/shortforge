@@ -323,6 +323,13 @@ gardée. Dans « Projets récents », une telle vidéo est marquée « pas encor
   forme du format (une vidéo verticale en 16:9, par exemple), **« Remplir »** la recadre et
   **« Image entière, fond flou »** la montre en entier sur un fond flou. **« Agrandir
   l'image »** zoome ; glissez l'image sur l'aperçu pour choisir la partie visible.
+- **Ma miniature** : vous avez déjà fait votre miniature dans un autre logiciel (Canva,
+  Photoshop…) ? Choisissez **« Ma miniature »** à côté de « Image de la vidéo », puis
+  **« Choisir mon image… »** (JPG, PNG ou WebP). Elle est utilisée **telle quelle** : les
+  styles, les textes et les retouches sont cachés. Le cadrage (« Remplir », « Image entière,
+  fond flou », agrandir, glisser) sert si elle n'a pas la forme de la vidéo. Elle est gardée
+  avec le projet ; **« Remplacer mon image… »** en change. Revenir à « Image de la vidéo »
+  retrouve la miniature faite dans l'application, telle que vous l'aviez laissée.
 - **Styles prêts à l'emploi** : *Gros titre*, *Bandeau*, *Citation*, *Minimal*, *Surligneur*,
   *Néon*, *BD* et *Cadre*. Chaque vignette montre le style posé sur votre image, avec votre
   titre ; un clic l'applique. Un style, c'est une mise en page (dégradé sombre, bandeau,
@@ -357,7 +364,8 @@ Sous-titres) : quand vous cliquez sur **« Créer la vidéo »**, la miniature r
 premières images (une seule image, 0,5 s ou 1 s). Rien n'est décalé : le son, les
 sous-titres et la durée restent ceux de la vidéo. Dans l'application, choisissez ensuite la
 toute première image comme couverture. La miniature est mise au format de la vidéo (les
-textes reprennent leur place pour ce format).
+textes reprennent leur place pour ce format). Avec **« Ma miniature »**, c'est votre propre
+image qui est posée au début.
 
 **Créer la vidéo depuis le module Miniature.** Quand « Mettre la miniature au tout début de la
 vidéo » est activé, le bouton **« Créer la vidéo avec la miniature »** apparaît juste dessous :
@@ -617,8 +625,10 @@ de préférence après une virgule. Les mots avec une apostrophe ou un trait d'u
 - **Où est l'historique ?** Dans le dossier `historique` des données de l'application
   (`%LOCALAPPDATA%\ShortForge` sous Windows), un fichier par transcription. Il contient
   le texte, les sous-titres corrigés, le style, les réglages de la miniature et l'emplacement
-  du fichier d'origine, mais pas le son ni la vidéo. Vos styles de miniature sont dans le
-  fichier `styles-miniature.json` du même dossier de données.
+  du fichier d'origine, mais pas le son ni la vidéo. Une miniature importée (« Ma
+  miniature ») est rangée à côté (`<projet>-miniature.jpg`, `.png` ou `.webp`) et supprimée
+  avec le projet. Vos styles de miniature sont dans le fichier `styles-miniature.json` du
+  même dossier de données.
 - **Mise en veille** : l'ordinateur ne se met pas en veille pendant une transcription, la
   création d'une vidéo ou d'une musique, ou le téléchargement d'un modèle (l'écran, lui, peut
   s'éteindre).
@@ -730,7 +740,7 @@ Organisation du code (dossier `autotranscript/`) :
 | `exporters.py` | Création des fichiers texte, Word, dialogue et `.srt`, découpage en sous-titres |
 | `subtitles.py` | Style et effets des sous-titres incrustés, fichier `.ass` |
 | `fonts.py` | Polices des sous-titres et largeur du texte |
-| `thumbnail.py` | Miniature : styles prêts à l'emploi et styles enregistrés, vérification des réglages, images et titres proposés |
+| `thumbnail.py` | Miniature : styles prêts à l'emploi et styles enregistrés, vérification des réglages, images et titres proposés (la miniature importée est rangée par `history.py`) |
 | `video.py` | Analyse de la vidéo, aperçu exact, image pour la miniature, création de la vidéo sous-titrée (processeur ou carte graphique, miniature au début) |
 | `music.py` | Musique : versions du modèle selon l'ordinateur (dont les versions détaillées et leurs réglages), installation du moteur (pip) et des modèles |
 | `music_generation.py`, `music_worker.py` | Musique : création des morceaux (une demande à la fois), dans un processus séparé qui fait tourner ACE-Step |

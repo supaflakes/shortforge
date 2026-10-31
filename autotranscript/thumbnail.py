@@ -1,4 +1,5 @@
-"""Miniature de la vidéo : une image de la vidéo, un style posé dessus, un titre.
+"""Miniature de la vidéo : une image de la vidéo, un style posé dessus, un titre
+(ou une miniature déjà prête, faite dans un autre logiciel et importée).
 
 La miniature est dessinée par la page (static/thumbnail.js), sur un « canvas »
 (une zone de dessin) : l'aperçu est exactement l'image enregistrée. Ici :
@@ -287,6 +288,9 @@ def clean_design(data) -> Optional[dict]:
         "time": _number(data.get("time"), 0.0, 1e7, 0.0),
         "format": data.get("format") if data.get("format") in FORMATS else FORMATS[0],
         "subtitles": bool(data.get("subtitles", False)),
+        # Sa propre miniature, faite dans un autre logiciel (rangée avec le projet,
+        # voir history.image_path) : posée telle quelle, sans style ni retouche.
+        "own_image": bool(data.get("own_image", False)),
         "fit": data.get("fit") if data.get("fit") in FITS else FITS[0],
         "zoom": _number(data.get("zoom"), 1.0, 4.0, 1.0),
         "pan_x": _number(data.get("pan_x"), 0.0, 1.0, 0.5),
