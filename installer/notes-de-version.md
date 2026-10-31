@@ -1,17 +1,20 @@
-## Nouveautés de la version 3.9.0
+## Nouveautés de la version 3.10.0
 
-Des morceaux plus riches dans le module **Musique** :
+Dans le module **Miniature**, vous pouvez maintenant utiliser **votre propre miniature**,
+faite dans un autre logiciel (Canva, Photoshop…) :
 
-- **Un plan pour chaque style** : avec un style et le plan « Automatique », le morceau suit
-  maintenant un plan fait pour ce style, qui met chaque instrument en avant (pour *Jazz
-  lounge* : le thème au saxophone, un solo de piano, un solo de trompette, puis le retour du
-  thème). Plus d'instruments entendus, et des parties qui contrastent.
-- **Des styles décrits en phrases**, comme les descriptions avec lesquelles l'IA a appris :
-  qui ouvre le morceau, qui joue la mélodie, les solos.
-- **Nouveau réglage « Créativité du compositeur »** : *Inventive* donne des mélodies et des
-  arrangements moins attendus (mais parfois moins cohérents). Les morceaux créés ainsi sont
-  marqués « compositeur inventif » dans la bibliothèque.
-- Et depuis la version 3.8 : des styles plus détaillés et un calcul mieux réglé.
+- Dans la partie **Image**, choisissez **« Ma miniature »**, puis **« Choisir mon image… »**
+  (JPG, PNG ou WebP). Elle est utilisée telle quelle, sans style ni texte ajouté.
+- Activez **« Mettre la miniature au tout début de la vidéo »** : votre image recouvre les
+  toutes premières images de la vidéo créée. Pratique pour TikTok, qui ne laisse choisir comme
+  couverture qu'une image de la vidéo.
+- Si elle n'a pas la forme de la vidéo, le cadrage reste réglable (remplir, image entière sur
+  fond flou, agrandir, glisser).
+- Elle est gardée avec le projet ; « Image de la vidéo » retrouve à tout moment la miniature
+  faite dans l'application.
+
+Et depuis la version 3.9 : des morceaux plus riches dans le module **Musique** (un plan pour
+chaque style, des solos, le réglage « Créativité du compositeur »).
 
 ## Installer ShortForge sur Windows
 
