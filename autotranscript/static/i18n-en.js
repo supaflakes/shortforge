@@ -107,8 +107,6 @@ Object.assign(I18N.en, {
   "Transcription": "Transcript",
   "Le texte de la transcription : Texte, Word, Dialogue ou sous-titres .srt": "The transcript text: Text, Word, Dialogue or .srt subtitles",
   "Bientôt": "Coming soon",
-  "Bientôt : voix sans hésitations, musique de fond, filtres, miniature":
-    "Coming soon: voice without hesitations, background music, filters, thumbnail",
   "Onglets": "Tabs",
   "Exporter le texte": "Export text",
   "Même taille et même fluidité que la vidéo d'origine, son d'origine conservé, qualité visuellement identique.":

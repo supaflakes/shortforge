@@ -7,7 +7,6 @@ Object.assign(I18N.en, {
   // Repères : zones souvent cachées par les applications
   "Haut de l'écran": "Top of the screen",
   "Boutons": "Buttons",
-  "Nom, légende, musique": "Name, caption, music",
   "Barre de navigation": "Navigation bar",
   "Nom, légende, audio": "Name, caption, audio",
   "Nom, légende": "Name, caption",

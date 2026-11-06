@@ -676,7 +676,7 @@ const SAFE_ZONES = {
     zones: [
       { x: 0, y: 0, w: 1, h: 0.1, label: tr("Haut de l'écran") },
       { x: 0.84, y: 0.45, w: 0.16, h: 0.39, label: tr("Boutons") },
-      { x: 0, y: 0.76, w: 0.84, h: 0.17, label: tr("Nom, légende, musique") },
+      { x: 0, y: 0.76, w: 0.84, h: 0.17, label: tr("Nom, légende") },
       { x: 0, y: 0.93, w: 1, h: 0.07, label: tr("Barre de navigation") },
     ],
   },

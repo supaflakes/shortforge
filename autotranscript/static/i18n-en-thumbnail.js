@@ -4,7 +4,6 @@ Object.assign(I18N.en, {
   // Colonne des modules
   "Miniature": "Thumbnail",
   "Miniature de la vidéo : une image de la vidéo, un style et votre titre": "Video thumbnail: a frame of the video, a style and your title",
-  "Bientôt : voix sans hésitations, musique de fond, filtres": "Coming soon: voice without hesitations, background music, filters",
 
   // Aperçu et frise
   "Aperçu de la miniature": "Thumbnail preview",
