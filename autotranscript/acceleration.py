@@ -13,11 +13,6 @@
 
 La variable d'environnement AUTOTRANSCRIPT_ENGINE (« ctranslate2 » ou
 « mlx ») force un moteur, pour le dépannage.
-
-Le module Musique (music.py) se sert aussi d'ici : le nom, la mémoire et la
-génération des cartes NVIDIA (`nvidia_cards`), et la mémoire vive de
-l'ordinateur (`system_memory_gb`), pour proposer les versions du modèle de
-musique qui peuvent y tourner.
 """
 
 from __future__ import annotations
@@ -123,36 +118,6 @@ def nvidia_cards() -> list[GpuInfo]:
 def nvidia_gpu_present() -> bool:
     """Une carte graphique NVIDIA (avec son pilote) est-elle présente ?"""
     return bool(nvidia_cards())
-
-
-def system_memory_gb() -> float:
-    """Mémoire vive de l'ordinateur, en Go (0 si elle n'a pas pu être lue)."""
-    try:
-        if sys.platform == "win32":
-            class MemoryStatus(ctypes.Structure):
-                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-
-            status = MemoryStatus()
-            status.dwLength = ctypes.sizeof(MemoryStatus)
-            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return 0.0
-            total = status.ullTotalPhys
-        elif sys.platform == "darwin":
-            value = ctypes.c_uint64(0)
-            size = ctypes.c_size_t(ctypes.sizeof(value))
-            libc = ctypes.CDLL("libc.dylib")
-            if libc.sysctlbyname(b"hw.memsize", ctypes.byref(value), ctypes.byref(size), None, 0) != 0:
-                return 0.0
-            total = value.value
-        else:
-            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (OSError, AttributeError, ValueError):
-        return 0.0
-    return round(total / 1024**3, 1)
 
 
 def nvidia_supported() -> bool:

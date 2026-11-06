@@ -320,7 +320,6 @@ Object.assign(I18N.en, {
   "Des sous-titres animés, incrustés dans la vidéo.": "Animated subtitles, burned into the video.",
   "Le texte de ce qui est dit, à relire et à exporter.": "The text of what is said, to review and export.",
   "L'image de couverture, sans attendre de transcription.": "The cover image, without waiting for a transcription.",
-  "Des morceaux instrumentaux créés par l'IA.": "Instrumental tracks created by AI.",
   "Glissez une vidéo": "Drop a video",
   "Elle est transcrite, puis vous préparez ses sous-titres. Un fichier, ou plusieurs à la suite.":
     "It is transcribed, then you prepare its subtitles. One file, or several in a row.",

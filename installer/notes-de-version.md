@@ -13,9 +13,6 @@ faite dans un autre logiciel (Canva, Photoshop…) :
 - Elle est gardée avec le projet ; « Image de la vidéo » retrouve à tout moment la miniature
   faite dans l'application.
 
-Et depuis la version 3.9 : des morceaux plus riches dans le module **Musique** (un plan pour
-chaque style, des solos, le réglage « Créativité du compositeur »).
-
 ## Installer ShortForge sur Windows
 
 1. Téléchargez le fichier **ShortForge-Installateur-….exe** ci-dessous (rubrique *Assets*).

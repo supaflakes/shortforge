@@ -37,7 +37,7 @@
   </div>
 
   <!-- Accueil : la colonne des modules à gauche (comme dans le studio), puis l'espace du
-       module choisi, avec ses projets et ses réglages. Musique a son propre écran (music.js). -->
+       module choisi, avec ses projets et ses réglages. -->
   <div class="home-shell" id="home-shell">
   <nav class="modules home-rail" aria-label="Modules">
     <div class="topbar drag modules-head">
@@ -54,10 +54,6 @@
     <button type="button" class="module-btn" data-home-module="thumbnail" aria-pressed="false" title="L'image de couverture, sans attendre de transcription.">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-10 9"/></svg>
       <span>Miniature</span>
-    </button>
-    <button type="button" class="module-btn" data-home-module="music" aria-pressed="false" title="Des morceaux instrumentaux créés par l'IA.">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
-      <span>Musique</span>
     </button>
     <span class="module-btn soon" title="Bientôt : voix sans hésitations, filtres">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -208,270 +204,6 @@
           <div class="start">
             <button class="btn primary big" id="start-btn" disabled>Lancer la transcription</button>
             <small class="hint" id="start-hint">Choisissez d'abord un fichier.</small>
-          </div>
-        </div>
-      </div>
-    </aside>
-  </section>
-
-  <!-- Musique : morceaux instrumentaux créés sur l'ordinateur par ACE-Step, et leur bibliothèque (music.js) -->
-  <section class="view home music" id="music-card" data-module="music" hidden>
-    <main class="home-main">
-      <header class="topbar drag home-head">
-        <span class="home-icon" aria-hidden="true">
-          <svg class="i" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
-        </span>
-        <div class="home-title">
-          <h1>Musique</h1>
-          <p>Des morceaux instrumentaux créés par l'IA.</p>
-        </div>
-        <span class="spacer"></span>
-        <span class="privacy">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-          Tout reste sur votre ordinateur
-        </span>
-      </header>
-
-      <!-- Création en cours -->
-      <section class="music-task" id="music-task" aria-live="polite" hidden>
-        <div class="music-task-row">
-          <span class="history-kind current">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>
-          </span>
-          <div class="music-task-text">
-            <div class="history-name" id="music-task-title"></div>
-            <div class="history-meta" id="music-task-stage"></div>
-            <div class="music-composer-note" id="music-task-composer" hidden></div>
-          </div>
-          <span class="mono faint" id="music-task-percent"></span>
-          <button type="button" class="btn small" id="music-cancel">Annuler</button>
-        </div>
-        <div class="meter"><div id="music-task-bar"></div></div>
-      </section>
-
-      <!-- Bibliothèque : les morceaux créés, rangés dans le dossier Musique de l'ordinateur -->
-      <section class="history music-library" id="music-library" aria-labelledby="music-library-title">
-        <div class="section-head">
-          <h2 id="music-library-title">Bibliothèque</h2>
-          <span class="mono faint" id="music-count"></span>
-          <span class="spacer"></span>
-        </div>
-        <div class="music-tools" id="music-tools" hidden>
-          <label class="music-search">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
-            <input type="search" id="music-search" placeholder="Rechercher : titre, style, instrument…" aria-label="Rechercher un morceau" spellcheck="false" autocomplete="off">
-          </label>
-          <label class="chip-check" title="Afficher seulement les favoris">
-            <input type="checkbox" id="music-favorites">
-            <span>
-              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
-              Favoris
-            </span>
-          </label>
-          <button type="button" class="btn quiet small" id="music-folder" title="Ouvrir le dossier des morceaux">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-            Ouvrir le dossier
-          </button>
-        </div>
-        <ul class="history-list music-list" id="music-list"></ul>
-        <p class="hint music-none" id="music-none" hidden>Aucun morceau ne correspond.</p>
-        <div class="music-empty" id="music-empty" hidden>
-          <span class="dz-icon">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
-          </span>
-          <span class="dz-title">Vos morceaux apparaîtront ici</span>
-          <span class="dz-sub" id="music-empty-ready">Choisissez un style ou décrivez une ambiance, puis cliquez sur « Créer la musique ». Chaque morceau est unique, instrumental, et libre de droits pour vos vidéos.</span>
-          <span class="dz-sub" id="music-empty-setup" hidden>Commencez par télécharger une version du modèle (à droite) : une seule fois, ensuite tout se fait sans Internet. Chaque morceau sera unique, instrumental, et libre de droits pour vos vidéos.</span>
-        </div>
-      </section>
-    </main>
-
-    <aside class="side">
-      <header class="topbar drag edge-right"><h2 class="side-title">Créer un morceau</h2></header>
-      <div class="side-body">
-        <!-- Versions du modèle (ACE-Step), proposées d'après la carte graphique ou la mémoire de l'ordinateur -->
-        <section class="music-setup" id="music-setup" aria-labelledby="music-setup-title" hidden>
-          <div class="section-head">
-            <h3 class="section-label" id="music-setup-title">Versions du modèle</h3>
-          </div>
-          <p class="hint" id="music-setup-intro">La musique est créée sur votre ordinateur par ACE-Step, un modèle gratuit et libre (licence MIT). Choisissez la version à télécharger : une seule suffit.</p>
-          <p class="music-hardware" id="music-hardware"></p>
-          <p class="notice" id="music-blocker" hidden></p>
-          <ul class="model-list" id="music-versions"></ul>
-        </section>
-
-        <div class="settings" id="music-form" hidden>
-          <!-- Variante d'un morceau de la bibliothèque : même point de départ, un peu changé -->
-          <section class="music-variant" id="music-variant" aria-labelledby="music-variant-title" hidden>
-            <div class="music-variant-head">
-              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11l-3-3M20 17H9l3 3M18 7a3 3 0 0 1 0 6M6 17a3 3 0 0 1 0-6"/></svg>
-              <span class="music-variant-title" id="music-variant-title"></span>
-              <button type="button" class="icon-btn" id="music-variant-close" aria-label="Ne plus faire de variante" title="Ne plus faire de variante">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-              </button>
-            </div>
-            <div class="segmented" role="radiogroup" aria-label="Ressemblance avec le morceau d'origine">
-              <label><input type="radio" name="music-variation" value="tres_proche"><span>Très proche</span></label>
-              <label><input type="radio" name="music-variation" value="proche" checked><span>Proche</span></label>
-              <label><input type="radio" name="music-variation" value="differente"><span>Assez différente</span></label>
-            </div>
-            <small class="hint">La variante part du même point de départ que le morceau d'origine. Vous pouvez aussi changer la description ou le plan.</small>
-            <p class="music-variant-note" id="music-variant-cover" hidden></p>
-          </section>
-          <!-- Refaire un passage d'un morceau de la bibliothèque : le reste est gardé -->
-          <section class="music-variant music-passage" id="music-passage" aria-labelledby="music-passage-title" hidden>
-            <div class="music-variant-head">
-              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M19 12h2M7 5h10v14H7zM10 9v6M12 7v10M14 9v6"/></svg>
-              <span class="music-variant-title" id="music-passage-title"></span>
-              <button type="button" class="icon-btn" id="music-passage-close" aria-label="Ne plus refaire de passage" title="Ne plus refaire de passage">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-              </button>
-            </div>
-            <div class="music-passage-bar" aria-hidden="true"><div id="music-passage-zone"></div></div>
-            <div class="field">
-              <span class="field-row"><label for="music-passage-start">Début du passage</label><span class="value" id="music-passage-start-value"></span></span>
-              <input type="range" class="rng" id="music-passage-start" min="0" max="60" step="0.5" value="0">
-            </div>
-            <div class="field">
-              <span class="field-row"><label for="music-passage-end">Fin du passage</label><span class="value" id="music-passage-end-value"></span></span>
-              <input type="range" class="rng" id="music-passage-end" min="0" max="60" step="0.5" value="10">
-            </div>
-            <button type="button" class="btn small" id="music-passage-play">
-              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
-              <span id="music-passage-play-text">Écouter ce passage</span>
-            </button>
-            <small class="hint">Seul ce passage est recréé (de 3 secondes à 1 min 30) : le reste du morceau est gardé. Le nouveau passage suit la description ci-dessous.</small>
-          </section>
-          <div class="field">
-            <label class="field-label" for="music-version">Version du modèle</label>
-            <span class="select"><select id="music-version"></select></span>
-            <p class="music-composer-note" id="music-composer" hidden></p>
-            <button type="button" class="link-btn" id="music-versions-btn" aria-expanded="false">
-              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
-              Gérer les versions…
-            </button>
-          </div>
-          <div class="field">
-            <span class="field-label" id="music-styles-label">Style</span>
-            <div class="music-styles" id="music-styles" role="group" aria-labelledby="music-styles-label"></div>
-          </div>
-          <div class="field">
-            <label class="field-label" for="music-prompt">Description</label>
-            <textarea id="music-prompt" rows="4" maxlength="500" spellcheck="false" placeholder="Ex. : calm lo-fi beat, warm Rhodes piano, soft guitar, dusty drums, deep bass, relaxed"></textarea>
-            <small class="hint">Le style, l'ambiance et plusieurs instruments, de préférence en anglais : plus la description est précise, plus le morceau est riche. La musique est toujours instrumentale (sans voix).</small>
-            <small class="hint" id="music-prompt-cover" hidden>Facultative pour une reprise : sans description, elle garde le style de l'original.</small>
-          </div>
-          <!-- Reprise : un morceau de l'ordinateur rejoué dans le style décrit (mélodie, rythme et accords gardés) -->
-          <div class="field" id="music-cover-field">
-            <span class="field-label" id="music-cover-label">Morceau à reprendre <span class="faint">(facultatif)</span></span>
-            <div class="music-reference" id="music-cover" role="group" aria-labelledby="music-cover-label">
-              <button type="button" class="btn small" id="music-cover-choose">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
-                <span id="music-cover-choose-text">Choisir un fichier audio…</span>
-              </button>
-              <div class="music-reference-file" id="music-cover-file" hidden>
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
-                <span class="music-reference-name" id="music-cover-name"></span>
-                <span class="mono faint" id="music-cover-duration"></span>
-                <button type="button" class="icon-btn" id="music-cover-clear" aria-label="Ne plus reprendre ce morceau" title="Ne plus reprendre ce morceau">
-                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-                </button>
-              </div>
-            </div>
-            <input type="file" id="music-cover-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac" hidden>
-            <small class="hint">L'IA rejoue ce morceau dans le style décrit : elle garde sa mélodie, son rythme et ses accords, ainsi que sa durée et son tempo. Utilisez un morceau que vous avez le droit d'utiliser.</small>
-            <div class="music-cover-options" id="music-cover-options" hidden>
-              <span class="field-label" id="music-fidelity-label">Fidélité à l'original</span>
-              <div class="segmented" role="radiogroup" aria-labelledby="music-fidelity-label">
-                <label><input type="radio" name="music-fidelity" value="libre"><span>Libre</span></label>
-                <label><input type="radio" name="music-fidelity" value="equilibree"><span>Équilibrée</span></label>
-                <label><input type="radio" name="music-fidelity" value="fidele" checked><span>Fidèle</span></label>
-                <label><input type="radio" name="music-fidelity" value="tres_fidele"><span>Très fidèle</span></label>
-              </div>
-              <small class="hint">Plus la reprise est fidèle, plus elle suit l'original ; « Libre » laisse plus de place au style décrit, pour un grand changement de genre.</small>
-              <label class="switch-row">
-                <span>
-                  Garder la mélodie
-                  <small>Le calcul part du son de l'original : la mélodie est mieux gardée, mais le style change moins.</small>
-                </span>
-                <input type="checkbox" class="switch" id="music-cover-melody">
-              </label>
-              <label class="switch-row">
-                <span>
-                  Fidélité maximale
-                  <small>L'IA suit le son exact de l'original, pas un résumé : les accords sont mieux gardés, mais le style change difficilement.</small>
-                </span>
-                <input type="checkbox" class="switch" id="music-cover-exact">
-              </label>
-            </div>
-          </div>
-          <div class="field" id="music-plan-field">
-            <label class="field-label" for="music-plan">Plan du morceau</label>
-            <span class="select"><select id="music-plan">
-              <option value="">Automatique</option>
-              <option value="perso">Personnalisé</option>
-            </select></span>
-            <textarea id="music-structure" rows="5" maxlength="1000" spellcheck="false" aria-label="Étapes du morceau" placeholder="[Intro - calm]&#10;[Main Theme - piano]&#10;[Climax - powerful]&#10;[Outro - fade out]" hidden></textarea>
-            <small class="hint" id="music-plan-hint">Les étapes du morceau, dans l'ordre : il évolue au lieu de tourner en rond. Automatique : avec un style (sans changer sa description), un plan fait pour lui, avec des solos et des passages pour chaque instrument ; sinon, le modèle décide.</small>
-          </div>
-          <div class="field" id="music-creativity-field">
-            <span class="field-label" id="music-creativity-label">Créativité du compositeur</span>
-            <div class="segmented" role="radiogroup" aria-labelledby="music-creativity-label">
-              <label><input type="radio" name="music-creativity" value="normale" checked><span>Normale</span></label>
-              <label><input type="radio" name="music-creativity" value="inventive"><span>Inventive</span></label>
-            </div>
-            <small class="hint">Inventive : des mélodies et des arrangements moins attendus, mais parfois moins cohérents. Sans compositeur, ce réglage ne change rien.</small>
-          </div>
-          <div class="field">
-            <span class="field-label" id="music-reference-label">Morceau de référence <span class="faint">(facultatif)</span></span>
-            <div class="music-reference" id="music-reference" role="group" aria-labelledby="music-reference-label">
-              <button type="button" class="btn small" id="music-reference-choose">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
-                <span id="music-reference-choose-text">Choisir un fichier audio…</span>
-              </button>
-              <div class="music-reference-file" id="music-reference-file" hidden>
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
-                <span class="music-reference-name" id="music-reference-name"></span>
-                <span class="mono faint" id="music-reference-duration"></span>
-                <button type="button" class="icon-btn" id="music-reference-clear" aria-label="Retirer le morceau de référence" title="Retirer le morceau de référence">
-                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-                </button>
-              </div>
-            </div>
-            <input type="file" id="music-reference-input" accept="audio/*,video/*,.mkv,.m4a,.opus,.flac,.wma,.aac" hidden>
-            <small class="hint">L'IA reprend le son de ce morceau (instruments, mixage, ambiance), pas sa mélodie. Utilisez un morceau que vous avez le droit d'utiliser.</small>
-          </div>
-          <div class="field" id="music-duration-field">
-            <span class="field-row"><label for="music-duration">Durée</label><span class="value" id="music-duration-value"></span></span>
-            <input type="range" class="rng" id="music-duration" min="10" max="300" step="5" value="60">
-            <div class="range-scale"><span>10 s</span><span>5 min</span></div>
-          </div>
-          <label class="field" id="music-bpm-field">
-            <span class="field-label">Tempo</span>
-            <span class="select"><select id="music-bpm">
-              <option value="">Automatique (selon le style)</option>
-              <option value="70">Lent · 70 BPM</option>
-              <option value="90">Posé · 90 BPM</option>
-              <option value="110">Modéré · 110 BPM</option>
-              <option value="128">Entraînant · 128 BPM</option>
-              <option value="150">Rapide · 150 BPM</option>
-            </select></span>
-          </label>
-          <div class="field">
-            <span class="field-label" id="music-number-label">Nombre de morceaux</span>
-            <div class="segmented" role="radiogroup" aria-labelledby="music-number-label">
-              <label><input type="radio" name="music-number" value="1" checked><span>1</span></label>
-              <label><input type="radio" name="music-number" value="2"><span>2</span></label>
-              <label><input type="radio" name="music-number" value="3"><span>3</span></label>
-              <label><input type="radio" name="music-number" value="5"><span>5</span></label>
-              <label><input type="radio" name="music-number" value="10"><span>10</span></label>
-            </div>
-            <small class="hint">Avec la même description, chaque morceau est différent : pratique pour choisir, ou pour remplir votre bibliothèque.</small>
-          </div>
-          <p class="notice" id="music-notice" hidden></p>
-          <div class="start">
-            <button type="button" class="btn primary big" id="music-start" disabled>Créer la musique</button>
-            <small class="hint" id="music-start-hint"></small>
           </div>
         </div>
       </div>
@@ -1243,13 +975,11 @@
   <script src="/static/i18n-en-studio.js"></script>
   <script src="/static/i18n-en-review.js"></script>
   <script src="/static/i18n-en-thumbnail.js"></script>
-  <script src="/static/i18n-en-music.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/studio.js"></script>
   <script src="/static/review.js"></script>
   <script src="/static/transcript.js"></script>
   <script src="/static/thumbnail.js"></script>
-  <script src="/static/music.js"></script>
   <script src="/static/frame.js"></script>
 </body>
 </html>

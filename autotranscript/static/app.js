@@ -849,17 +849,6 @@ async function probePath(path) {
   }
 }
 
-// Colonne de gauche de l'accueil : Musique a son propre écran (music.js), les autres
-// modules partagent celui-ci.
-function chooseHomeModule(name) {
-  if (name === "music") {
-    openMusic();
-    return;
-  }
-  if (!$("music-card").hidden) closeMusic();
-  selectHomeModule(name);
-}
-
 function markHomeModule(name) {
   for (const button of document.querySelectorAll("[data-home-module]")) {
     button.setAttribute("aria-pressed", String(button.dataset.homeModule === name));
@@ -1043,11 +1032,11 @@ function setupDropzone() {
 // ---------------------------------------------------------------------------
 
 function showOnly(cardId) {
-  for (const id of ["setup-card", "progress-card", "result-card", "music-card"]) $(id).hidden = id !== cardId;
-  // L'accueil et Musique gardent la colonne des modules à gauche.
-  const home = cardId === "setup-card" || cardId === "music-card";
+  for (const id of ["setup-card", "progress-card", "result-card"]) $(id).hidden = id !== cardId;
+  // L'accueil garde la colonne des modules à gauche.
+  const home = cardId === "setup-card";
   $("home-shell").hidden = !home;
-  if (home) markHomeModule(cardId === "music-card" ? "music" : state.homeModule);
+  if (home) markHomeModule(state.homeModule);
   window.scrollTo(0, 0);
 }
 
@@ -1814,7 +1803,7 @@ async function init() {
   $("copy-btn").addEventListener("click", copyPreview);
   $("theme-btn").addEventListener("click", cycleTheme);
   for (const button of document.querySelectorAll("[data-home-module]")) {
-    button.addEventListener("click", () => chooseHomeModule(button.dataset.homeModule));
+    button.addEventListener("click", () => selectHomeModule(button.dataset.homeModule));
   }
   $("transcribe-btn").addEventListener("click", transcribeProject);
   lightScheme.addEventListener("change", () => applyTheme(themeChoice()));
@@ -1833,7 +1822,6 @@ async function init() {
   $("opt-chars").addEventListener("input", updateExportOptions);
   $("opt-chars-on").addEventListener("change", updateExportOptions);
   initStudio();
-  initMusic();
 
   updateStartButton(); // « Chargement des modèles… » en attendant la liste
   await refreshModels();
