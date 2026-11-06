@@ -1,17 +1,18 @@
-## Nouveautés de la version 3.10.0
+## Nouveautés de la version 4.0.0
 
-Dans le module **Miniature**, vous pouvez maintenant utiliser **votre propre miniature**,
-faite dans un autre logiciel (Canva, Photoshop…) :
+Le module **Musique** a été retiré : ShortForge se concentre sur trois modules,
+**Sous-titres**, **Transcription** et **Miniature**.
 
-- Dans la partie **Image**, choisissez **« Ma miniature »**, puis **« Choisir mon image… »**
-  (JPG, PNG ou WebP). Elle est utilisée telle quelle, sans style ni texte ajouté.
-- Activez **« Mettre la miniature au tout début de la vidéo »** : votre image recouvre les
-  toutes premières images de la vidéo créée. Pratique pour TikTok, qui ne laisse choisir comme
-  couverture qu'une image de la vidéo.
-- Si elle n'a pas la forme de la vidéo, le cadrage reste réglable (remplir, image entière sur
-  fond flou, agrandir, glisser).
-- Elle est gardée avec le projet ; « Image de la vidéo » retrouve à tout moment la miniature
-  faite dans l'application.
+- Le bouton **Musique** n'apparaît plus dans la colonne de gauche.
+- L'application est plus légère : plus besoin du moteur de musique.
+- **Vos morceaux déjà créés sont gardés** : ils restent dans le dossier
+  **Musique › ShortForge** de votre ordinateur.
+- Le moteur et les versions du modèle de musique déjà téléchargés ne servent plus. Pour
+  récupérer de la place (plusieurs Go), supprimez le dossier `modeles\musique` dans
+  `%LOCALAPPDATA%\Programs\ShortForge`.
+
+Et depuis la version 3.10 : dans le module **Miniature**, vous pouvez utiliser **votre propre
+miniature**, faite dans un autre logiciel, et la mettre au tout début de la vidéo.
 
 ## Installer ShortForge sur Windows
 
