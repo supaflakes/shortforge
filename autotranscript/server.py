@@ -842,7 +842,10 @@ async def start_render(request: Request) -> Response:
         return _error(f"Réglages invalides : {exc}")
     if not cues and intro is None:
         return _error("Il n'y a aucun sous-titre à incruster.")
-    profile = await run_in_threadpool(video.hardware_encoder) if hardware else None
+    profile = None
+    if hardware:  # la carte doit savoir créer le format de l'original (H.264 ou H.265)
+        hevc = video.output_codec(job.video) == "hevc"
+        profile = await run_in_threadpool(video.hardware_encoder, None, hevc)
     if job.render is not None:
         job.render.cancel_event.set()
         job.render.output_path.unlink(missing_ok=True)

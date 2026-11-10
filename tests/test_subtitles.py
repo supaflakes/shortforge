@@ -336,6 +336,36 @@ def test_encoder_choice():
     assert video.audio_args(opus, ".mp4")[:2] == ["-c:a", "aac"]
     pcm = video.VideoInfo(codec="h264", pix_fmt="yuv420p", **{**base, "audio_codecs": ["pcm_s16le"]})
     assert video.audio_args(pcm, ".mov") == ["-c:a", "copy"]
+    # Une vidéo H.265 8 bits reste en H.265 (deux fois plus compact que le H.264).
+    hevc = video.VideoInfo(codec="hevc", pix_fmt="yuv420p", **{**base, "extension": ".mp4"})
+    args = video.video_args(hevc)
+    assert "libx265" in args and args[args.index("-pix_fmt") + 1] == "yuv420p"
+
+
+def test_bitrate_never_exceeds_the_original():
+    """La vidéo créée ne pèse pas plus lourd que l'original (4K 60 i/s en
+    H.265 à 32 Mbit/s devenait du H.264 à 86 Mbit/s)."""
+    base = dict(width=2160, height=3840, duration=60, fps=60, audio_codecs=["aac"], extension=".mp4")
+    hevc = video.VideoInfo(codec="hevc", pix_fmt="yuv420p", **base)
+    assert video.bitrate_cap(hevc, 32000) == 32000
+    args = video.video_args(hevc, None, video.bitrate_cap(hevc, 32000))
+    assert args[args.index("-maxrate") + 1] == "32000k" and args[args.index("-bufsize") + 1] == "64000k"
+    # Réencodé en H.264, un format plus compact a droit au double.
+    vp9 = video.VideoInfo(codec="vp9", pix_fmt="yuv420p", **base)
+    assert video.output_codec(vp9) == "h264" and video.bitrate_cap(vp9, 32000) == 64000
+    # Vidéo très compressée : un plancher garde des sous-titres nets.
+    small = video.VideoInfo(codec="h264", pix_fmt="yuv420p", **{**base, "width": 1080, "height": 1920, "fps": 30})
+    assert video.bitrate_cap(small, 500) == int(1080 * 1920 * 30 * 0.04 / 1000)
+    # Débit inconnu, ou ProRes : pas de plafond.
+    assert video.bitrate_cap(hevc, 0) == 0 and "-maxrate" not in video.video_args(hevc)
+    prores = video.VideoInfo(codec="prores", pix_fmt="yuv422p10le", **{**base, "extension": ".mov"})
+    assert video.bitrate_cap(prores, 200000) == 0
+
+
+def test_source_bitrate_is_measured(clip):
+    info = video.probe(clip)
+    assert video.source_bitrate(clip, info) > 0
+    assert video.source_bitrate(clip.with_name("absent.mp4"), info) == 0
 
 
 def test_ffmpeg_is_available():
@@ -398,8 +428,14 @@ def test_hardware_encoder_args_and_detection():
     assert "prores_ks" in video.video_args(prores, "nvenc")
     assert video._generous_bitrate(normal) == 12441
     assert video.hardware_name("nvenc") == "NVIDIA (NVENC)" and video.hardware_name(None) == ""
-    for profile in video.HARDWARE_ENCODERS:
-        assert video.HARDWARE_ENCODERS[profile].args(normal)[1] == video.HARDWARE_ENCODERS[profile].codec
+    for profile, encoder in video.HARDWARE_ENCODERS.items():
+        assert encoder.args(normal, False, 0)[1] == encoder.codec
+        assert encoder.args(normal, True, 0)[1] == encoder.hevc_codec
+        capped = encoder.args(normal, True, 30000)
+        assert "-maxrate" in capped and capped[capped.index("-maxrate") + 1] == "30000k"
+    # Vidéo H.265 8 bits : la carte graphique crée aussi du H.265.
+    hevc = video.VideoInfo(codec="hevc", pix_fmt="yuv420p", **base)
+    assert "hevc_nvenc" in video.video_args(hevc, "nvenc") and "hvc1" in video.video_args(hevc, "nvenc")
     # Détection par essai réel : sans carte graphique, rien ; le résultat est gardé.
     video._hardware_result.clear()
     found = video.hardware_encoder("linux")
@@ -414,7 +450,8 @@ def test_render_falls_back_to_the_processor_when_the_graphics_card_fails(clip, t
     work.mkdir()
     # Un « encodeur » absent de FFmpeg : l'essai échoue, le processeur prend le relais.
     monkeypatch.setitem(video.HARDWARE_ENCODERS, "fantome",
-                        video.HardwareEncoder("h264_fantome", "Fantôme", lambda i: ["-c:v", "h264_fantome"]))
+                        video.HardwareEncoder("h264_fantome", "hevc_fantome", "Fantôme",
+                                              lambda i, hevc, cap: ["-c:v", "h264_fantome"]))
     render = video.Render(work / "sortie.mp4")
     render.start(clip, work, [make_cue(0.2)], SubtitleStyle(), info, hardware="fantome")
     for _ in range(900):

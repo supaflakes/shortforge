@@ -3,8 +3,9 @@ avec les sous-titres incrustés.
 
 Le dessin des sous-titres et l'encodage sont faits par FFmpeg (programme
 fourni par le paquet imageio-ffmpeg, avec libass pour les sous-titres).
-La vidéo est réencodée en très haute qualité et le son est copié tel quel :
-la différence avec l'original ne se voit pas.
+La vidéo est réencodée en très haute qualité, dans le même format que
+l'original (H.264, H.265 ou ProRes) et sans dépasser son débit ; le son est
+copié tel quel : la différence avec l'original ne se voit pas.
 """
 
 from __future__ import annotations
@@ -184,23 +185,83 @@ def output_extension(info: VideoInfo) -> str:
     return ".mp4"
 
 
-def video_args(info: VideoInfo, hardware: Optional[str] = None) -> list[str]:
+def output_codec(info: VideoInfo) -> str:
+    """Format de la vidéo créée : « prores », « hevc » ou « h264 ». On garde la
+    famille de l'original : une vidéo H.265 réencodée en H.264 pèserait
+    environ deux fois plus lourd pour la même qualité."""
+    if info.codec == "prores":
+        return "prores"
+    if info.codec == "hevc" or info.bit_depth > 8:
+        return "hevc"
+    return "h264"
+
+
+# Formats bien plus compacts que le H.264 : réencodés en H.264, il leur faut
+# environ deux fois plus de débit pour la même qualité.
+EFFICIENT_CODECS = {"hevc", "av1", "vp9"}
+
+
+def source_bitrate(path: Path, info: VideoInfo) -> int:
+    """Débit de l'image de la vidéo d'origine, en kbit/s (0 s'il est inconnu)."""
+    try:
+        with av.open(str(path)) as container:
+            stream = next(s for s in container.streams.video
+                          if not (s.disposition & av.stream.Disposition.attached_pic))
+            if stream.bit_rate:
+                return int(stream.bit_rate // 1000)
+            # Débit absent (MKV, WebM…) : celui du fichier, moins le son.
+            sound = sum(a.bit_rate or 0 for a in container.streams.audio)
+            duration = info.duration or (container.duration or 0) / av.time_base
+            if duration <= 0:
+                return 0
+            total = path.stat().st_size * 8 / duration
+            return max(0, int((total - sound) // 1000))
+    except Exception:
+        return 0
+
+
+def bitrate_cap(info: VideoInfo, source_kbps: int) -> int:
+    """Débit maximal de la vidéo créée, en kbit/s (0 : pas de plafond).
+
+    La qualité visée (CRF 16) peut demander bien plus que l'original : la
+    vidéo ne doit pas peser plus lourd que lui pour une différence invisible.
+    Un plancher garde de quoi dessiner proprement les sous-titres sur une
+    vidéo très compressée."""
+    if source_kbps <= 0 or output_codec(info) == "prores":
+        return 0
+    cap = float(source_kbps)
+    if output_codec(info) == "h264" and info.codec in EFFICIENT_CODECS:
+        cap *= 2
+    fps = info.fps if info.fps > 0 else 30.0
+    floor = info.width * info.height * fps * 0.04 / 1000
+    return int(max(cap, floor))
+
+
+def _cap_args(cap: int) -> list[str]:
+    return ["-maxrate", f"{cap}k", "-bufsize", f"{cap * 2}k"] if cap > 0 else []
+
+
+def video_args(info: VideoInfo, hardware: Optional[str] = None, cap: int = 0) -> list[str]:
     """Encodage vidéo : même famille de format que l'original, très haute qualité.
 
     `hardware` : encodeur de la carte graphique à utiliser (clé de
-    HARDWARE_ENCODERS), pour une vidéo H.264 8 bits seulement ; les vidéos
-    ProRes et 10 bits restent encodées par le processeur.
+    HARDWARE_ENCODERS), pour une vidéo 8 bits seulement ; les vidéos ProRes et
+    10 bits restent encodées par le processeur. `cap` : débit maximal en
+    kbit/s (voir bitrate_cap), 0 pour aucun.
     """
-    if info.codec == "prores":  # format de montage : on reste en ProRes 422 HQ
+    codec = output_codec(info)
+    if codec == "prores":  # format de montage : on reste en ProRes 422 HQ
         pix = "yuv444p10le" if "444" in info.pix_fmt else "yuv422p10le"
         profile = "4" if "444" in info.pix_fmt else "3"
         return ["-c:v", "prores_ks", "-profile:v", profile, "-vendor", "apl0", "-pix_fmt", pix]
-    if info.bit_depth > 8:  # vidéo 10 bits (HDR…) : H.265 10 bits
-        return ["-c:v", "libx265", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET,
-                "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
-    if hardware in HARDWARE_ENCODERS:
-        return HARDWARE_ENCODERS[hardware].args(info)
-    return ["-c:v", "libx264", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET,
+    ten_bits = info.bit_depth > 8
+    if hardware in HARDWARE_ENCODERS and not ten_bits:
+        return HARDWARE_ENCODERS[hardware].args(info, codec == "hevc", cap)
+    if codec == "hevc":  # H.265, en 10 bits si l'original l'est (HDR…)
+        return ["-c:v", "libx265", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET, *_cap_args(cap),
+                "-pix_fmt", "yuv420p10le" if ten_bits else "yuv420p", "-tag:v", "hvc1",
+                "-x265-params", "log-level=error"]
+    return ["-c:v", "libx264", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET, *_cap_args(cap),
             "-pix_fmt", "yuv420p", "-profile:v", "high"]
 
 
@@ -218,33 +279,64 @@ def _generous_bitrate(info: VideoInfo) -> int:
 
 @dataclass(frozen=True)
 class HardwareEncoder:
-    codec: str  # nom de l'encodeur FFmpeg
+    codec: str  # nom de l'encodeur FFmpeg (H.264)
+    hevc_codec: str  # le même pour le H.265
     name: str  # nom affiché dans l'application
-    args: Callable[[VideoInfo], list[str]]
+    # (vidéo, en H.265 ?, débit maximal en kbit/s ou 0) → réglages FFmpeg
+    args: Callable[[VideoInfo, bool, int], list[str]]
+
+
+def _hw_profile(hevc: bool) -> list[str]:
+    return ["-profile:v", "main", "-tag:v", "hvc1"] if hevc else ["-profile:v", "high"]
+
+
+def _hw_bitrate(info: VideoInfo, cap: int) -> list[str]:
+    """Réglage en débit, pour les encodeurs qui ne savent pas plafonner une
+    qualité constante : visé un peu sous le plafond, sans jamais le dépasser."""
+    if cap <= 0:
+        cap = _generous_bitrate(info) * 3 // 2
+    return ["-b:v", f"{cap * 10 // 11}k", "-maxrate", f"{cap}k", "-bufsize", f"{cap * 2}k"]
+
+
+def _nvenc(info: VideoInfo, hevc: bool, cap: int) -> list[str]:
+    return ["-c:v", "hevc_nvenc" if hevc else "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr",
+            "-cq", str(QUALITY_CRF), "-b:v", "0", *_cap_args(cap), "-spatial-aq", "1", "-temporal-aq", "1",
+            *_hw_profile(hevc), "-pix_fmt", "yuv420p"]
+
+
+def _amf(info: VideoInfo, hevc: bool, cap: int) -> list[str]:
+    rate = (["-rc", "vbr_peak", *_hw_bitrate(info, cap)] if cap > 0 else
+            ["-rc", "cqp", "-qp_i", str(QUALITY_CRF), "-qp_p", str(QUALITY_CRF + 2)])
+    return ["-c:v", "hevc_amf" if hevc else "h264_amf", "-quality", "quality", *rate,
+            *_hw_profile(hevc), "-pix_fmt", "yuv420p"]
+
+
+def _qsv(info: VideoInfo, hevc: bool, cap: int) -> list[str]:
+    rate = _hw_bitrate(info, cap) if cap > 0 else ["-global_quality", str(QUALITY_CRF + 2)]
+    return ["-c:v", "hevc_qsv" if hevc else "h264_qsv", "-preset", "slower", *rate,
+            *_hw_profile(hevc), "-pix_fmt", "nv12"]
+
+
+def _videotoolbox(info: VideoInfo, hevc: bool, cap: int) -> list[str]:
+    rate = _hw_bitrate(info, cap) if cap > 0 else ["-q:v", "65"]
+    return ["-c:v", "hevc_videotoolbox" if hevc else "h264_videotoolbox", *rate,
+            *_hw_profile(hevc), "-pix_fmt", "yuv420p"]
+
+
+def _videotoolbox_bitrate(info: VideoInfo, hevc: bool, cap: int) -> list[str]:
+    return ["-c:v", "hevc_videotoolbox" if hevc else "h264_videotoolbox", *_hw_bitrate(info, cap),
+            *_hw_profile(hevc), "-pix_fmt", "yuv420p"]
 
 
 HARDWARE_ENCODERS: dict[str, HardwareEncoder] = {
-    "nvenc": HardwareEncoder("h264_nvenc", "NVIDIA (NVENC)", lambda info: [
-        "-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", str(QUALITY_CRF),
-        "-b:v", "0", "-spatial-aq", "1", "-temporal-aq", "1", "-profile:v", "high", "-pix_fmt", "yuv420p",
-    ]),
-    "amf": HardwareEncoder("h264_amf", "AMD (AMF)", lambda info: [
-        "-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", str(QUALITY_CRF),
-        "-qp_p", str(QUALITY_CRF + 2), "-profile:v", "high", "-pix_fmt", "yuv420p",
-    ]),
-    "qsv": HardwareEncoder("h264_qsv", "Intel (Quick Sync)", lambda info: [
-        "-c:v", "h264_qsv", "-preset", "slower", "-global_quality", str(QUALITY_CRF + 2),
-        "-profile:v", "high", "-pix_fmt", "nv12",
-    ]),
+    "nvenc": HardwareEncoder("h264_nvenc", "hevc_nvenc", "NVIDIA (NVENC)", _nvenc),
+    "amf": HardwareEncoder("h264_amf", "hevc_amf", "AMD (AMF)", _amf),
+    "qsv": HardwareEncoder("h264_qsv", "hevc_qsv", "Intel (Quick Sync)", _qsv),
     # Mac : qualité constante (puces Apple), sinon un débit large (Mac Intel).
-    "videotoolbox": HardwareEncoder("h264_videotoolbox", "Apple (VideoToolbox)", lambda info: [
-        "-c:v", "h264_videotoolbox", "-q:v", "65", "-profile:v", "high", "-pix_fmt", "yuv420p",
-    ]),
-    "videotoolbox_bitrate": HardwareEncoder("h264_videotoolbox", "Apple (VideoToolbox)", lambda info: [
-        "-c:v", "h264_videotoolbox", "-b:v", f"{_generous_bitrate(info)}k",
-        "-maxrate", f"{_generous_bitrate(info) * 3 // 2}k", "-bufsize", f"{_generous_bitrate(info) * 3}k",
-        "-profile:v", "high", "-pix_fmt", "yuv420p",
-    ]),
+    "videotoolbox": HardwareEncoder("h264_videotoolbox", "hevc_videotoolbox", "Apple (VideoToolbox)",
+                                    _videotoolbox),
+    "videotoolbox_bitrate": HardwareEncoder("h264_videotoolbox", "hevc_videotoolbox", "Apple (VideoToolbox)",
+                                            _videotoolbox_bitrate),
 }
 
 # Encodeurs à essayer, dans l'ordre, selon le système.
@@ -273,7 +365,7 @@ def _available_encoders() -> set[str]:
     return found
 
 
-def _encoder_works(profile: str) -> bool:
+def _encoder_works(profile: str, hevc: bool = False) -> bool:
     """Essai réel : un encodeur peut être présent dans FFmpeg sans carte
     graphique compatible (ou sans pilote) sur cet ordinateur."""
     encoder = HARDWARE_ENCODERS[profile]
@@ -281,7 +373,7 @@ def _encoder_works(profile: str) -> bool:
     command = [
         ffmpeg_exe(), "-hide_banner", "-nostdin", "-loglevel", "error",
         "-f", "lavfi", "-i", "color=c=black:size=256x256:rate=30:duration=0.2",
-        "-frames:v", "3", *encoder.args(info), "-f", "null", "-",
+        "-frames:v", "3", *encoder.args(info, hevc, 0), "-f", "null", "-",
     ]
     try:
         result = subprocess.run(command, capture_output=True, timeout=60, creationflags=_creation_flags())
@@ -290,21 +382,24 @@ def _encoder_works(profile: str) -> bool:
     return result.returncode == 0
 
 
-def hardware_encoder(platform: Optional[str] = None) -> Optional[str]:
+def hardware_encoder(platform: Optional[str] = None, hevc: bool = False) -> Optional[str]:
     """Encodeur de la carte graphique utilisable sur cet ordinateur (clé de
-    HARDWARE_ENCODERS), ou None. La détection (un ou deux essais d'encodage,
-    environ une seconde) n'est faite qu'une fois."""
+    HARDWARE_ENCODERS), ou None ; `hevc` : il doit aussi savoir créer du H.265.
+    La détection (un ou deux essais d'encodage, environ une seconde) n'est
+    faite qu'une fois pour chaque format."""
+    key = "hevc" if hevc else "profile"
     with _hardware_lock:
-        if "profile" in _hardware_result:
-            return _hardware_result["profile"]
+        if key in _hardware_result:
+            return _hardware_result[key]
         system = platform or ("linux" if sys.platform.startswith("linux") else sys.platform)
         available = _available_encoders()
         found = None
         for profile in HARDWARE_CANDIDATES.get(system, ()):
-            if HARDWARE_ENCODERS[profile].codec in available and _encoder_works(profile):
+            encoder = HARDWARE_ENCODERS[profile]
+            if (encoder.hevc_codec if hevc else encoder.codec) in available and _encoder_works(profile, hevc):
                 found = profile
                 break
-        _hardware_result["profile"] = found
+        _hardware_result[key] = found
         return found
 
 
@@ -444,11 +539,12 @@ def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], s
     None pour le processeur. `intro` : la miniature à poser sur les premières images."""
     prepare(work_dir, cues, style, info)
     extension = output_path.suffix.lower()
+    cap = bitrate_cap(info, source_bitrate(input_path, info))
     command = [
         ffmpeg_exe(), "-hide_banner", "-nostdin", "-y",
         "-i", str(input_path),
         *_picture_args(work_dir, info, intro),
-        *video_args(info, hardware),
+        *video_args(info, hardware, cap),
         *audio_args(info, extension),
         "-fps_mode", "passthrough",  # garde exactement les mêmes images
         "-map_metadata", "0",

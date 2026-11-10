@@ -283,8 +283,9 @@ colonne des modules, puis la vidéo, et à droite les réglages du module choisi
 
 Cliquez ensuite sur **« Créer la vidéo »** (en haut à droite), puis sur **« Enregistrer la vidéo »**. La vidéo
 garde la même taille, le même nombre d'images par seconde et le son d'origine. Elle est
-réencodée en très haute qualité (H.264, ou ProRes si votre vidéo est en ProRes) : la
-différence avec l'original ne se voit pas. Comptez de quelques secondes à quelques minutes
+réencodée en très haute qualité, dans le même format que l'original (H.264, H.265 ou ProRes),
+sans dépasser son débit : la différence avec l'original ne se voit pas, et le fichier ne
+pèse pas plus lourd. Comptez de quelques secondes à quelques minutes
 selon la durée de la vidéo et votre ordinateur (beaucoup moins avec la carte graphique). Un
 son vous prévient quand la vidéo est prête. Vous pouvez revenir à l'accueil pendant ce temps
 (l'application le demande) : la vidéo continue d'être créée, et en rouvrant la transcription
