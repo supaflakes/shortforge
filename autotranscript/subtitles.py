@@ -35,12 +35,19 @@ from .fonts import all_fonts, get_font, text_width
 
 # Mot prononcé : rien, couleur, couleur + agrandi, fond de couleur (surligneur).
 HIGHLIGHTS = ("none", "color", "scale", "box")
-ANIMATIONS = ("none", "pop", "fade")
+ANIMATIONS = ("none", "pop", "fade", "slide", "bounce")
 HIGHLIGHT_SCALE = 1.15  # agrandissement du mot prononcé
 EMPHASIS_SCALE = 1.3  # agrandissement d'un mot-clé mis en valeur à la main
 POP_SCALES = (0.55, 1.08, 1.0)  # taille au début, au milieu et à la fin du « pop »
 POP_STEP_MS = 80  # durée de chaque moitié du « pop »
 FADE_MS = 150
+BOUNCE_SCALES = (0.3, 1.22, 0.93, 1.0)  # « rebond » : le texte dépasse sa taille, revient trop petit, puis se pose
+BOUNCE_STEP_MS = 90
+SLIDE_MS = 180  # « glissé » : le texte monte à sa place (et apparaît en fondu)
+SLIDE_OFFSET = 0.7  # hauteur du glissement, en part de la taille de police
+# Animations qui changent la taille du texte : (tailles successives, durée de chaque étape).
+SCALE_ANIMATIONS = {"pop": (POP_SCALES, POP_STEP_MS), "bounce": (BOUNCE_SCALES, BOUNCE_STEP_MS)}
+PROGRESS_HEIGHT = 0.012  # barre de progression : épaisseur, en part de la hauteur de l'image
 SHADOW_OFFSET = 0.06  # décalage de l'ombre, en part de la taille de police
 SHADOW_ALPHA = 0x60  # transparence de l'ombre (0 = opaque, 255 = invisible)
 BOX_PADDING = 0.22  # marge du fond autour du texte, en part de la taille de police
@@ -172,7 +179,8 @@ def cues_from_json(items: list, duration: float) -> list[Cue]:
         words.sort(key=lambda w: w.start)
         speaker = item.get("speaker")
         speaker = speaker if isinstance(speaker, int) and not isinstance(speaker, bool) and speaker >= 0 else None
-        cues.append(Cue(start, end, " ".join(w.text for w in words), words, speaker, _emoji(item.get("emoji"))))
+        cues.append(Cue(start, end, " ".join(w.text for w in words), words, speaker, _emoji(item.get("emoji")),
+                        item.get("zoom") is True))
     cues.sort(key=lambda c: c.start)
     for previous, cue in zip(cues, cues[1:]):  # pas de chevauchement
         previous.end = min(previous.end, cue.start)
@@ -203,6 +211,8 @@ def cue_to_json(cue: Cue) -> dict:
     }
     if cue.emoji:
         data["emoji"] = cue.emoji
+    if cue.zoom:
+        data["zoom"] = True
     return data
 
 
@@ -443,7 +453,10 @@ def word_box(words, index: int, style: SubtitleStyle, em: float,
 def intro_ms(style: SubtitleStyle) -> int:
     """Durée de l'animation d'apparition d'un sous-titre. Le surligneur
     n'apparaît qu'après : pendant le « pop », le texte change de taille."""
-    return {"pop": 2 * POP_STEP_MS, "fade": FADE_MS}.get(style.animation, 0)
+    if style.animation in SCALE_ANIMATIONS:
+        scales, step = SCALE_ANIMATIONS[style.animation]
+        return (len(scales) - 1) * step
+    return {"fade": FADE_MS, "slide": SLIDE_MS}.get(style.animation, 0)
 
 
 # --------------------------------------------------------------------------
@@ -478,18 +491,21 @@ def _scale(value: float) -> str:
     return f"\\fscx{value:g}\\fscy{value:g}"
 
 
-def _scale_tags(factor: float, pop_ms: int | None) -> str:
+def _scale_tags(factor: float, pop_ms: int | None, scales=POP_SCALES, step: int = POP_STEP_MS) -> str:
     """Taille d'un mot. `pop_ms` : temps écoulé depuis l'apparition du
-    sous-titre, pour l'animation « pop » (None = pas d'animation)."""
-    a, b, c = (round(v * factor * 100, 1) for v in POP_SCALES)
-    step = POP_STEP_MS
-    if pop_ms is None or pop_ms >= 2 * step:
-        return _scale(c)
-    if pop_ms >= step:  # deuxième moitié : de « un peu trop grand » à la taille normale
-        now = round(b + (c - b) * (pop_ms - step) / step, 1)
-        return _scale(now) + f"\\t(0,{2 * step - pop_ms},{_scale(c)})"
-    now = round(a + (b - a) * pop_ms / step, 1)
-    return _scale(now) + f"\\t(0,{step - pop_ms},{_scale(b)})\\t({step - pop_ms},{2 * step - pop_ms},{_scale(c)})"
+    sous-titre, pour les animations « pop » et « rebond » (None = pas
+    d'animation) ; `scales` : les tailles successives, une toutes les `step` ms."""
+    values = [round(v * factor * 100, 1) for v in scales]
+    last = len(values) - 1
+    if pop_ms is None or pop_ms >= last * step:
+        return _scale(values[-1])
+    k = max(pop_ms, 0) // step  # étape en cours : de values[k] à values[k + 1]
+    now = round(values[k] + (values[k + 1] - values[k]) * (pop_ms - k * step) / step, 1)
+    tags, previous, until = _scale(now), 0, (k + 1) * step - pop_ms
+    for target in values[k + 1:]:
+        tags += f"\\t({previous},{until},{_scale(target)})"
+        previous, until = until, until + step
+    return tags
 
 
 def _fade_tags(style: SubtitleStyle, fade_ms: int) -> str:
@@ -527,7 +543,8 @@ def _event_text(lines, spoken: int, style: SubtitleStyle, elapsed_ms: int,
     texte (celle du style par défaut) ; `colors` : couleur choisie à la main
     pour chaque mot (vide : aucune) ; `scales` : l'agrandissement de chaque
     mot (mots-clés), ou rien."""
-    pop_ms = elapsed_ms if style.animation == "pop" else None
+    scales_anim, step = SCALE_ANIMATIONS.get(style.animation, (POP_SCALES, POP_STEP_MS))
+    pop_ms = elapsed_ms if style.animation in SCALE_ANIMATIONS else None
     base = color or style.color
     words, breaks = flatten(_as_lines(lines))
 
@@ -546,7 +563,7 @@ def _event_text(lines, spoken: int, style: SubtitleStyle, elapsed_ms: int,
             space = "\\N"  # retour à la ligne (sans espace avant : la ligne reste centrée)
         else:
             space = " "
-        parts.append(f"{{\\1c{color}{_scale_tags(factor, pop_ms)}{hidden}}}{ass_text(word)}{space}")
+        parts.append(f"{{\\1c{color}{_scale_tags(factor, pop_ms, scales_anim, step)}{hidden}}}{ass_text(word)}{space}")
     return "".join(parts)
 
 
@@ -563,8 +580,35 @@ def _rounded_rect(x0: float, y0: float, x1: float, y1: float, radius: float) -> 
     return " ".join(f"{cmd} " + " ".join(str(round(v)) for v in values) for cmd, *values in path)
 
 
-def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) -> str:
-    """Fichier .ass pour une vidéo de `width` × `height` pixels."""
+def _slide_tags(x: float, y: float, em: float, elapsed_ms: int) -> str:
+    """« Glissé » : le sous-titre monte jusqu'à sa place ; `elapsed_ms` :
+    temps écoulé depuis son apparition (vide : il est déjà en place)."""
+    if elapsed_ms >= SLIDE_MS:
+        return ""
+    start = y + SLIDE_OFFSET * em * (1 - elapsed_ms / SLIDE_MS)
+    return f"\\move({x:.1f},{start:.1f},{x:.1f},{y:.1f},0,{SLIDE_MS - elapsed_ms})"
+
+
+def progress_event(color: str, width: int, height: int, duration: float, fraction: float | None = None) -> str:
+    """Barre de progression, tout en haut de l'image : elle se remplit de
+    gauche à droite pendant `duration` secondes. `fraction` (aperçu d'une
+    seule image) : la barre est fixe, remplie à cette part."""
+    thickness = max(2, round(height * PROGRESS_HEIGHT))
+    shape = f"m 0 0 l {width} 0 {width} {thickness} 0 {thickness}"
+    if fraction is None:
+        place = f"\\move({-width},0,0,0)"
+    else:
+        place = f"\\pos({-width * (1 - clamp(fraction, 0.0, 1.0)):.1f},0)"
+    end = ass_time(math.ceil(max(duration, 0.01) * 100) / 100)
+    return (f"Dialogue: 3,0:00:00.00,{end},Sous-titres,,0,0,0,,"
+            f"{{\\an7{place}\\bord0\\shad0\\1c{ass_color(color)}\\1a&H00&\\3a&HFF&\\4a&HFF&\\p1}}{shape}")
+
+
+def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int,
+              progress: float = 0.0, progress_at: float | None = None) -> str:
+    """Fichier .ass pour une vidéo de `width` × `height` pixels. `progress` :
+    durée de la vidéo créée, pour y dessiner la barre de progression (0 : pas
+    de barre) ; `progress_at` : voir progress_event."""
     font = get_font(style.font)
     x, y = width / 2, height * (1 - style.position)
     # Fond : « BorderStyle 4 » de libass, un seul rectangle (couleur BackColour)
@@ -594,6 +638,8 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
+    if progress > 0:
+        events.append(progress_event(style.highlight_color, width, height, progress, progress_at))
     for cue in cues:
         lines = cue_lines(cue, style)  # les mots affichés, ligne par ligne
         scales = word_scales(cue)  # mots-clés agrandis
@@ -621,7 +667,9 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
             if end <= start:
                 continue  # mot trop court pour être affiché seul
             elapsed = (start - appear) * 10
-            tags = head + (_fade_tags(style, elapsed) if style.animation == "fade" else "")
+            tags = head + (_fade_tags(style, elapsed) if style.animation in ("fade", "slide") else "")
+            if style.animation == "slide":  # (le dernier ordre de position l'emporte)
+                tags = tags.replace(f"\\pos({x:.1f},{y:.1f})", _slide_tags(x, y, em, elapsed) or f"\\pos({x:.1f},{y:.1f})")
             text = _event_text(lines, spoken, style, elapsed, color, colors, scales)
             events.append(f"Dialogue: 0,{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,,"
                           f"{{{tags}}}{text}")

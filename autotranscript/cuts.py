@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import bisect
 from dataclasses import replace
+from typing import Optional
 
 from .emojis import normalize
 from .exporters import Cue
@@ -68,6 +69,53 @@ def _merge(spans: list[Span], duration: float) -> list[Span]:
         else:
             result.append((start, end))
     return [(round(a, 3), round(b, 3)) for a, b in result if b - a >= MIN_CUT]
+
+
+MAX_MANUAL = 2000  # passages coupés à la main, au plus
+
+
+def manual_spans(value, duration: float) -> list[Span]:
+    """Passages coupés à la main, envoyés par la page ([[début, fin], …]) :
+    remis en ordre, dans la vidéo, sans chevauchement."""
+    spans: list[Span] = []
+    for item in list(value or [])[:MAX_MANUAL]:
+        start, end = item
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (start, end)):
+            raise TypeError("passage coupé invalide")
+        if start == start and end == end:  # (pas « NaN »)
+            spans.append((float(start), float(end)))
+    return _merge(spans, duration)
+
+
+def trim_span(value, duration: float) -> Optional[Span]:
+    """Passage gardé (« extrait »), envoyé par la page ([début, fin]) ; None :
+    toute la vidéo."""
+    if value is None:
+        return None
+    start, end = value
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v for v in (start, end)):
+        raise TypeError("extrait invalide")
+    start, end = max(0.0, float(start)), min(float(end), duration)
+    if end - start < 0.5 or (start <= 0.01 and end >= duration - 0.01):
+        return None
+    return round(start, 3), round(end, 3)
+
+
+def outside(trim: Optional[Span], duration: float) -> list[Span]:
+    """Ce qui est en dehors de l'extrait gardé : le début et la fin de la vidéo."""
+    if trim is None:
+        return []
+    return [span for span in ((0.0, trim[0]), (trim[1], duration)) if span[1] - span[0] > 0]
+
+
+def combine(duration: float, *groups: list[Span]) -> list[Span]:
+    """Plusieurs listes de passages retirés réunies en une seule."""
+    return _merge([span for group in groups for span in group], duration)
+
+
+def window(removed: list[Span], start: float, end: float) -> list[Span]:
+    """Les passages retirés à l'intérieur de [start, end], en secondes comptées depuis `start`."""
+    return _merge([(a - start, b - start) for a, b in removed if b > start and a < end], end - start)
 
 
 def kept_spans(removed: list[Span], duration: float) -> list[Span]:

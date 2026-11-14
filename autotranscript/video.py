@@ -8,8 +8,11 @@ l'original (H.264, H.265 ou ProRes) et sans dépasser son débit ; le son est
 copié tel quel : la différence avec l'original ne se voit pas.
 
 Retouches possibles (Edit) : recadrage (une vidéo horizontale passée en
-vertical), coupe des blancs et des hésitations (cuts.py, le son est alors
-réencodé). Les emojis des sous-titres (emojis.py) sont des images posées
+vertical, avec un cadrage fixe ou qui suit le visage), extrait gardé, coupe
+des blancs, des hésitations et des passages choisis (cuts.py), zooms sur les
+moments forts, son amélioré (volume, bruit de fond), musique de fond, logo
+et barre de progression. Dès que le son est retouché, il est réencodé. Les
+emojis des sous-titres (emojis.py) et le logo sont des images posées
 par-dessus la vidéo.
 """
 
@@ -45,6 +48,19 @@ FONTS_SUBDIR = "polices"
 EMOJIS_SUBDIR = "emojis"
 MAX_INLINE_GRAPH = 6000  # au-delà (caractères), le graphe est écrit dans un fichier
 VERTICAL = (9, 16)  # format vertical (TikTok, Reels, Shorts) : largeur, hauteur
+ZOOM_SCALE = 1.14  # agrandissement de l'image pendant un zoom (moment fort)
+ZOOM_RAMP = 0.25  # durée de l'entrée et de la sortie d'un zoom (secondes)
+LOGO_MARGIN = 0.04  # espace entre le logo et le bord, en part de la largeur de l'image
+LOGO_CORNERS = ("tl", "tr", "bl", "br")  # coin du logo : haut/bas (t, b), gauche/droite (l, r)
+LOGO_FILE = "logo.png"
+# Son : volume mis au niveau attendu par TikTok, Reels et Shorts (-14 LUFS).
+LOUDNESS_FILTER = "loudnorm=I=-14:TP=-1.5:LRA=11"
+# Bruit de fond : les graves inaudibles (ronflement) et le souffle sont atténués.
+DENOISE_FILTER = "highpass=f=70,afftdn=nr=12:nf=-35"
+AUDIO_RATE = 48000
+MUSIC_FADE = 1.5  # la musique de fond s'éteint doucement à la fin (secondes)
+# La musique baisse quand quelqu'un parle (elle remonte dans les silences).
+DUCK_FILTER = "sidechaincompress=threshold=0.02:ratio=8:attack=20:release=600"
 # Codecs vidéo que les navigateurs savent lire (pour l'aperçu dans la page).
 BROWSER_CODECS = {"h264", "vp8", "vp9", "av1", "hevc"}
 # Sons que la page sait lire (lecteur des fichiers audio).
@@ -116,23 +132,135 @@ class AudioInfo:
 
 
 @dataclass(frozen=True)
+class Logo:
+    """Logo posé dans un coin de la vidéo créée."""
+
+    file: str  # image, dans le dossier de travail
+    corner: str = "tr"  # un de LOGO_CORNERS
+    size: float = 0.18  # largeur, en part de la largeur de l'image
+    opacity: float = 1.0
+
+
+@dataclass(frozen=True)
+class Music:
+    """Musique de fond : un fichier de l'utilisateur, mêlé au son de la vidéo."""
+
+    path: str
+    volume: float = 0.2  # de 0 à 1
+    duck: bool = True  # baisse quand quelqu'un parle
+
+
+@dataclass(frozen=True)
 class Edit:
-    """Retouches de la vidéo créée : recadrage et passages retirés."""
+    """Retouches de la vidéo créée. Tous les moments sont en secondes de l'original."""
 
     crop: Optional[tuple[int, int, int, int]] = None  # gauche, haut, largeur, hauteur (pixels de l'original)
-    removed: tuple[tuple[float, float], ...] = ()  # passages retirés (secondes de l'original)
+    removed: tuple[tuple[float, float], ...] = ()  # passages retirés
+    trim: Optional[tuple[float, float]] = None  # extrait gardé (début, fin) ; None : toute la vidéo
+    track: tuple[tuple[float, int], ...] = ()  # cadrage qui suit le visage : (moment, bord gauche du cadre)
+    zooms: tuple[tuple[float, float], ...] = ()  # moments où l'image est agrandie (début, fin)
+    normalize: bool = False  # volume mis au niveau des plateformes
+    denoise: bool = False  # bruit de fond atténué
+    progress: bool = False  # barre de progression en haut de l'image
+    logo: Optional[Logo] = None
+    music: Optional[Music] = None
+
+    def local(self, info: "VideoInfo") -> tuple["Edit", "VideoInfo", float]:
+        """Avec un extrait, FFmpeg ne lit que cette partie du fichier, et le
+        temps y repart de zéro : renvoie les retouches et la vidéo vues depuis
+        le début de l'extrait, et ce début. Sans extrait : rien ne change."""
+        if self.trim is None:
+            return self, info, 0.0
+        start, end = self.trim
+        length = max(0.0, end - start)
+        zooms = tuple((max(a - start, 0.0), min(b - start, length)) for a, b in self.zooms if b > start and a < end)
+        edit = replace(self, trim=None, removed=tuple(cuts.window(list(self.removed), start, end)),
+                       track=tuple((t - start, x) for t, x in self.track), zooms=zooms)
+        return edit, replace(info, duration=length), start
 
     def output(self, info: "VideoInfo") -> "VideoInfo":
         """Dimensions et durée de la vidéo créée."""
-        result = replace(info)
-        if self.crop:
-            result.width, result.height = self.crop[2], self.crop[3]
-        if self.removed:
-            result.duration = max(0.0, info.duration - cuts.removed_total(list(self.removed)))
+        edit, result, _ = self.local(info)
+        result = replace(result)
+        if edit.crop:
+            result.width, result.height = edit.crop[2], edit.crop[3]
+        if edit.removed:
+            result.duration = max(0.0, result.duration - cuts.removed_total(list(edit.removed)))
         return result
 
     def kept(self, info: "VideoInfo") -> list[tuple[float, float]]:
         return cuts.kept_spans(list(self.removed), info.duration)
+
+    @property
+    def changes_picture(self) -> bool:
+        return bool(self.crop or self.removed or self.zooms or self.logo)
+
+    @property
+    def changes_sound(self) -> bool:
+        return bool(self.removed or self.normalize or self.denoise or self.music)
+
+
+def merge_zooms(spans, gap: float = ZOOM_RAMP) -> tuple[tuple[float, float], ...]:
+    """Zooms remis en ordre ; deux zooms qui se suivent de près n'en font qu'un
+    (l'image ne fait pas de va-et-vient)."""
+    result: list[tuple[float, float]] = []
+    for start, end in sorted((float(a), float(b)) for a, b in spans):
+        if end - start <= 0:
+            continue
+        if result and start <= result[-1][1] + gap:
+            result[-1] = (result[-1][0], max(result[-1][1], end))
+        else:
+            result.append((start, end))
+    return tuple((round(a, 3), round(b, 3)) for a, b in result)
+
+
+def zoom_at(zooms, time_s: float) -> float:
+    """Agrandissement de l'image au temps `time_s` (1 : pas de zoom) ; même
+    calcul que zoom_expression, et que zoomAt dans la page (studio.js)."""
+    ramp = lambda t: min(max(t / ZOOM_RAMP, 0.0), 1.0)
+    return 1 + (ZOOM_SCALE - 1) * sum(ramp(time_s - a) - ramp(time_s - b) for a, b in zooms)
+
+
+def zoom_expression(zooms) -> str:
+    """Expression FFmpeg de l'agrandissement de l'image selon le temps."""
+    terms = "+".join(f"clip((t-{a:.3f})/{ZOOM_RAMP},0,1)-clip((t-{b:.3f})/{ZOOM_RAMP},0,1)" for a, b in zooms)
+    return f"1+{ZOOM_SCALE - 1:.3f}*({terms})"
+
+
+def _zoom_filters(zooms, width: int, height: int, fixed: Optional[float] = None) -> list[str]:
+    """Zoom : l'image est agrandie puis recoupée à sa taille, autour de son
+    centre. `fixed` : agrandissement d'une seule image (aperçu exact)."""
+    if fixed is not None:
+        if fixed <= 1.001:
+            return []
+        return [f"scale={int(width * fixed) // 2 * 2}:{int(height * fixed) // 2 * 2}", f"crop={width}:{height}"]
+    if not zooms:
+        return []
+    z = zoom_expression(zooms)
+    big_w, big_h = f"trunc({width}*({z})/2)*2", f"trunc({height}*({z})/2)*2"
+    return [f"scale=w='{big_w}':h='{big_h}':eval=frame",
+            f"crop={width}:{height}:x='({big_w}-{width})/2':y='({big_h}-{height})/2'"]
+
+
+def track_at(track, time_s: float) -> int:
+    """Bord gauche du cadre au temps `time_s`, pour un cadrage qui suit le visage."""
+    points = list(track)
+    x = float(points[0][1])
+    for (t0, a), (t1, b) in zip(points, points[1:]):
+        if t1 > t0:
+            x += (b - a) * min(max((time_s - t0) / (t1 - t0), 0.0), 1.0)
+    return int(round(x))
+
+
+def track_expression(track) -> str:
+    """Expression FFmpeg du bord gauche du cadre selon le temps : le cadre
+    glisse d'un point au suivant."""
+    points = list(track)
+    terms = [str(int(points[0][1]))]
+    for (t0, a), (t1, b) in zip(points, points[1:]):
+        if a != b and t1 > t0:
+            terms.append(f"{int(b - a):+d}*clip((t-({t0:.3f}))/{t1 - t0:.3f},0,1)")
+    return "".join(terms)
 
 
 def vertical_crop(info: "VideoInfo", position: float = 0.5) -> Optional[tuple[int, int, int, int]]:
@@ -460,13 +588,16 @@ def audio_args(info: VideoInfo, extension: str) -> list[str]:
 
 
 def prepare(work_dir: Path, cues: list[Cue], style: SubtitleStyle, info: VideoInfo,
-            ass_file: str = ASS_FILE) -> list[emojis.Placement]:
+            ass_file: str = ASS_FILE, progress: float = 0.0,
+            progress_at: Optional[float] = None) -> list[emojis.Placement]:
     """Écrit le fichier de sous-titres, les polices et les images des emojis
-    dans le dossier de travail ; renvoie les emojis à poser sur la vidéo."""
+    dans le dossier de travail ; renvoie les emojis à poser sur la vidéo.
+    `progress`, `progress_at` : la barre de progression (build_ass)."""
     # Le dossier d'une transcription plus ancienne a pu être vidé pour faire de
     # la place (jobs.py) : il est recréé, le fichier d'origine étant toujours là.
     work_dir.mkdir(parents=True, exist_ok=True)
-    (work_dir / ass_file).write_text(build_ass(cues, style, info.width, info.height), encoding="utf-8")
+    (work_dir / ass_file).write_text(build_ass(cues, style, info.width, info.height, progress, progress_at),
+                                     encoding="utf-8")
     fonts = work_dir / FONTS_SUBDIR
     fonts.mkdir(exist_ok=True)
     for font in all_fonts().values():
@@ -490,18 +621,24 @@ def _subtitles_filter(ass_file: str = ASS_FILE) -> str:
     return f"ass={ass_file}:fontsdir={FONTS_SUBDIR}"
 
 
-def _crop_filter(crop: Optional[tuple[int, int, int, int]]) -> list[str]:
-    return [f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}"] if crop else []
+def _crop_filter(crop: Optional[tuple[int, int, int, int]], track=()) -> list[str]:
+    if not crop:
+        return []
+    if len(track) > 1:  # le cadre suit le visage
+        return [f"crop={crop[2]}:{crop[3]}:x='{track_expression(track)}':y={crop[1]}"]
+    return [f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}"]
 
 
 def _picture_graph(first: list[str], ass_file: Optional[str], placed: list[emojis.Placement],
                    next_input: int = 1, intro: Optional["Intro"] = None,
-                   size: Optional[tuple[int, int]] = None, last: list[str] = ()) -> tuple[list[str], list[str]]:
+                   size: Optional[tuple[int, int]] = None, last: list[str] = (),
+                   logo: Optional[Logo] = None) -> tuple[list[str], list[str]]:
     """Graphe de filtres de l'image : `first` (filtres appliqués d'abord :
     coupe, recadrage…), les sous-titres, les emojis (une entrée par image
-    d'emoji, à partir du numéro `next_input`), puis la miniature au début et
-    `last`. Renvoie (entrées FFmpeg à ajouter, morceaux du graphe) ; l'image
-    finale s'appelle [video]."""
+    d'emoji, à partir du numéro `next_input`), le logo, puis la miniature au
+    début et `last`. `size` : largeur et hauteur de la vidéo créée. Renvoie
+    (entrées FFmpeg à ajouter, morceaux du graphe) ; l'image finale s'appelle
+    [video]."""
     chain = [*first, *([_subtitles_filter(ass_file)] if ass_file else [])]
     graph = [f"[0:v:0]{','.join(chain) or 'null'}[v0]"]
     inputs: list[str] = []
@@ -523,8 +660,18 @@ def _picture_graph(first: list[str], ass_file: Optional[str], placed: list[emoji
             graph.append(f"[{current}][{image}]overlay={item.x}:{item.y}:format=auto:"
                          f"enable='between(t,{item.start:.3f},{item.end:.3f})'[{output}]")
             current = output
+    width, height = size or (0, 0)
+    if logo is not None and width:
+        inputs += ["-i", logo.file]
+        margin = round(width * LOGO_MARGIN)
+        x = str(margin) if logo.corner[1:] == "l" else f"W-w-{margin}"
+        y = str(margin) if logo.corner[:1] == "t" else f"H-h-{margin}"
+        alpha = f",colorchannelmixer=aa={logo.opacity:.2f}" if logo.opacity < 0.995 else ""
+        graph.append(f"[{next_input}:v]scale={max(2, round(width * logo.size))}:-1,format=rgba{alpha}[logo]")
+        graph.append(f"[{current}][logo]overlay={x}:{y}:format=auto[vl]")
+        current = "vl"
+        next_input += 1
     if intro is not None:
-        width, height = size or (0, 0)
         inputs += ["-i", intro.file]
         # Miniature de l'original recadré : elle remplit l'image, sans être déformée.
         graph.append(f"[{next_input}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
@@ -557,12 +704,16 @@ def _creation_flags() -> int:
 
 def render_frame(input_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
                  info: VideoInfo, time_s: float, max_height: int = 1280,
-                 crop: Optional[tuple[int, int, int, int]] = None) -> bytes:
+                 crop: Optional[tuple[int, int, int, int]] = None, zoom: float = 1.0,
+                 progress_at: Optional[float] = None, logo: Optional[Logo] = None) -> bytes:
     """Image JPEG de la vidéo au temps `time_s`, avec les sous-titres (et les
-    emojis) dessinés par FFmpeg ; `crop` : le recadrage de la vidéo créée."""
-    placed = prepare(work_dir, cues, style, Edit(crop).output(info), PREVIEW_ASS_FILE)
+    emojis) dessinés par FFmpeg ; `crop` : le recadrage de la vidéo créée à
+    ce moment ; `zoom` : l'agrandissement de l'image ; `progress_at` : part
+    de la barre de progression déjà remplie (None : pas de barre)."""
+    placed = prepare(work_dir, cues, style, Edit(crop).output(info), PREVIEW_ASS_FILE,
+                     progress=max(info.duration, 1.0) if progress_at is not None else 0.0, progress_at=progress_at)
     return _grab_frame(input_path, work_dir, info, time_s, PREVIEW_ASS_FILE, max_height,
-                       ["-c:v", "mjpeg", "-q:v", "3"], "L'aperçu n'a pas pu être créé : ", placed, crop)
+                       ["-c:v", "mjpeg", "-q:v", "3"], "L'aperçu n'a pas pu être créé : ", placed, crop, zoom, logo)
 
 
 def capture_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: float,
@@ -588,16 +739,21 @@ def capture_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: flo
 def _grab_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: float, ass_file: Optional[str],
                 max_height: Optional[int], codec: list[str], failure: str,
                 placed: Optional[list[emojis.Placement]] = None,
-                crop: Optional[tuple[int, int, int, int]] = None) -> bytes:
+                crop: Optional[tuple[int, int, int, int]] = None, zoom: float = 1.0,
+                logo: Optional[Logo] = None) -> bytes:
     time_s = max(0.0, time_s)
     if info.duration > 0:
         time_s = min(time_s, max(info.duration - 0.05, 0.0))
     # Après le saut au temps voulu, l'image a le temps 0 : on lui redonne
     # son vrai temps pour que les sous-titres correspondent.
-    first = [f"setpts=PTS+{time_s:.3f}/TB", *_crop_filter(crop)]
+    out = Edit(crop).output(info)
+    first = [f"setpts=PTS+{time_s:.3f}/TB", *_crop_filter(crop), *_zoom_filters((), out.width, out.height, zoom)]
     last = [f"scale=-2:'min(ih,{max_height})'"] if max_height else []
-    if placed:  # emojis : des images en plus, posées par-dessus
-        inputs, graph = _picture_graph(first, ass_file, placed, last=last)
+    if logo is not None and not (work_dir / logo.file).exists():
+        logo = None
+    if placed or logo:  # emojis, logo : des images en plus, posées par-dessus
+        inputs, graph = _picture_graph(first, ass_file, placed or [], last=last, logo=logo,
+                                       size=(out.width, out.height))
         picture = [*inputs, *_graph_args(work_dir, graph), "-map", "[video]"]
     else:
         filters = [*first, *([_subtitles_filter(ass_file)] if ass_file else []), *last]
@@ -634,32 +790,70 @@ def intro_frame_count(info: VideoInfo, seconds: float) -> int:
     return max(1, round(seconds * fps))
 
 
+def _sound_graph(info: VideoInfo, edit: Edit, duration: float,
+                 music_input: int = 1) -> tuple[list[str], list[str], list[str]]:
+    """Le son de la vidéo créée : (entrées FFmpeg à ajouter, morceaux du
+    graphe, options « -map »). Sans retouche, le son d'origine est repris tel
+    quel. `duration` : durée de la vidéo créée ; `music_input` : numéro de
+    l'entrée de la musique de fond."""
+    voice = bool(info.audio_codecs)
+    filters: list[str] = []
+    if edit.removed:  # le son suit les mêmes coupes que l'image (premier son seulement)
+        kept = edit.kept(info)
+        filters += [f"aselect='{cuts.select_expression(kept)}'", f"asetpts='{cuts.shift_expression(kept)}'",
+                    "aresample=async=1:first_pts=0"]
+    if edit.denoise:
+        filters.append(DENOISE_FILTER)
+    if edit.normalize:  # (ce filtre travaille à 192 kHz : le son est ensuite remis à 48 kHz)
+        filters += [LOUDNESS_FILTER, f"aresample={AUDIO_RATE}"]
+    music = edit.music
+    if music is None:
+        if not voice:
+            return [], [], []
+        if not filters:
+            return [], [], ["-map", "0:a?"]
+        return [], [f"[0:a:0]{','.join(filters)}[audio]"], ["-map", "[audio]"]
+    # Musique de fond : jouée en boucle si elle est plus courte que la vidéo,
+    # et éteinte doucement à la fin.
+    inputs = ["-stream_loop", "-1", "-i", music.path]
+    same = f"aresample={AUDIO_RATE},aformat=channel_layouts=stereo"
+    fade = f"atrim=0:{duration:.3f},afade=t=out:st={max(0.0, duration - MUSIC_FADE):.3f}:d={MUSIC_FADE}"
+    tune = f"[{music_input}:a:0]{same},volume={music.volume:.3f},{fade}"
+    if not voice:
+        return inputs, [f"{tune}[audio]"], ["-map", "[audio]"]
+    spoken = ",".join([*filters, same])
+    if music.duck:
+        graph = [f"[0:a:0]{spoken},asplit[voice][key]", f"{tune}[tune]", f"[tune][key]{DUCK_FILTER}[music]"]
+    else:
+        graph = [f"[0:a:0]{spoken}[voice]", f"{tune}[music]"]
+    graph.append("[voice][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+                 "alimiter=limit=0.97[audio]")
+    return inputs, graph, ["-map", "[audio]"]
+
+
 def _picture_args(work_dir: Path, info: VideoInfo, intro: Optional[Intro],
                   placed: Optional[list[emojis.Placement]] = None, edit: Optional[Edit] = None) -> list[str]:
     """Image et son de la vidéo : les sous-titres, les emojis, et la miniature
     posée sur les premières images (rien n'est décalé : sans coupe, le son,
     les sous-titres et le nombre d'images restent ceux de l'original).
-    `edit` : recadrage et passages retirés (le son est alors coupé aussi)."""
+    `edit` : les retouches (sans extrait : voir Edit.local)."""
     edit = edit or Edit()
     if intro is not None and (intro.frames <= 0 or not (work_dir / intro.file).exists()):
         intro = None
-    if intro is None and not placed and not edit.crop and not edit.removed:
+    logo = edit.logo if edit.logo is not None and (work_dir / edit.logo.file).exists() else None
+    edit = replace(edit, logo=logo)
+    if intro is None and not placed and not edit.changes_picture and not edit.changes_sound:
         return ["-map", "0:v:0", "-map", "0:a?", "-vf", _subtitles_filter()]
-    first = _crop_filter(edit.crop)
-    sound = ["-map", "0:a?"]
-    graph_audio: list[str] = []
+    out = edit.output(info)
+    # Le cadrage et le zoom sont calculés sur le temps de l'original, avant les coupes.
+    first = [*_crop_filter(edit.crop, edit.track), *_zoom_filters(edit.zooms, out.width, out.height)]
     if edit.removed:
         kept = edit.kept(info)
-        select, shift = cuts.select_expression(kept), cuts.shift_expression(kept)
-        first = [f"select='{select}'", f"setpts='{shift}'", *first]
-        if info.audio_codecs:  # le son suit les mêmes coupes (premier son seulement)
-            graph_audio = [f"[0:a:0]aselect='{select}',asetpts='{shift}',aresample=async=1:first_pts=0[audio]"]
-            sound = ["-map", "[audio]"]
-        else:
-            sound = []
-    out = edit.output(info)
-    inputs, graph = _picture_graph(first, ASS_FILE, placed or [], intro=intro, size=(out.width, out.height))
-    return [*inputs, *_graph_args(work_dir, graph + graph_audio), "-map", "[video]", *sound]
+        first += [f"select='{cuts.select_expression(kept)}'", f"setpts='{cuts.shift_expression(kept)}'"]
+    music_inputs, graph_audio, sound = _sound_graph(info, edit, out.duration)
+    inputs, graph = _picture_graph(first, ASS_FILE, placed or [], next_input=2 if music_inputs else 1,
+                                   intro=intro, size=(out.width, out.height), logo=logo)
+    return [*music_inputs, *inputs, *_graph_args(work_dir, graph + graph_audio), "-map", "[video]", *sound]
 
 
 def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
@@ -670,20 +864,27 @@ def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], s
 
     `hardware` : encodeur de la carte graphique (clé de HARDWARE_ENCODERS), ou
     None pour le processeur. `intro` : la miniature à poser sur les premières
-    images. `edit` : recadrage et passages retirés ; les sous-titres donnés
-    sont ceux de l'original, ils sont recalés ici."""
+    images. `edit` : les retouches ; les sous-titres donnés sont ceux de
+    l'original, ils sont recalés ici."""
     edit = edit or Edit()
+    source_kbps = source_bitrate(input_path, info)
+    seek: list[str] = []
+    if edit.trim is not None:  # extrait : seule cette partie du fichier est lue
+        start, end = edit.trim
+        cues = cuts.remap_cues(cues, cuts.outside(edit.trim, max(info.duration, end)))
+        seek = ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}"]
+        edit, info, _ = edit.local(info)
     out = edit.output(info)
     cues = cuts.remap_cues(cues, list(edit.removed))
-    placed = prepare(work_dir, cues, style, out)
+    placed = prepare(work_dir, cues, style, out, progress=out.duration if edit.progress else 0.0)
     extension = output_path.suffix.lower()
-    cap = bitrate_cap(out, source_bitrate(input_path, info))
+    cap = bitrate_cap(out, source_kbps)
     sound = audio_args(info, extension)
-    if edit.removed and sound == ["-c:a", "copy"]:  # son coupé : il faut le réencoder
+    if edit.changes_sound and sound == ["-c:a", "copy"]:  # son retouché : il faut le réencoder
         sound = ["-c:a", "aac", "-b:a", "320k"]
     command = [
         ffmpeg_exe(), "-hide_banner", "-nostdin", "-y",
-        "-i", str(input_path),
+        *seek, "-i", str(input_path),
         *_picture_args(work_dir, info, intro, placed, edit),
         *video_args(out, hardware, cap),
         *sound,

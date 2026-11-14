@@ -277,6 +277,7 @@ class Cue:
     words: list[CueWord] = field(default_factory=list)
     speaker: Optional[int] = None  # personne qui parle (un sous-titre n'en mélange jamais deux)
     emoji: str = ""  # emoji affiché au-dessus du texte (code du catalogue, emojis.py), ou rien
+    zoom: bool = False  # la vidéo zoome légèrement pendant ce sous-titre (moment fort)
 
 
 def _phrases(transcript: Transcript, options: ExportOptions) -> list[list[Word]]:
