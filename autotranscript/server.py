@@ -23,8 +23,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import (__version__, acceleration, cuts, emojis, history, i18n, keywords, models, review, subtitles,
-               thumbnail, video)
+from . import (__version__, acceleration, cuts, emojis, faces, history, i18n, keywords, models, montage, passages,
+               publish, review, subtitles, thumbnail, updates, video)
 
 from .audio import AudioError
 from .exporters import (
@@ -778,6 +778,14 @@ async def list_fonts(request: Request) -> Response:
             "emoji_scale": emojis.EMOJI_SCALE,
             "emoji_gap": emojis.EMOJI_GAP,
             "vertical": list(video.VERTICAL),
+            "zoom_scale": video.ZOOM_SCALE,
+            "zoom_ramp": video.ZOOM_RAMP,
+            "logo_margin": video.LOGO_MARGIN,
+            "progress_height": subtitles.PROGRESS_HEIGHT,
+            "bounce_scales": subtitles.BOUNCE_SCALES,
+            "bounce_step_ms": subtitles.BOUNCE_STEP_MS,
+            "slide_ms": subtitles.SLIDE_MS,
+            "slide_offset": subtitles.SLIDE_OFFSET,
 
             "highlight_scale": subtitles.HIGHLIGHT_SCALE,
             "pop_scales": subtitles.POP_SCALES,
@@ -839,6 +847,12 @@ def _crop(body: dict, job: Job):
     return video.vertical_crop(job.video, float(position))
 
 
+def _follows_face(body: dict) -> bool:
+    """La page demande-t-elle un cadrage qui suit le visage (« crop » : {"follow": true}) ?"""
+    crop = body.get("crop")
+    return isinstance(crop, dict) and crop.get("follow") is True
+
+
 def _cut_settings(body) -> tuple[float, bool]:
     """Coupes demandées par la page (« silence » : durée en secondes, 0 pour
     ne rien couper ; « fillers » : retirer les hésitations)."""
@@ -853,29 +867,262 @@ def _cut_settings(body) -> tuple[float, bool]:
     return silence, body.get("fillers") is True
 
 
+def _duration(job: Job) -> float:
+    return job.video.duration if job.video else job.transcript.duration
+
+
+def _trim(job: Job, settings):
+    """Extrait gardé (« trim » : [début, fin]), ou None pour toute la vidéo."""
+    if not isinstance(settings, dict):
+        return None
+    return cuts.trim_span(settings.get("trim"), _duration(job))
+
+
 def _removed(job: Job, settings) -> list[tuple[float, float]]:
+    """Passages retirés à l'intérieur de la vidéo (ou de l'extrait) : blancs,
+    hésitations, et ceux coupés à la main (« manual » : [[début, fin]])."""
     silence, fillers = _cut_settings(settings)
-    if not silence and not fillers:
-        return []
-    duration = job.video.duration if job.video else job.transcript.duration
-    return cuts.removed_spans(job.transcript.words, duration, silence, fillers)
+    duration = _duration(job)
+    automatic = cuts.removed_spans(job.transcript.words, duration, silence, fillers) if silence or fillers else []
+    manual = cuts.manual_spans(settings.get("manual"), duration) if isinstance(settings, dict) else []
+    return cuts.combine(duration, automatic, manual)
+
+
+def _all_removed(job: Job, settings) -> list[tuple[float, float]]:
+    """Tout ce qui n'est pas dans la vidéo créée : les passages retirés, et
+    ce qui est en dehors de l'extrait."""
+    duration = _duration(job)
+    return cuts.combine(duration, _removed(job, settings), cuts.outside(_trim(job, settings), duration))
 
 
 async def cut_spans(request: Request) -> Response:
-    """Passages retirés de la vidéo créée (blancs, hésitations), pour la frise et l'aperçu."""
+    """Passages retirés de la vidéo créée (blancs, hésitations, coupes à la
+    main, dehors de l'extrait), pour la frise et l'aperçu."""
     job = _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     try:
-        removed = _removed(job, await request.json())
+        settings = await request.json()
+        removed = _all_removed(job, settings)
+        trim = _trim(job, settings)
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Réglages invalides : {exc}")
     return JSONResponse({"removed": removed, "removed_total": round(cuts.removed_total(removed), 3),
-                         "duration": job.video.duration})
+                         "duration": job.video.duration, "trim": trim})
+
+
+# --------------------------------------------------------------------------
+# Montage : cadrage qui suit le visage, zooms, son, logo, musique
+# --------------------------------------------------------------------------
+
+_tracks: dict[tuple, list] = {}  # cadrages déjà calculés : (projet, fichier, début, fin) → trajet
+MAX_TRACKS = 30
+
+
+def _frame_share(job: Job) -> float:
+    """Largeur du cadre vertical, en part de la largeur de la vidéo (0 : pas de recadrage possible)."""
+    crop = video.vertical_crop(job.video)
+    return crop[2] / job.video.width if crop else 0.0
+
+
+def _face_track(job: Job, trim) -> list[tuple[float, float]]:
+    """Cadrage qui suit le visage : [(moment, cadrage de 0 à 1)], calculé une
+    fois pour la vidéo (ou l'extrait) puis gardé en mémoire."""
+    share = _frame_share(job)
+    if not share:
+        return []
+    start, end = trim or (0.0, job.video.duration)
+    key = (job.id, _media_version(job), round(start, 2), round(end, 2))
+    if key not in _tracks:
+        path = faces.follow(job.input_path, start, end, share)
+        while len(_tracks) >= MAX_TRACKS:
+            _tracks.pop(next(iter(_tracks)))
+        _tracks[key] = path
+    return _tracks[key]
+
+
+def _track_pixels(job: Job, path) -> tuple[tuple[float, int], ...]:
+    """Le trajet du cadre en pixels : le bord gauche du cadre à chaque moment."""
+    return tuple((moment, video.vertical_crop(job.video, position)[0]) for moment, position in path)
+
+
+async def face_track(request: Request) -> Response:
+    """Cadrage qui suit le visage, pour l'aperçu : {"track": [[moment, cadrage]]}
+    (liste vide : aucun visage trouvé, le cadrage choisi à la main est gardé)."""
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    try:
+        trim = _trim(job, await request.json())
+        path = await run_in_threadpool(_face_track, job, trim)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Réglages invalides : {exc}")
+    except Exception as exc:  # fichier illisible, modèle absent…
+        traceback.print_exc()
+        return _error(f"Le visage n'a pas pu être suivi : {exc}", 500)
+    return JSONResponse({"track": path})
+
+
+def _number(value, low: float, high: float, default: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return default
+    return subtitles.clamp(float(value), low, high)
+
+
+def _logo(body: dict, job: Job):
+    """Logo demandé par la page (« logo » : {"corner", "size", "opacity"}) : le
+    logo gardé est copié dans le dossier de travail du projet."""
+    wanted = body.get("logo")
+    source = montage.asset_path("logo")
+    if not isinstance(wanted, dict) or source is None:
+        return None
+    corner = wanted.get("corner") if wanted.get("corner") in video.LOGO_CORNERS else "tr"
+    job.work_dir.mkdir(parents=True, exist_ok=True)
+    name = f"logo{source.suffix}"
+    target = job.work_dir / name
+    if not target.exists() or target.stat().st_mtime < source.stat().st_mtime or target.stat().st_size != source.stat().st_size:
+        target.write_bytes(source.read_bytes())
+    return video.Logo(name, corner, _number(wanted.get("size"), 0.05, 0.5, 0.18),
+                      _number(wanted.get("opacity"), 0.1, 1.0, 1.0))
+
+
+def _music(body: dict):
+    """Musique de fond demandée par la page (« music » : {"volume", "duck"})."""
+    wanted = body.get("music")
+    source = montage.asset_path("music")
+    if not isinstance(wanted, dict) or source is None:
+        return None
+    return video.Music(str(source), _number(wanted.get("volume"), 0.0, 1.0, 0.2), wanted.get("duck") is not False)
+
+
+def _zooms(cues) -> tuple[tuple[float, float], ...]:
+    return video.merge_zooms((cue.start, cue.end) for cue in cues if cue.zoom)
+
+
+def _edit(body: dict, job: Job, cues) -> video.Edit:
+    """Toutes les retouches demandées par la page pour la vidéo créée."""
+    settings = body.get("cuts")
+    trim = _trim(job, settings)
+    crop = _crop(body, job)
+    track: tuple = ()
+    if crop and _follows_face(body):
+        try:
+            track = _track_pixels(job, _face_track(job, trim))
+        except Exception:  # visage introuvable, fichier illisible… : le cadrage choisi à la main est gardé
+            traceback.print_exc()
+    sound = body.get("sound") if isinstance(body.get("sound"), dict) else {}
+    return video.Edit(
+        crop=crop, removed=tuple(_removed(job, settings)), trim=trim, track=track, zooms=_zooms(cues),
+        normalize=sound.get("normalize") is True, denoise=sound.get("denoise") is True,
+        progress=body.get("progress") is True, logo=_logo(body, job), music=_music(body),
+    )
+
+
+async def montage_state(request: Request) -> Response:
+    """Le logo et la musique de fond gardés pour toutes les vidéos."""
+    logo, music = montage.asset_path("logo"), montage.asset_path("music")
+    return JSONResponse({
+        "logo": {"name": montage.asset_name("logo"), "version": f"{logo.stat().st_mtime_ns:x}"} if logo else None,
+        "music": {"name": montage.asset_name("music"), "version": f"{music.stat().st_mtime_ns:x}"} if music else None,
+    })
+
+
+def _asset_kind(request: Request) -> str:
+    kind = request.path_params["kind"]
+    if kind not in montage.KINDS:
+        raise KeyError(kind)
+    return kind
+
+
+async def upload_asset(request: Request) -> Response:
+    """Le logo ou la musique de fond choisis par l'utilisateur (« ?name= » : nom du fichier)."""
+    try:
+        kind = _asset_kind(request)
+    except KeyError:
+        return _error("Fichier inconnu.", 404)
+    limit = montage.MAX_LOGO_BYTES if kind == "logo" else montage.MAX_MUSIC_BYTES
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > limit:
+            return _error("Fichier trop volumineux.")
+    if kind == "logo":
+        extension = _image_extension(bytes(data[:16]))
+        if not extension:
+            return _error("Choisissez une image JPG, PNG ou WebP.")
+    else:
+        extension = montage.music_extension(bytes(data[:16]))
+        if not extension:
+            return _error("Choisissez un fichier de musique MP3, M4A, WAV, FLAC ou OGG.")
+    name = Path(request.query_params.get("name", "")).name
+    try:
+        path = await run_in_threadpool(montage.save_asset, kind, bytes(data), extension, name)
+        if kind == "music" and await run_in_threadpool(video.probe_audio, path) is None:
+            await run_in_threadpool(montage.delete_asset, kind)
+            return _error("Ce fichier de musique n'a pas pu être lu.")
+    except OSError as exc:
+        return _error(f"Le fichier n'a pas pu être gardé : {exc}", 500)
+    return await montage_state(request)
+
+
+async def asset_file(request: Request) -> Response:
+    try:
+        kind = _asset_kind(request)
+    except KeyError:
+        return _error("Fichier inconnu.", 404)
+    path = montage.asset_path(kind)
+    if path is None:
+        return _error("Aucun fichier.", 404)
+    return FileResponse(path, media_type=montage.KINDS[kind][path.suffix[1:]], headers={"Cache-Control": "no-store"})
+
+
+async def delete_asset(request: Request) -> Response:
+    try:
+        kind = _asset_kind(request)
+    except KeyError:
+        return _error("Fichier inconnu.", 404)
+    await run_in_threadpool(montage.delete_asset, kind)
+    return await montage_state(request)
+
+
+# --------------------------------------------------------------------------
+# Meilleurs passages, texte de publication, nouvelle version
+# --------------------------------------------------------------------------
+
+
+async def best_passages(request: Request) -> Response:
+    """Meilleurs passages d'une longue vidéo, à transformer en vidéos courtes."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    lexicon = await run_in_threadpool(review.load_lexicon)
+    found = await run_in_threadpool(passages.propose, job.transcript.words, _duration(job), lexicon)
+    return JSONResponse({"passages": found, "min_duration": passages.MIN_VIDEO_SECONDS})
+
+
+async def publish_text(request: Request) -> Response:
+    """Titres, description et mots-dièse proposés (« trim » : pour l'extrait seulement)."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    try:
+        trim = _trim(job, await request.json())
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Réglages invalides : {exc}")
+    words = job.transcript.words
+    if trim:
+        words = [w for w in words if w.start >= trim[0] - 0.05 and w.end <= trim[1] + 0.05]
+    lexicon = await run_in_threadpool(review.load_lexicon)
+    return JSONResponse(await run_in_threadpool(publish.suggest, words, lexicon))
+
+
+async def update_check(request: Request) -> Response:
+    """Une version plus récente de l'application est-elle disponible ?"""
+    return JSONResponse(await run_in_threadpool(updates.check))
 
 
 async def suggest(request: Request) -> Response:
-    """Mots-clés (« keywords ») ou emojis (« emojis ») proposés pour les sous-titres envoyés."""
+    """Mots-clés (« keywords »), emojis (« emojis ») ou zooms (« zooms ») proposés pour les sous-titres envoyés."""
     job = _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
@@ -897,6 +1144,11 @@ async def suggest(request: Request) -> Response:
     if kind == "emojis":
         found = emojis.suggest(cues)
         return JSONResponse({"emojis": [[index.get(round(cues[c].start, 3), -1), code] for c, code in found]})
+    if kind == "zooms":
+        lexicon = await run_in_threadpool(review.load_lexicon)
+        originals = {w.id: w.text for w in job.transcript.words}
+        found = keywords.suggest_zooms(cues, lexicon, originals)
+        return JSONResponse({"zooms": [index.get(round(cues[c].start, 3), -1) for c in found]})
     return _error("Demande inconnue.")
 
 
@@ -935,17 +1187,26 @@ async def video_frame(request: Request) -> Response:
     try:
         body = await request.json()
         cues, style = _edited(body, job)
-        crop = _crop(body, job)
         time_s = subtitles.clamp(float(body.get("time", 0)), 0.0,
                                  max(job.video.duration, job.transcript.duration, 0.0))
+        edit = await run_in_threadpool(_edit, body, job, cues)
+        crop = edit.crop
+        if crop and len(edit.track) > 1:  # le cadre suit le visage : sa place à ce moment
+            crop = (video.track_at(edit.track, time_s), *crop[1:])
+        progress_at = None
+        if edit.progress:  # part de la vidéo créée déjà passée à ce moment
+            removed = _all_removed(job, body.get("cuts"))
+            length = max(job.video.duration - cuts.removed_total(removed), 0.01)
+            progress_at = cuts.TimeMap(removed)(time_s) / length
         image = await run_in_threadpool(
-            video.render_frame, job.input_path, job.work_dir, cues, style, job.video, time_s, 1280, crop
+            video.render_frame, job.input_path, job.work_dir, cues, style, job.video, time_s, 1280, crop,
+            video.zoom_at(edit.zooms, time_s), progress_at, edit.logo,
         )
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Réglages invalides : {exc}")
     except video.VideoError as exc:
         return _error(str(exc), 500)
-    except (OSError, subprocess.SubprocessError) as exc:  # disque plein, FFmpeg trop lent…
+    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:  # disque plein, FFmpeg trop lent…
         return _error(f"L'aperçu n'a pas pu être créé : {exc}", 500)
     return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
@@ -968,7 +1229,7 @@ async def start_render(request: Request) -> Response:
         body = await request.json()
         cues, style = _edited(body, job)
         hardware = bool(body.get("hardware", False))
-        edit = video.Edit(_crop(body, job), tuple(_removed(job, body.get("cuts"))))
+        edit = await run_in_threadpool(_edit, body, job, cues)
         intro = None
         if body.get("intro") is not None:
             if isinstance(body["intro"], bool) or not isinstance(body["intro"], (int, float)):
@@ -979,7 +1240,7 @@ async def start_render(request: Request) -> Response:
             intro = video.Intro(job.intro_file, video.intro_frame_count(job.video, seconds))
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Réglages invalides : {exc}")
-    if not cues and intro is None:
+    if not cues and intro is None and not edit.changes_picture and not edit.changes_sound:
         return _error("Il n'y a aucun sous-titre à incruster.")
     profile = None
     if hardware:  # la carte doit savoir créer le format de l'original (H.264 ou H.265)
@@ -1342,6 +1603,14 @@ routes = [
     Route("/api/jobs/{job_id}/render/file", render_file),
     Route("/api/jobs/{job_id}/cuts", cut_spans, methods=["POST"]),
     Route("/api/jobs/{job_id}/suggest", suggest, methods=["POST"]),
+    Route("/api/jobs/{job_id}/track", face_track, methods=["POST"]),
+    Route("/api/jobs/{job_id}/passages", best_passages),
+    Route("/api/jobs/{job_id}/publish", publish_text, methods=["POST"]),
+    Route("/api/montage", montage_state),
+    Route("/api/montage/{kind}", upload_asset, methods=["PUT"]),
+    Route("/api/montage/{kind}", asset_file, methods=["GET"]),
+    Route("/api/montage/{kind}", delete_asset, methods=["DELETE"]),
+    Route("/api/update", update_check),
     Route("/api/subtitle-styles", list_subtitle_styles, methods=["GET"]),
     Route("/api/subtitle-styles", save_subtitle_style, methods=["POST"]),
     Route("/api/subtitle-styles/{style_id}", delete_subtitle_style, methods=["DELETE"]),

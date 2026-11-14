@@ -236,7 +236,8 @@ function activeWord(cue, style, t) {
 // Durée de l'animation d'apparition : le surligneur n'apparaît qu'après (intro_ms).
 function introMs(style) {
   const C = studio.constants;
-  return { pop: 2 * C.pop_step_ms, fade: C.fade_ms }[style.animation] || 0;
+  return { pop: 2 * C.pop_step_ms, fade: C.fade_ms, slide: C.slide_ms,
+    bounce: (C.bounce_scales.length - 1) * C.bounce_step_ms }[style.animation] || 0;
 }
 
 // Lignes de base de chaque ligne d'un sous-titre centré sur cy, comme libass :
@@ -279,12 +280,14 @@ function wordBox(lines, index, style, em, cx, cy, scales = null) {
   return [left - side, baseline - em * factor * font.cap_height - pad, right + side, baseline + pad];
 }
 
-function popScale(elapsedMs) {
-  const [a, b, c] = studio.constants.pop_scales;
-  const step = studio.constants.pop_step_ms;
-  if (elapsedMs >= 2 * step) return c;
-  if (elapsedMs >= step) return b + ((c - b) * (elapsedMs - step)) / step;
-  return a + ((b - a) * Math.max(elapsedMs, 0)) / step;
+// Taille du sous-titre pendant son apparition (« pop », « rebond ») : elle
+// passe d'une taille à la suivante toutes les `step` ms (_scale_tags de subtitles.py).
+function popScale(elapsedMs, scales = studio.constants.pop_scales, step = studio.constants.pop_step_ms) {
+  const last = scales.length - 1;
+  const elapsed = Math.max(elapsedMs, 0);
+  if (elapsed >= last * step) return scales[last];
+  const k = Math.floor(elapsed / step);
+  return scales[k] + ((scales[k + 1] - scales[k]) * (elapsed - k * step)) / step;
 }
 
 function hexToRgba(hex, opacity) {
@@ -380,7 +383,8 @@ function outputFrame() {
     const [a, b] = studio.constants.vertical;
     const width = Math.floor((H * a) / b / 2) * 2;
     if (width >= 2 && width < W - 1) {
-      const position = Math.min(1, Math.max(0, studio.crop.position));
+      const chosen = followActive() ? trackPosition(currentTime()) : studio.crop.position; // (montage.js)
+      const position = Math.min(1, Math.max(0, chosen));
       const x = Math.floor(Math.floor((W - width) * position + 0.5) / 2) * 2;
       return { x: Math.min(x, W - width), width, height: H, cropped: true };
     }
@@ -449,6 +453,7 @@ function drawOverlay(force = false) {
   if (!studio.video || !studio.style) return;
   const group = $("sub-group");
   const t = currentTime();
+  drawMontage(t); // zoom, barre de progression, cadre qui suit le visage (montage.js)
   const index = findCue(t);
   highlightCueInList(index, t);
   if (index < 0) {
@@ -542,9 +547,14 @@ function drawOverlay(force = false) {
     group.removeAttribute("visibility");
   }
 
-  const pop = style.animation === "pop" ? popScale(elapsed) : 1;
-  group.setAttribute("transform", `translate(${cx} ${cy}) scale(${pop.toFixed(3)}) translate(${-cx} ${-cy})`);
-  group.setAttribute("opacity", style.animation === "fade" ? Math.min(1, Math.max(0, elapsed / C.fade_ms)).toFixed(3) : "1");
+  let pop = 1;
+  if (style.animation === "pop") pop = popScale(elapsed);
+  else if (style.animation === "bounce") pop = popScale(elapsed, C.bounce_scales, C.bounce_step_ms);
+  // « Glissé » : le sous-titre monte jusqu'à sa place (_slide_tags de subtitles.py).
+  const slide = style.animation === "slide" ? C.slide_offset * em * Math.max(0, 1 - Math.max(elapsed, 0) / C.slide_ms) : 0;
+  group.setAttribute("transform", `translate(${cx} ${cy + slide}) scale(${pop.toFixed(3)}) translate(${-cx} ${-cy})`);
+  const fading = style.animation === "fade" || style.animation === "slide";
+  group.setAttribute("opacity", fading ? Math.min(1, Math.max(0, elapsed / C.fade_ms)).toFixed(3) : "1");
 }
 
 // Lecture de l'aperçu : les passages qui seront coupés sont sautés.
@@ -800,7 +810,7 @@ async function showExact() {
     const response = await api(`/api/jobs/${state.jobId}/frame`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cues: studio.cues, style: studio.style, time: currentTime(), crop: cropRequest() }),
+      body: JSON.stringify({ cues: studio.cues, style: studio.style, time: currentTime(), ...montageBody() }),
     });
     const blob = await response.blob();
     if (!stillShowing(view)) return;
@@ -1188,7 +1198,7 @@ async function deleteSubtitleStyle(saved) {
 
 // Recadrage envoyé à l'application (null : la vidéo garde son format).
 function cropRequest() {
-  return studio.crop.enabled && canCrop() ? { position: studio.crop.position } : null;
+  return studio.crop.enabled && canCrop() ? { position: studio.crop.position, follow: montage.follow } : null;
 }
 
 function cropLabel(position) {
@@ -1207,6 +1217,7 @@ function renderVideoOptions() {
   $("vs-crop-pos-value").textContent = cropLabel(studio.crop.position);
   setRadio("vs-silence", String(studio.cutSettings.silence));
   $("vs-fillers").checked = studio.cutSettings.fillers;
+  renderFollowOption(); // « Suivre le visage » (montage.js)
   paintRanges();
 }
 
@@ -1222,8 +1233,10 @@ function cropChanged() {
   renderVideoOptions();
   renderCropShade();
   renderSafeZones();
+  renderLogo();
   hideExact();
   drawOverlay(true);
+  if (montage.follow && studio.crop.enabled && !montage.track.length && montage.trackState !== "loading") loadTrack();
 }
 
 function cutsChanged() {
@@ -1236,7 +1249,7 @@ function cutsChanged() {
 async function loadCuts() {
   const request = ++studio.cutRequest;
   const { silence, fillers } = studio.cutSettings;
-  if (!studio.video || !state.jobId || (!silence && !fillers)) {
+  if (!studio.video || !state.jobId || (!silence && !fillers && !montage.manual.length && !montage.trim)) {
     studio.removed = [];
     renderCuts();
     return;
@@ -1245,7 +1258,7 @@ async function loadCuts() {
     const data = await (await api(`/api/jobs/${state.jobId}/cuts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(studio.cutSettings),
+      body: JSON.stringify(cutsRequest()), // avec les coupes à la main et l'extrait gardé (montage.js)
     })).json();
     if (request !== studio.cutRequest) return; // une demande plus récente est en cours
     studio.removed = data.removed;
@@ -1267,7 +1280,8 @@ function renderCuts() {
   }));
   const notice = $("cut-notice");
   const { silence, fillers } = studio.cutSettings;
-  notice.hidden = !studio.video || (!silence && !fillers);
+  notice.hidden = !studio.video || (!silence && !fillers && !studio.removed.length);
+  drawOverlay(true); // la barre de progression suit la nouvelle durée
   if (notice.hidden) return;
   if (!studio.removed.length) {
     notice.textContent = tr("Aucun passage à couper avec ces réglages.");
@@ -1664,6 +1678,7 @@ function mergeCue(index) {
   cue.words = cue.words.concat(next.words);
   cue.end = next.end;
   if (!cue.emoji && next.emoji) cue.emoji = next.emoji;
+  if (next.zoom) cue.zoom = true;
   cue.text = cue.words.map((w) => w.text).join(" ");
   studio.cues.splice(index + 1, 1);
 }
@@ -1709,6 +1724,10 @@ function cueItem(cue, index) {
     el("span", { class: "cue-actions" },
       emojiButton,
       actionButton("colors", tr("Mettre un mot en valeur (couleur, taille)"), "brush"),
+      actionButton("zoom", cue.zoom ? tr("Retirer le zoom") : tr("Zoomer sur l'image pendant ce sous-titre"), "zoom",
+        cue.zoom ? "cue-zoom on" : "cue-zoom"),
+      actionButton("cut", cueIsCut(cue) ? tr("Remettre ce passage dans la vidéo") : tr("Retirer ce passage de la vidéo"),
+        "cutout", cueIsCut(cue) ? "cue-cut on" : "cue-cut"),
       actionButton("split", tr("Couper en deux sous-titres"), "split"),
       actionButton("merge", tr("Fusionner avec le sous-titre suivant"), "merge"),
       actionButton("delete", tr("Supprimer ce sous-titre"), "trash", "danger")),
@@ -1719,6 +1738,9 @@ function cueItem(cue, index) {
   const colored = cue.words.some((w) => w.color || w.big);
   if (colored) item.classList.add("colored"); // mots en couleur ou agrandis : montrés ainsi
   if (cue.emoji) item.classList.add("has-emoji"); // le bouton emoji reste visible
+  if (cue.zoom) item.classList.add("has-zoom"); // le bouton zoom aussi
+  if (cueIsCut(cue)) item.classList.add("cut"); // passage retiré de la vidéo créée (montage.js)
+  else if (cueOutsideTrim(cue)) item.classList.add("outside"); // en dehors de l'extrait gardé
   if (cue.words.some((w) => doubtOfWord(w.id) >= 0)) item.classList.add("marked"); // mots à vérifier, soulignés (review.js)
   if (colored || item.classList.contains("marked")) karaoke.replaceChildren(...cueWordSpans(cue, -1));
   if (index === studio.colorsIndex) {
@@ -1843,6 +1865,7 @@ function cueWordSpans(cue, active) {
 }
 
 function renderCueList() {
+  montage.zoomSpans = null; // les zooms sont recalculés (montage.js)
   const list = $("cue-list");
   list.replaceChildren(...studio.cues.map(cueItem));
   studio.listIndex = -1;
@@ -1977,10 +2000,17 @@ function onCueListClick(event) {
     $("cue-list").scrollTop = scroll;
     return;
   }
+  if (action === "cut") { // passage retiré de la vidéo créée, ou remis (montage.js)
+    toggleCueCut(index);
+    return;
+  }
   pushUndo();
   studio.colorsIndex = -1;
   studio.emojiIndex = -1;
-  if (action === "split") splitCue(index);
+  if (action === "zoom") {
+    if (studio.cues[index].zoom) delete studio.cues[index].zoom;
+    else studio.cues[index].zoom = true;
+  } else if (action === "split") splitCue(index);
   else if (action === "merge") mergeCue(index);
   else if (action === "delete") reviewCueEdited(cueWordIds(studio.cues.splice(index, 1)[0]));
   const scroll = $("cue-list").scrollTop;
@@ -2037,16 +2067,19 @@ async function suggestFor(kind) {
 
 async function autoMark(kind) {
   if (!studio.cues.length || !studio.style) return;
-  const button = $(kind === "keywords" ? "auto-keywords-btn" : "auto-emojis-btn");
+  const button = $(`auto-${kind}-btn`);
   button.disabled = true;
   try {
     const found = await suggestFor(kind);
     if (!found) return;
-    const usable = found.filter(([c, value]) => studio.cues[c] && (kind === "emojis" || studio.cues[c].words[value]));
+    const usable = (kind === "zooms" ? found.map((c) => [c, true]) : found)
+      .filter(([c, value]) => studio.cues[c] && (kind !== "keywords" || studio.cues[c].words[value]));
     if (!usable.length) {
-      showToast(kind === "keywords"
-        ? tr("Aucun mot-clé à proposer : les sous-titres ont déjà un mot mis en valeur, ou aucun mot ne se distingue.")
-        : tr("Aucun emoji à proposer : aucun mot des sous-titres n'en évoque un."));
+      showToast({
+        keywords: tr("Aucun mot-clé à proposer : les sous-titres ont déjà un mot mis en valeur, ou aucun mot ne se distingue."),
+        emojis: tr("Aucun emoji à proposer : aucun mot des sous-titres n'en évoque un."),
+        zooms: tr("Aucun zoom à proposer : aucun moment fort ne se distingue, ou ils ont déjà un zoom."),
+      }[kind]);
       return;
     }
     pushUndo();
@@ -2054,6 +2087,8 @@ async function autoMark(kind) {
     for (const [c, value] of usable) {
       if (kind === "emojis") {
         studio.cues[c].emoji = value;
+      } else if (kind === "zooms") {
+        studio.cues[c].zoom = true;
       } else {
         const word = studio.cues[c].words[value];
         word.color = color;
@@ -2066,9 +2101,11 @@ async function autoMark(kind) {
     renderCueList();
     $("cue-list").scrollTop = scroll;
     markEdited();
-    showToast(kind === "keywords"
-      ? trn(usable.length, "{n} mot-clé mis en valeur.", "{n} mots-clés mis en valeur.")
-      : trn(usable.length, "{n} emoji ajouté.", "{n} emojis ajoutés."), tr("Annuler"), undoEdit);
+    showToast({
+      keywords: trn(usable.length, "{n} mot-clé mis en valeur.", "{n} mots-clés mis en valeur."),
+      emojis: trn(usable.length, "{n} emoji ajouté.", "{n} emojis ajoutés."),
+      zooms: trn(usable.length, "{n} zoom ajouté.", "{n} zooms ajoutés."),
+    }[kind], tr("Annuler"), undoEdit);
   } catch (error) {
     showError(error.message);
   } finally {
@@ -2129,7 +2166,7 @@ async function startRender(options = {}) {
   const hardware = Boolean(studio.hardware && studio.useHardware);
   try {
     // Format vertical et coupes : réglages de l'onglet Style, « Création de la vidéo ».
-    const body = { cues, style: studio.style, hardware, crop: cropRequest(), cuts: studio.cutSettings };
+    const body = { cues, style: studio.style, hardware, ...montageBody() }; // (montage.js)
     if (intro) {
       try {
         const seconds = await prepareIntro(); // la miniature, au format de la vidéo, envoyée à l'application
@@ -2383,6 +2420,7 @@ async function initStudio() {
   });
   $("auto-keywords-btn").addEventListener("click", () => autoMark("keywords"));
   $("auto-emojis-btn").addEventListener("click", () => autoMark("emojis"));
+  $("auto-zooms-btn").addEventListener("click", () => autoMark("zooms"));
 
   for (const button of document.querySelectorAll(".tab-btn")) {
     button.addEventListener("click", () => selectTab(button.dataset.tab));
@@ -2505,6 +2543,7 @@ async function initStudio() {
   $("srt-link").addEventListener("click", downloadSrt);
   new ResizeObserver(fitPlayer).observe($("stage-body"));
   new ResizeObserver(drawWave).observe($("timeline"));
+  initMontage(); // son, habillage, meilleurs passages, texte de publication (montage.js)
   initThumbnail(); // module Miniature (thumbnail.js) : il utilise les polices chargées ici
 }
 
@@ -2661,6 +2700,7 @@ function setupStudio(job) {
     $("sub-svg").setAttribute("viewBox", `0 0 ${info.width} ${info.height}`);
     $("result-card").classList.toggle("landscape", info.width > info.height);
     studio.crop.position = Number(studio.cropPositions[state.jobId] ?? 0.5); // cadrage choisi pour ce projet
+    setupMontage(); // coupes à la main et extrait de ce projet, suivi du visage (montage.js)
     fitPlayer();
     renderVideoOptions();
     renderCropShade();
@@ -2703,6 +2743,7 @@ function resetStudio() {
   if (studio.saveTimer) saveCues(); // corrections en attente : enregistrées avant de passer à autre chose
   closeSearch();
   resetThumbnail(); // (thumbnail.js)
+  resetMontage(); // (montage.js)
   const v = videoEl();
   v.pause();
   v.removeAttribute("src");

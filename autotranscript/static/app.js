@@ -116,6 +116,8 @@ const ICONS = {
   alert: "M12 4l9 16H3zM12 10v4M12 17v.5",
   wave: "M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2",
   smile: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5",
+  zoom: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5M11 8v6M8 11h6",
+  cutout: "M3 5h18v14H3zM3 3l18 18",
 };
 
 function icon(name) {
