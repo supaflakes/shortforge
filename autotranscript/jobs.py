@@ -40,6 +40,20 @@ class JobCancelled(Exception):
     pass
 
 
+# Écart de durée accepté quand la vidéo d'un projet est remplacée (une nouvelle
+# version du même montage peut gagner ou perdre une image à l'export).
+DURATION_TOLERANCE = 0.5
+
+
+class VideoDurationMismatch(Exception):
+    """La vidéo de remplacement n'a pas la même durée que l'ancienne."""
+
+    def __init__(self, old: float, new: float) -> None:
+        super().__init__(f"{old:.2f} s ≠ {new:.2f} s")
+        self.old = old
+        self.new = new
+
+
 @dataclass
 class JobOptions:
     model_id: str
@@ -234,6 +248,53 @@ class JobManager:
             history.save(job)
         except Exception:
             traceback.print_exc()
+
+    def replace_video(self, job: Job, path: Path, source_path: Optional[Path], force: bool = False) -> None:
+        """Remplace la vidéo d'un projet par une autre version du même montage
+        (volume ou couleurs corrigés…) : le texte, les sous-titres corrigés, le
+        style et la miniature sont gardés.
+
+        `path` : la nouvelle vidéo ; `source_path` : la même, si elle est lue là
+        où elle est (sinon `path` est un fichier envoyé par la page, rangé dans le
+        dossier de travail). VideoDurationMismatch si les durées diffèrent (sauf
+        `force`), AudioError si ce n'est pas une vidéo."""
+        info = probe(path)
+        if info is None:
+            raise AudioError("Ce fichier n'est pas une vidéo : choisissez la nouvelle version de la vidéo.")
+        if info.duration <= 0:
+            try:
+                info.duration = len(decode_audio(str(path))) / SAMPLE_RATE
+            except AudioError:
+                pass
+        old = job.video.duration if job.video is not None else job.transcript.duration
+        if not force and old > 0 and abs(info.duration - old) > DURATION_TOLERANCE:
+            raise VideoDurationMismatch(old, info.duration)
+
+        try:
+            waveform = peaks(decode_audio(str(path)))
+        except AudioError:
+            waveform = []  # vidéo sans son
+        # L'ancienne vidéo, si c'était une copie envoyée par la page : supprimée.
+        if job.source_path is None and job.input_path != path:
+            job.input_path.unlink(missing_ok=True)
+        if source_path is None:
+            target = job.work_dir / ("entree" + path.suffix.lower())
+            if path != target:
+                path.replace(target)
+            path = target
+        job.source_path = source_path
+        job.input_path = path
+        job.video = info
+        job.audio = None
+        job.transcript.peaks = waveform
+        job.proposals = None  # images proposées pour la miniature : à reprendre dans la nouvelle vidéo
+        if job.render is not None:  # vidéo sous-titrée faite avec l'ancienne version : plus valable
+            job.render.cancel_event.set()
+            job.render.output_path.unlink(missing_ok=True)
+            job.render = None
+        with self._lock:
+            self._waveforms_tried.discard(job.id)
+        history.save(job)
 
     def transcribe(self, job: Job, options: JobOptions) -> None:
         """Transcrit maintenant une vidéo ouverte sans transcription, dans le

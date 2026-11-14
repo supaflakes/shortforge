@@ -37,7 +37,7 @@ from .exporters import (
     speaker_name,
 )
 from .fonts import DEFAULT_WIDTH, all_fonts
-from .jobs import Job, JobManager, JobOptions
+from .jobs import Job, JobManager, JobOptions, VideoDurationMismatch
 from .languages import LANGUAGES, language_name
 from .subtitles import SubtitleStyle, cue_to_json, cues_from_json, max_text_width, measure_for
 from .transcript import Block, Word, paragraphs, speaker_blocks
@@ -263,6 +263,54 @@ async def transcribe_project(request: Request) -> Response:
     return JSONResponse({"id": job.id})
 
 
+async def replace_video(request: Request) -> Response:
+    """Remplace la vidéo du projet par une nouvelle version du même montage
+    (volume corrigé…) : fichier de l'ordinateur (« path », lu là où il est) ou
+    envoyé par la page. Le texte, les sous-titres et le style sont gardés.
+    Durée différente : 409, sauf avec « force=1 » (l'utilisateur a confirmé)."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    if job.video is None:
+        return _error("Seule la vidéo d'un projet vidéo peut être remplacée.")
+    if job.busy:
+        return _error("Attendez la fin de la transcription ou de la création de la vidéo.", 409)
+    params = request.query_params
+    force = params.get("force") == "1"
+    source = _source_path(params.get("path", ""))
+    if params.get("path") and source is None:
+        return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
+    if source is not None:
+        path = source
+    else:
+        job.work_dir.mkdir(parents=True, exist_ok=True)  # supprimé si la vidéo n'était plus là
+        suffix = Path(params.get("name", "")).suffix.lower() or ".mp4"
+        path = job.work_dir / f"remplacement-{uuid.uuid4().hex[:6]}{suffix}"
+        try:
+            size = 0
+            with open(path, "wb") as out:
+                async for chunk in request.stream():
+                    out.write(chunk)
+                    size += len(chunk)
+            if size == 0:
+                raise ValueError("Le fichier envoyé est vide.")
+        except Exception as exc:
+            path.unlink(missing_ok=True)
+            return _error(str(exc) or "La réception du fichier a échoué.")
+    try:
+        await run_in_threadpool(jobs.replace_video, job, path, source, force)
+    except VideoDurationMismatch as exc:
+        if source is None:
+            path.unlink(missing_ok=True)
+        return JSONResponse({"error": "Durée différente.", "mismatch": True,
+                             "old_duration": exc.old, "new_duration": exc.new}, status_code=409)
+    except AudioError as exc:
+        if source is None:
+            path.unlink(missing_ok=True)
+        return _error(str(exc))
+    return JSONResponse({"id": job.id})
+
+
 def _source_path(value: str) -> Path | None:
     """Chemin d'un fichier de l'ordinateur donné par la fenêtre de l'application
     (None s'il est vide, introuvable ou si ce n'est pas un fichier)."""
@@ -302,6 +350,14 @@ def _job_or_404_id(job_id: str) -> Job | None:
     return jobs.get(job_id) or jobs.restore(job_id)  # ou rouverte depuis l'historique
 
 
+def _media_version(job: Job) -> str:
+    try:
+        stat = job.input_path.stat()
+    except OSError:
+        return ""
+    return f"{stat.st_mtime_ns:x}{stat.st_size:x}"
+
+
 def _result(job: Job) -> dict:
     transcript = job.transcript
     blocks = speaker_blocks(transcript.words, lambda s: str(s))
@@ -332,6 +388,8 @@ def _result(job: Job) -> dict:
         "video": media,
         "audio": audio,
         "has_file": has_file,
+        # Change quand la vidéo est remplacée : la page ne garde pas l'ancienne en mémoire.
+        "media_version": _media_version(job) if has_file else "",
         "source_path": str(job.source_path) if job.source_path is not None else None,
         # Sous-titres corrigés à la main et style, gardés avec la transcription.
         "cues": [cue_to_json(c) for c in job.cues] if job.cues is not None else None,
@@ -1148,6 +1206,7 @@ routes = [
     Route("/api/jobs", create_job, methods=["POST"]),
     Route("/api/projects", open_video_project, methods=["POST"]),
     Route("/api/jobs/{job_id}/transcribe", transcribe_project, methods=["POST"]),
+    Route("/api/jobs/{job_id}/replace-video", replace_video, methods=["POST"]),
     Route("/api/jobs/{job_id}", job_status),
     Route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"]),
     Route("/api/queue", list_queue),

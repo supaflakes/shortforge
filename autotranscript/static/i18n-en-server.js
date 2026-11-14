@@ -180,4 +180,10 @@ Object.assign(I18N.en, {
   "polonais": "Polish",
   "ukrainien": "Ukrainian",
   "hindi": "Hindi",
+
+  // server.py et jobs.py : remplacer la vidéo d'un projet
+  "Seule la vidéo d'un projet vidéo peut être remplacée.": "Only the video of a video project can be replaced.",
+  "Attendez la fin de la transcription ou de la création de la vidéo.": "Wait until the transcription or the video creation is finished.",
+  "Ce fichier n'est pas une vidéo : choisissez la nouvelle version de la vidéo.": "This file isn't a video: choose the new version of the video.",
+  "Durée différente.": "Different length.",
 });
