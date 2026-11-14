@@ -1,27 +1,45 @@
-## Nouveautés de la version 4.1.0
+## Nouveautés de la version 4.2.0
 
-Cinq nouveautés dans le module **Sous-titres**, pour des vidéos courtes plus vivantes :
+Une grosse mise à jour du module **Sous-titres**, pour fabriquer des vidéos courtes de bout en bout.
 
-- **Mes styles** : réglez vos sous-titres, puis **Enregistrer ce style…** (onglet *Style*).
-  Vous les retrouvez d'un clic sous **Mes styles** pour vos prochaines vidéos.
-- **Emojis** : le bouton 😊 d'un sous-titre ajoute un emoji au-dessus du texte. Le bouton
-  **Emojis automatiques** en propose d'après les mots prononcés (« argent » → 💰,
-  « idée » → 💡…), sans en mettre trop.
-- **Mots-clés** : dans le panneau des couleurs, l'option **Plus gros** agrandit le mot en
-  plus de le colorer. **Mots-clés automatiques** choisit un mot important par sous-titre
-  (un nombre, un nom propre, un mot de votre lexique…).
-- **Couper les blancs et les « euh »** (onglet *Style*, *Création de la vidéo*) : les silences
-  trop longs sont raccourcis et les hésitations retirées dans la vidéo créée. Les passages
-  coupés sont hachurés en rouge sous la vidéo, et sautés pendant la lecture.
-- **Format vertical (9:16)** : une vidéo horizontale est recadrée pour TikTok, Reels et
-  Shorts. La partie coupée est assombrie dans l'aperçu ; le curseur **Cadrage** choisit
-  la partie gardée.
+**Tirer des vidéos courtes d'une longue vidéo**
 
-À savoir : **Annuler** (Ctrl+Z) revient en arrière après les propositions automatiques ;
-**Recréer** le découpage retire les emojis et les mots-clés, comme les couleurs.
+- **Meilleurs passages…** (onglet *Texte*) : l'application propose les meilleurs passages de 20 à
+  60 secondes, d'après le texte (une accroche forte, peu de temps morts). **Garder ce passage** :
+  la vidéo créée ne contient plus que lui.
+- **Retirer un passage à la main** : le bouton barré d'un sous-titre retire ce moment de la vidéo
+  créée (un deuxième clic le remet).
+- **Texte de publication…** : des titres, une description et des mots-dièse (hashtags) proposés
+  d'après ce qui est dit, à copier au moment de publier.
 
-Et depuis la version 4.0 : le module **Musique** a été retiré. Vos morceaux déjà créés
-restent dans le dossier **Musique › ShortForge** de votre ordinateur.
+**Une image plus vivante**
+
+- **Zooms** : le bouton loupe d'un sous-titre agrandit légèrement l'image pendant ce moment.
+  **Zooms automatiques** en place sur les moments forts (chiffre, nom propre, question, mot-clé).
+- **Suivre le visage** (onglet *Style*, sous *Format vertical*) : le cadre se déplace tout seul
+  pour garder la personne au centre.
+- Deux nouvelles apparitions des sous-titres : **Glissé** et **Rebond**.
+- **Barre de progression** en haut de l'image, et votre **logo** dans un coin (gardé pour les
+  vidéos suivantes).
+
+**Un meilleur son**
+
+- **Volume au bon niveau** : le son est mis au volume attendu par TikTok, Reels et Shorts.
+- **Réduire le bruit de fond** : le souffle et les ronflements sont atténués.
+- **Musique de fond** : un fichier de votre ordinateur, qui baisse tout seul quand quelqu'un parle.
+
+**Et aussi**
+
+- **Créer toutes les vidéos** (accueil, *File d'attente*) : après avoir transcrit plusieurs
+  vidéos à la suite, elles sont toutes créées avec le même style et les mêmes réglages, puis
+  enregistrées à côté des fichiers d'origine.
+- L'accueil annonce quand une **nouvelle version** est disponible.
+
+À savoir : les passages proposés, les zooms automatiques et le texte de publication viennent de
+règles simples appliquées au texte, sans intelligence artificielle en ligne : tout reste sur
+votre ordinateur. Ce sont des points de départ, à retoucher. L'aperçu montre le zoom, le logo,
+la barre et le cadrage ; la baisse de la musique pendant la parole ne s'entend que dans la vidéo
+créée.
 
 ## Installer ShortForge sur Windows
 

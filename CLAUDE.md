@@ -57,6 +57,18 @@ compatible 3.10. `AUTOTRANSCRIPT_ENGINE` force le moteur de transcription (`mlx`
   (la page les saute pendant la lecture) ; `video.Edit` porte le recadrage vertical
   (`vertical_crop`) et les coupes jusqu'au graphe de filtres FFmpeg. Les styles de sous-titres
   enregistrés (« Mes styles ») sont dans `subtitles.py` (`styles-sous-titres.json`).
+- **Montage de la vidéo créée** : `video.Edit` porte aussi l'extrait gardé (`trim`, lu par FFmpeg
+  avec `-ss`/`-t` : `Edit.local` remet alors tous les moments à zéro), les coupes à la main, les
+  zooms (`Cue.zoom`, `video.zoom_at`), le cadrage qui suit le visage (`faces.py`, modèle
+  `resources/visages.onnx` calculé par onnxruntime ; trajet `Edit.track`), le son (`loudnorm`,
+  réduction du bruit), la musique de fond et le logo (fichiers de l'utilisateur gardés par
+  `montage.py`) et la barre de progression (`subtitles.progress_event`). Côté serveur, `_edit`
+  construit l'`Edit` à partir de la demande de la page ; côté page, `static/montage.js` tient ces
+  réglages (`montageBody`) et reproduit les calculs dans l'aperçu (`zoomAt`, `trackPosition`,
+  `renderLogo`). `passages.py` (meilleurs passages), `publish.py` (titres, description,
+  mots-dièse) et `keywords.suggest_zooms` sont des règles simples sur le texte, sans modèle.
+  Le traitement en série (`server.Batch`) crée les vidéos de la file d'attente l'une après
+  l'autre. `updates.py` demande à GitHub la dernière version publiée (une fois par lancement).
 - **Miniature** : dessinée côté page sur un canvas (`static/thumbnail.js`) — l'image vue est
   l'image enregistrée ; `thumbnail.py` fournit styles, validation et images proposées.
 - **Données utilisateur** : sous `desktop.data_dir()` (`%LOCALAPPDATA%\ShortForge` sous Windows,
@@ -66,8 +78,8 @@ compatible 3.10. `AUTOTRANSCRIPT_ENGINE` force le moteur de transcription (`mlx`
   tout nouveau fichier de données doit avoir une fonction de chemin et être ajouté à ce fixture.
 - **Interface** (`static/`) : scripts classiques chargés par `index.html` (pas de modules ES),
   qui partagent donc un même espace de noms global — `tests/test_page_scripts.py` interdit deux
-  noms de premier niveau identiques entre fichiers. `app.js` (accueil, réglages, appels API),
-  `studio.js` (lecteur, forme d'onde, éditeur de sous-titres), `transcript.js`, `review.js`,
+  noms de premier niveau identiques entre fichiers, et deux éléments de `index.html` avec le même `id`. `app.js` (accueil, réglages, appels API),
+  `studio.js` (lecteur, forme d'onde, éditeur de sous-titres), `montage.js` (montage, voir plus haut), `transcript.js`, `review.js`,
   `thumbnail.js`, `frame.js` (bords de fenêtre).
 
 ## Traduction (fr/en)
