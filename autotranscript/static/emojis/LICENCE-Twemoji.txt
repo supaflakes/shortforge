@@ -1,0 +1,5 @@
+Images des emojis : Twemoji (https://github.com/jdecked/twemoji), version 15.0.0.
+Copyright 2019 Twitter, Inc and other contributors ; copyright 2024 jdecked and other contributors.
+Graphismes sous licence Creative Commons Attribution 4.0 International (CC-BY 4.0) :
+https://creativecommons.org/licenses/by/4.0/
+Converties de SVG en PNG (160 × 160 pixels) pour ShortForge, sans autre modification.

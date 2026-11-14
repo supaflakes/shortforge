@@ -49,6 +49,14 @@ compatible 3.10. `AUTOTRANSCRIPT_ENGINE` force le moteur de transcription (`mlx`
   pose la miniature au début de la vidéo. `fonts.py` + `resources/polices.json` donnent la
   largeur du texte par police : pour ajouter une police, la mettre dans `static/fonts/` avec sa
   licence, l'ajouter dans `outils/mesurer_polices.py` et relancer ce script.
+- **Mise en valeur et montage** : un mot peut être agrandi (`CueWord.big`, `EMPHASIS_SCALE`) et
+  un sous-titre avoir un emoji (`Cue.emoji`) ; `keywords.py` et `emojis.py` font les propositions
+  automatiques. Les emojis sont des images Twemoji (`static/emojis/`, catalogue
+  `resources/emojis.json`) posées par FFmpeg ; leur place est calculée par `emojis.emoji_box`,
+  reproduite dans `studio.js` (`emojiBox`). `cuts.py` calcule les blancs et les « euh » retirés
+  (la page les saute pendant la lecture) ; `video.Edit` porte le recadrage vertical
+  (`vertical_crop`) et les coupes jusqu'au graphe de filtres FFmpeg. Les styles de sous-titres
+  enregistrés (« Mes styles ») sont dans `subtitles.py` (`styles-sous-titres.json`).
 - **Miniature** : dessinée côté page sur un canvas (`static/thumbnail.js`) — l'image vue est
   l'image enregistrée ; `thumbnail.py` fournit styles, validation et images proposées.
 - **Données utilisateur** : sous `desktop.data_dir()` (`%LOCALAPPDATA%\ShortForge` sous Windows,

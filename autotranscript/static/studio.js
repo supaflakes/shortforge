@@ -26,8 +26,17 @@ const studio = {
   cuesDirty: false, // les sous-titres corrigés doivent être enregistrés avec la transcription
   saveTimer: null,
   saveFor: null, // transcription pour laquelle l'enregistrement est en attente
-  colorsIndex: -1, // sous-titre dont le panneau « mots en couleur » est ouvert
+  colorsIndex: -1, // sous-titre dont le panneau « mots en valeur » est ouvert
+  emojiIndex: -1, // sous-titre dont le panneau « emoji » est ouvert
   wordColor: "#FFE14D", // couleur choisie pour les mots (gardée d'une fois sur l'autre)
+  wordBig: true, // les mots cliqués sont aussi agrandis (mots-clés)
+  emojis: [], // catalogue des emojis : [{ code, char }] (emojis.py)
+  myStyles: [], // styles enregistrés par l'utilisateur : [{ id, name, style }]
+  crop: { enabled: false, position: 0.5 }, // format vertical (9:16) et cadrage, de 0 (gauche) à 1 (droite)
+  cropPositions: {}, // cadrage choisi pour chaque projet
+  cutSettings: { silence: 0, fillers: false }, // blancs et hésitations coupés dans la vidéo créée
+  removed: [], // passages retirés de la vidéo créée : [[début, fin]] en secondes (cuts.py)
+  cutRequest: 0,
   hardware: undefined, // encodeur de la carte graphique : { profile, name }, null si aucun, undefined avant la détection
   useHardware: true, // réglage « Utiliser la carte graphique »
   rendering: false, // une vidéo est en cours de création
@@ -78,13 +87,46 @@ function sideMargin(style) {
   return style.highlight === "box" ? Math.max(margin, C.word_box_padding) : margin;
 }
 
+// Agrandissement de chaque mot affiché : les mots-clés mis en valeur sont plus
+// gros, l'espace qui les suit aussi (word_scales de subtitles.py).
+function wordScales(cue) {
+  return cue.words.length ? cue.words.map((w) => (w.big ? studio.constants.emphasis_scale : 1)) : [1];
+}
+
+const isScaled = (scales) => Boolean(scales) && scales.some((s) => s !== 1);
+
+// Les agrandissements (un par mot, tous les mots à la suite), ligne par ligne (_split_scales).
+function splitScales(lines, scales) {
+  if (!isScaled(scales)) return lines.map(() => null);
+  let first = 0;
+  return lines.map((line) => {
+    const part = scales.slice(first, first + line.length);
+    first += line.length;
+    return part;
+  });
+}
+
+// Largeur du texte d'une ligne, sans contour (_text_width de subtitles.py).
+function lineTextWidth(words, style, scales) {
+  if (!isScaled(scales)) return textWidth(words.join(" "), style.font);
+  const space = textWidth(" ", style.font);
+  let width = 0;
+  words.forEach((word, i) => {
+    width += textWidth(word, style.font) * scales[i];
+    if (i + 1 < words.length) width += space * scales[i];
+  });
+  return width;
+}
+
 // Largeur d'une ligne de mots affichés, en multiples de la taille de police,
 // avec le contour (ou le fond) et l'agrandissement du mot prononcé (line_width de subtitles.py).
-function lineWidth(words, style) {
+// `scales` : l'agrandissement de chaque mot (mots-clés), ou rien.
+function lineWidth(words, style, scales = null) {
   if (!words.length) return 0;
-  let width = textWidth(words.join(" "), style.font);
+  let width = lineTextWidth(words, style, scales);
   if (style.highlight === "scale") {
-    width += (studio.constants.highlight_scale - 1) * Math.max(...words.map((w) => textWidth(w, style.font)));
+    const sizes = words.map((w, i) => textWidth(w, style.font) * (isScaled(scales) ? scales[i] : 1));
+    width += (studio.constants.highlight_scale - 1) * Math.max(...sizes);
   }
   return width + 2 * sideMargin(style);
 }
@@ -92,16 +134,19 @@ function lineWidth(words, style) {
 // Répartit les mots sur `count` lignes (jamais plus que de mots), la ligne la
 // plus large la plus étroite possible, puis les largeurs les plus égales
 // (_balanced_lines de subtitles.py : même calcul, même résultat).
-function balancedLines(words, count, style) {
+function balancedLines(words, count, style, scales = null) {
   const n = words.length;
   count = Math.max(1, Math.min(count, n));
   if (count === 1) return [words.slice()];
-  const widths = words.map((w) => textWidth(w, style.font));
+  const scaled = isScaled(scales);
+  const widths = words.map((w, i) => textWidth(w, style.font) * (scaled ? scales[i] : 1));
   const space = textWidth(" ", style.font);
   const extra = style.highlight === "scale" ? studio.constants.highlight_scale - 1 : 0;
   const margin = 2 * sideMargin(style);
   const prefix = [0];
   for (const w of widths) prefix.push(prefix[prefix.length - 1] + w);
+  const spaces = [0]; // espaces après chaque mot, à la taille du mot (mots-clés agrandis)
+  for (let i = 0; i < n; i++) spaces.push(spaces[i] + space * (scaled ? scales[i] : 1));
   // best[k][j] : [largeur de la ligne la plus large, somme des carrés, début de la dernière ligne]
   const best = Array.from({ length: count + 1 }, () => Array.from({ length: n + 1 }, () => [Infinity, Infinity, -1]));
   best[0][0] = [0, 0, -1];
@@ -112,7 +157,8 @@ function balancedLines(words, count, style) {
         widest = Math.max(widest, widths[i]);
         const previous = best[k - 1][i];
         if (previous[0] === Infinity) continue;
-        const width = prefix[j] - prefix[i] + (j - i - 1) * space + extra * widest + margin;
+        const gaps = scaled ? spaces[j - 1] - spaces[i] : (j - i - 1) * space;
+        const width = prefix[j] - prefix[i] + gaps + extra * widest + margin;
         const candidate = [Math.max(previous[0], width), previous[1] + width * width, i];
         const current = best[k][j];
         if (candidate[0] < current[0] || (candidate[0] === current[0] && candidate[1] < current[1])) best[k][j] = candidate;
@@ -133,35 +179,40 @@ function balancedLines(words, count, style) {
 // taille demandée, sinon le moins de lignes possible (au plus style.max_lines),
 // aux largeurs les plus égales ; si cela ne suffit pas, le texte sera réduit
 // (wrap_words de subtitles.py).
-function wrapWords(words, style) {
+function wrapWords(words, style, scales = null) {
   if (words.length <= 1) return [words.slice()];
   const limit = style.usable_width / style.size;
   const maxLines = Math.max(1, Math.min(Number(style.max_lines) || 1, words.length));
   let lines = [words.slice()];
   for (let count = 1; count <= maxLines; count++) {
-    lines = balancedLines(words, count, style);
-    if (Math.max(...lines.map((line) => lineWidth(line, style))) <= limit + 1e-9) break;
+    lines = balancedLines(words, count, style, scales);
+    const parts = splitScales(lines, scales);
+    if (Math.max(...lines.map((line, k) => lineWidth(line, style, parts[k]))) <= limit + 1e-9) break;
   }
   return lines;
 }
 
 function cueLines(cue, style) {
-  return wrapWords(cueWords(cue, style), style);
+  return wrapWords(cueWords(cue, style), style, wordScales(cue));
 }
 
 function neededWidth(cue, style) {
-  return Math.max(...cueLines(cue, style).map((line) => lineWidth(line, style)));
+  const lines = cueLines(cue, style);
+  const parts = splitScales(lines, wordScales(cue));
+  return Math.max(...lines.map((line, k) => lineWidth(line, style, parts[k])));
 }
 
 // Taille de police pour ces lignes : celle du style, réduite si la ligne la
 // plus large déborderait de l'image (size_for_lines de subtitles.py).
-function sizeForLines(lines, style) {
-  const width = Math.max(...lines.map((line) => lineWidth(line, style)));
+// `scales` : l'agrandissement de chaque mot, tous les mots à la suite.
+function sizeForLines(lines, style, scales = null) {
+  const parts = splitScales(lines, scales);
+  const width = Math.max(...lines.map((line, k) => lineWidth(line, style, parts[k])));
   return width <= 0 ? style.size : Math.min(style.size, style.usable_width / width);
 }
 
 function cueSize(cue, style) {
-  return sizeForLines(cueLines(cue, style), style);
+  return sizeForLines(cueLines(cue, style), style, wordScales(cue));
 }
 
 const centiseconds = (seconds) => Math.round(Math.max(seconds, 0) * 100);
@@ -199,7 +250,7 @@ function lineBaselines(count, style, em, cy) {
 
 // Rectangle du surligneur derrière le mot n° index, qui compte tous les mots,
 // ligne après ligne (word_box de subtitles.py).
-function wordBox(lines, index, style, em, cx, cy) {
+function wordBox(lines, index, style, em, cx, cy, scales = null) {
   const C = studio.constants;
   const font = studio.fonts[style.font];
   let row = 0;
@@ -208,15 +259,24 @@ function wordBox(lines, index, style, em, cx, cy) {
     if (index < first + lines[row].length) break;
     first += lines[row].length;
   }
-  const line = lines[Math.min(row, lines.length - 1)];
+  row = Math.min(row, lines.length - 1);
+  const line = lines[row];
   const position = index - first;
-  let left = cx - (textWidth(line.join(" "), style.font) * em) / 2;
-  if (position) left += textWidth(line.slice(0, position).join(" ") + " ", style.font) * em;
-  const right = left + textWidth(line[position], style.font) * em;
-  const baseline = lineBaselines(lines.length, style, em, cy)[Math.min(row, lines.length - 1)];
+  const lineScales = splitScales(lines, scales)[row];
+  let left = cx - (lineTextWidth(line, style, lineScales) * em) / 2;
+  let factor = 1;
+  if (!lineScales) {
+    if (position) left += textWidth(line.slice(0, position).join(" ") + " ", style.font) * em;
+  } else {
+    const space = textWidth(" ", style.font);
+    for (let k = 0; k < position; k++) left += (textWidth(line[k], style.font) + space) * lineScales[k] * em;
+    factor = lineScales[position];
+  }
+  const right = left + textWidth(line[position], style.font) * factor * em;
+  const baseline = lineBaselines(lines.length, style, em, cy)[row];
   const pad = C.word_box_padding * em;
   const side = Math.min(C.word_box_padding, C.word_box_space_share * textWidth(" ", style.font)) * em;
-  return [left - side, baseline - em * font.cap_height - pad, right + side, baseline + pad];
+  return [left - side, baseline - em * factor * font.cap_height - pad, right + side, baseline + pad];
 }
 
 function popScale(elapsedMs) {
@@ -276,7 +336,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // `lines` : les mots affichés, ligne par ligne ; chaque ligne est un tspan
 // placé à sa ligne de base (`baselines`), centré sur cx, qui contient un
 // tspan par mot.
-function fillText(textEl, lines, active, spoken, boxed, em, style, shadow, colors = [], cx = 0, baselines = []) {
+function fillText(textEl, lines, active, spoken, boxed, em, style, shadow, colors = [], cx = 0, baselines = [], scales = []) {
   const C = studio.constants;
   textEl.replaceChildren();
   let i = 0;
@@ -289,10 +349,13 @@ function fillText(textEl, lines, active, spoken, boxed, em, style, shadow, color
       tspan.textContent = word + (column + 1 < line.length ? " " : "");
       // Un mot mis en couleur à la main garde sa couleur, même prononcé (word_color de subtitles.py).
       if (!shadow && colors[i]) tspan.setAttribute("fill", colors[i]);
+      // Taille du mot : mot-clé agrandi, mot prononcé agrandi (_event_text de subtitles.py).
+      let factor = scales[i] || 1;
       if (i === active) {
         if (!shadow && !colors[i]) tspan.setAttribute("fill", style.highlight_color);
-        if (style.highlight === "scale") tspan.setAttribute("font-size", (em * C.highlight_scale).toFixed(2));
+        if (style.highlight === "scale") factor *= C.highlight_scale;
       }
+      if (factor !== 1) tspan.setAttribute("font-size", (em * factor).toFixed(2));
       if (style.reveal && spoken >= 0 && i > spoken) tspan.setAttribute("visibility", "hidden");
       if (i === boxed) tspan.setAttribute(shadow ? "visibility" : "stroke", shadow ? "hidden" : "none");
       lineEl.append(tspan);
@@ -309,6 +372,79 @@ function widestLine(textEl) {
   return width;
 }
 
+// Partie de l'image gardée dans la vidéo créée (pixels de la vidéo d'origine) :
+// toute l'image, ou la bande verticale 9:16 choisie (vertical_crop de video.py).
+function outputFrame() {
+  const { width: W, height: H } = studio.video;
+  if (studio.crop.enabled && studio.constants.vertical) {
+    const [a, b] = studio.constants.vertical;
+    const width = Math.floor((H * a) / b / 2) * 2;
+    if (width >= 2 && width < W - 1) {
+      const position = Math.min(1, Math.max(0, studio.crop.position));
+      const x = Math.floor(Math.floor((W - width) * position + 0.5) / 2) * 2;
+      return { x: Math.min(x, W - width), width, height: H, cropped: true };
+    }
+  }
+  return { x: 0, width: W, height: H, cropped: false };
+}
+
+// La vidéo peut-elle passer en vertical ? (plus large que le format 9:16)
+function canCrop() {
+  if (!studio.video || !studio.constants.vertical) return false;
+  const [a, b] = studio.constants.vertical;
+  return Math.floor((studio.video.height * a) / b / 2) * 2 < studio.video.width - 1;
+}
+
+// Place de l'emoji d'un sous-titre (emoji_box de emojis.py), dans la partie
+// gardée `frame` : [gauche, haut, côté] en pixels de la vidéo d'origine.
+function emojiBox(cue, style, frame) {
+  const C = studio.constants;
+  const W = frame.width;
+  const H = frame.height;
+  const lines = cueLines(cue, style);
+  const em = sizeForLines(lines, style, wordScales(cue)) * W;
+  const block = lines.length * em * studio.fonts[style.font].line_height;
+  const size = Math.max(2, Math.floor(C.emoji_scale * em + 0.5));
+  const cy = H * (1 - style.position);
+  let top = cy - block / 2 - C.emoji_gap * em - size;
+  if (top < 0) top = cy + block / 2 + C.emoji_gap * em; // texte tout en haut : l'emoji passe dessous
+  top = Math.floor(Math.min(Math.max(top, 0), H - size) + 0.5);
+  return [frame.x + Math.floor(W / 2 - size / 2 + 0.5), top, size];
+}
+
+function drawEmoji(cue, frame) {
+  const image = $("sub-emoji");
+  if (!cue || !cue.emoji) {
+    image.setAttribute("visibility", "hidden");
+    return;
+  }
+  const [x, y, size] = emojiBox(cue, studio.style, frame);
+  image.setAttribute("href", `/static/emojis/${cue.emoji}.png`);
+  for (const [name, value] of [["x", x], ["y", y], ["width", size], ["height", size]]) image.setAttribute(name, value);
+  image.removeAttribute("visibility");
+}
+
+// Format vertical : ce qui sera coupé est assombri sur l'aperçu.
+function renderCropShade() {
+  const shade = $("crop-shade");
+  if (!studio.video) return;
+  const frame = outputFrame();
+  if (!frame.cropped) {
+    shade.setAttribute("visibility", "hidden");
+  } else {
+    const { width: W, height: H } = studio.video;
+    const set = (id, attrs) => { for (const [k, v] of Object.entries(attrs)) $(id).setAttribute(k, v); };
+    set("crop-left", { x: 0, y: 0, width: frame.x, height: H });
+    set("crop-right", { x: frame.x + frame.width, y: 0, width: W - frame.x - frame.width, height: H });
+    set("crop-border", { x: frame.x, y: 0, width: frame.width, height: H, "stroke-width": W / 400 });
+    shade.removeAttribute("visibility");
+  }
+  // Aperçu exact : l'image calculée a la taille de la vidéo créée.
+  const img = $("exact-img");
+  img.style.left = frame.cropped ? `${(frame.x / studio.video.width) * 100}%` : "";
+  img.style.width = frame.cropped ? `${(frame.width / studio.video.width) * 100}%` : "";
+}
+
 function drawOverlay(force = false) {
   if (!studio.video || !studio.style) return;
   const group = $("sub-group");
@@ -317,6 +453,7 @@ function drawOverlay(force = false) {
   highlightCueInList(index, t);
   if (index < 0) {
     group.setAttribute("visibility", "hidden");
+    $("sub-emoji").setAttribute("visibility", "hidden");
     studio.drawnKey = "";
     return;
   }
@@ -324,20 +461,24 @@ function drawOverlay(force = false) {
   const C = studio.constants;
   const font = studio.fonts[style.font];
   const cue = studio.cues[index];
-  const { width: W, height: H } = studio.video;
+  const frame = outputFrame(); // les sous-titres sont placés dans la partie gardée
+  const W = frame.width;
+  const H = frame.height;
   const lines = cueLines(cue, style); // les mots affichés, ligne par ligne
-  const em = sizeForLines(lines, style) * W; // taille de police en pixels de la vidéo
+  const scales = wordScales(cue); // mots-clés agrandis
+  const em = sizeForLines(lines, style, scales) * W; // taille de police en pixels de la vidéo
   const fs = em * font.line_height; // hauteur de ligne de libass
-  const cx = W / 2;
+  const cx = frame.x + W / 2;
   const cy = H * (1 - style.position);
   const spoken = spokenWord(cue, t);
   const active = activeWord(cue, style, t);
   const elapsed = (t - cue.start) * 1000;
   const boxed = style.highlight === "box" && spoken >= 0 && elapsed >= introMs(style);
-  const key = `${index}|${spoken}|${boxed}|${studio.styleVersion}|${studio.fontsLoaded}`;
+  const key = `${index}|${spoken}|${boxed}|${studio.styleVersion}|${studio.fontsLoaded}|${frame.x}|${frame.width}`;
 
   if (force || key !== studio.drawnKey) {
     studio.drawnKey = key;
+    drawEmoji(cue, frame);
     const colors = cue.words.map((w) => w.color || "");
     const baselines = lineBaselines(lines.length, style, em, cy);
     const text = $("sub-text");
@@ -349,13 +490,13 @@ function drawOverlay(force = false) {
       node.setAttribute("font-size", em.toFixed(2));
     }
     const boxedWord = boxed ? spoken : -1;
-    fillText(text, lines, active, spoken, boxedWord, em, style, false, colors, cx, baselines);
+    fillText(text, lines, active, spoken, boxedWord, em, style, false, colors, cx, baselines, scales);
     text.setAttribute("fill", cueColor(cue, style));
 
     // Surligneur : fond arrondi derrière le mot prononcé.
     const wordBoxEl = $("sub-word-box");
     if (boxed) {
-      const [x0, y0, x1, y1] = wordBox(lines, spoken, style, em, cx, cy);
+      const [x0, y0, x1, y1] = wordBox(lines, spoken, style, em, cx, cy, scales);
       const radius = Math.min(C.word_box_radius * em, (x1 - x0) / 2, (y1 - y0) / 2);
       for (const [name, value] of [["x", x0], ["y", y0], ["width", x1 - x0], ["height", y1 - y0], ["rx", radius], ["ry", radius]]) {
         wordBoxEl.setAttribute(name, value.toFixed(2));
@@ -388,7 +529,7 @@ function drawOverlay(force = false) {
         node.setAttribute("stroke-width", (2 * outline).toFixed(2));
       }
       if (style.shadow) {
-        fillText(shadowText, lines, active, spoken, boxedWord, em, style, true, colors, cx, baselines);
+        fillText(shadowText, lines, active, spoken, boxedWord, em, style, true, colors, cx, baselines, scales);
         shadowText.setAttribute("fill", "#000");
         const offset = C.shadow_offset * em;
         shadowGroup.setAttribute("transform", `translate(${offset.toFixed(2)} ${offset.toFixed(2)})`);
@@ -406,7 +547,22 @@ function drawOverlay(force = false) {
   group.setAttribute("opacity", style.animation === "fade" ? Math.min(1, Math.max(0, elapsed / C.fade_ms)).toFixed(3) : "1");
 }
 
+// Lecture de l'aperçu : les passages qui seront coupés sont sautés.
+function skipRemoved() {
+  const v = videoEl();
+  if (!studio.removed.length || v.paused || studio.broken || $("result-card").dataset.module !== "subtitles") return;
+  const t = v.currentTime;
+  for (const [start, end] of studio.removed) {
+    if (start > t) return;
+    if (t < end - 0.03) {
+      v.currentTime = end;
+      return;
+    }
+  }
+}
+
 function loop() {
+  skipRemoved();
   drawOverlay();
   updateTimeUi();
   if (!videoEl().paused) studio.raf = requestAnimationFrame(loop);
@@ -644,7 +800,7 @@ async function showExact() {
     const response = await api(`/api/jobs/${state.jobId}/frame`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cues: studio.cues, style: studio.style, time: currentTime() }),
+      body: JSON.stringify({ cues: studio.cues, style: studio.style, time: currentTime(), crop: cropRequest() }),
     });
     const blob = await response.blob();
     if (!stillShowing(view)) return;
@@ -717,8 +873,10 @@ function renderSafeZones() {
     svg.replaceChildren();
     return;
   }
-  const { width: W, height: H } = studio.video;
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("viewBox", `0 0 ${studio.video.width} ${studio.video.height}`);
+  const frame = outputFrame(); // format vertical : les repères suivent la partie gardée
+  const W = frame.width;
+  const H = frame.height;
   const make = (tag, attrs) => {
     const node = document.createElementNS(SVG_NS, tag);
     for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
@@ -733,7 +891,7 @@ function renderSafeZones() {
   svg.replaceChildren(defs);
   const fontSize = W * 0.028;
   for (const zone of choice.zones) {
-    const x = zone.x * W;
+    const x = frame.x + zone.x * W;
     const y = zone.y * H;
     const w = zone.w * W;
     const h = zone.h * H;
@@ -747,7 +905,7 @@ function renderSafeZones() {
     label.textContent = zone.label;
     svg.append(label);
   }
-  const title = make("text", { x: W / 2, y: H * 0.05, "font-size": fontSize, "text-anchor": "middle",
+  const title = make("text", { x: frame.x + W / 2, y: H * 0.05, "font-size": fontSize, "text-anchor": "middle",
     "dominant-baseline": "middle", "stroke-width": fontSize / 6 });
   title.textContent = tr("{name} : zones souvent cachées (repères approximatifs)", { name: choice.name });
   svg.append(title);
@@ -890,55 +1048,235 @@ function updateShrinkNotice() {
   if (shrunk && studio.edited) notice.textContent += " " + tr("Pour les recouper : onglet « Découpage » › « Recréer les sous-titres ».");
 }
 
+// Bouton d'un style (prêt à l'emploi ou enregistré) : l'exemple « Le mot » dans ce style.
+function presetButton(preset, label, attrs) {
+  const first = tr("Le"); // exemple « Le mot », dans le style
+  const sample = el("span", { class: "preset-sample" }, preset.uppercase ? first.toUpperCase() : first);
+  sample.style.fontFamily = `"AT-${preset.font}", sans-serif`;
+  sample.style.color = preset.color;
+  if (preset.box) {
+    sample.style.background = hexToRgba(preset.box_color, preset.box_opacity);
+    sample.style.padding = "0 4px";
+  } else {
+    sample.style.textShadow = outlineShadow(Math.max(1.5, preset.outline * 18), preset.outline_color);
+  }
+  const word = tr("mot");
+  const accent = el("span", { class: "preset-sample" }, ` ${preset.uppercase ? word.toUpperCase() : word}`);
+  accent.style.cssText = sample.style.cssText;
+  if (preset.highlight === "box") { // surligneur : fond de couleur derrière le mot
+    accent.textContent = accent.textContent.trim();
+    accent.style.marginLeft = "0.25em";
+    accent.style.padding = "0 3px";
+    accent.style.borderRadius = "4px";
+    accent.style.background = preset.highlight_color;
+  } else if (preset.highlight !== "none") {
+    accent.style.color = preset.highlight_color;
+  }
+  return el("button", { class: "preset", type: "button", "aria-pressed": "false",
+    title: tr("Style « {name} »", { name: label }), ...attrs },
+    el("span", { class: "preset-preview" }, el("span", {}, sample, accent)), el("span", {}, label));
+}
+
+function applyStyle(fields) {
+  const style = { ...studio.style, ...fields };
+  writeStyleControls(style);
+  setStyle(style);
+}
+
 function renderPresets() {
-  const box = $("presets");
-  box.replaceChildren();
-  for (const [id, preset] of Object.entries(studio.presets)) {
-    const first = tr("Le"); // exemple « Le mot », dans le style
-    const sample = el("span", { class: "preset-sample" }, preset.uppercase ? first.toUpperCase() : first);
-    sample.style.fontFamily = `"AT-${preset.font}", sans-serif`;
-    sample.style.color = preset.color;
-    if (preset.box) {
-      sample.style.background = hexToRgba(preset.box_color, preset.box_opacity);
-      sample.style.padding = "0 4px";
-    } else {
-      sample.style.textShadow = outlineShadow(Math.max(1.5, preset.outline * 18), preset.outline_color);
-    }
-    const word = tr("mot");
-    const accent = el("span", { class: "preset-sample" }, ` ${preset.uppercase ? word.toUpperCase() : word}`);
-    accent.style.cssText = sample.style.cssText;
-    if (preset.highlight === "box") { // surligneur : fond de couleur derrière le mot
-      accent.textContent = accent.textContent.trim();
-      accent.style.marginLeft = "0.25em";
-      accent.style.padding = "0 3px";
-      accent.style.borderRadius = "4px";
-      accent.style.background = preset.highlight_color;
-    } else if (preset.highlight !== "none") {
-      accent.style.color = preset.highlight_color;
-    }
-    const button = el("button", { class: "preset", type: "button", "data-preset": id, "aria-pressed": "false",
-      title: tr("Style « {name} »", { name: tr(preset.name) }) },
-      el("span", { class: "preset-preview" }, el("span", {}, sample, accent)), el("span", {}, tr(preset.name)));
+  $("presets").replaceChildren(...Object.entries(studio.presets).map(([id, preset]) => {
+    const button = presetButton(preset, tr(preset.name), { "data-preset": id });
     button.addEventListener("click", () => {
       const { name, ...fields } = preset;
-      const style = { ...studio.style, ...fields };
-      writeStyleControls(style);
-      setStyle(style);
+      applyStyle(fields);
     });
-    box.append(button);
-  }
+    return button;
+  }));
   updatePresetSelection();
 }
 
-// Entoure le style prêt à l'emploi qui correspond exactement aux réglages.
+// Entoure le style (prêt à l'emploi ou enregistré) qui correspond exactement aux réglages.
 function updatePresetSelection() {
   const style = studio.style;
   for (const button of document.querySelectorAll(".preset")) {
-    const { name, ...fields } = studio.presets[button.dataset.preset] || {};
-    const same = Boolean(style) && Object.entries(fields).every(([key, value]) =>
+    const source = button.dataset.mine
+      ? (studio.myStyles.find((saved) => saved.id === button.dataset.mine) || {}).style
+      : studio.presets[button.dataset.preset];
+    const { name, ...fields } = source || {};
+    const same = Boolean(style) && Object.keys(fields).length > 0 && Object.entries(fields).every(([key, value]) =>
       String(style[key]).toLowerCase() === String(value).toLowerCase());
     button.setAttribute("aria-pressed", String(same));
   }
+}
+
+// ---------------------------------------------------------------------------
+// Mes styles : réglages des sous-titres enregistrés sous un nom (subtitles.py)
+// ---------------------------------------------------------------------------
+
+async function loadMyStyles() {
+  try {
+    studio.myStyles = (await (await api("/api/subtitle-styles")).json()).mine;
+  } catch (error) {
+    console.error(error);
+  }
+  renderMyStyles();
+}
+
+function renderMyStyles() {
+  $("my-presets").replaceChildren(...studio.myStyles.map((saved) => {
+    const button = presetButton(saved.style, saved.name, { "data-mine": saved.id });
+    button.addEventListener("click", () => applyStyle(saved.style));
+    const remove = el("button", { type: "button", class: "icon-btn preset-delete", title: tr("Supprimer ce style"),
+      "aria-label": tr("Supprimer le style « {name} »", { name: saved.name }) }, icon("trash"));
+    remove.addEventListener("click", () => deleteSubtitleStyle(saved));
+    return el("div", { class: "preset-wrap" }, button, remove);
+  }));
+  $("my-presets-empty").hidden = studio.myStyles.length > 0;
+  updatePresetSelection();
+}
+
+function openSubtitleStyleDialog() {
+  const selected = document.querySelector('#my-presets .preset[aria-pressed="true"]');
+  const current = selected ? studio.myStyles.find((s) => s.id === selected.dataset.mine) : null;
+  $("vs-style-name").value = current ? current.name : "";
+  $("vs-style-error").hidden = true;
+  $("vs-style-dialog").showModal();
+  $("vs-style-name").focus();
+}
+
+async function saveSubtitleStyle() {
+  const name = $("vs-style-name").value.trim();
+  if (!name) {
+    $("vs-style-error").textContent = tr("Donnez un nom au style.");
+    $("vs-style-error").hidden = false;
+    return;
+  }
+  $("vs-style-ok").disabled = true;
+  try {
+    const data = await (await api("/api/subtitle-styles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, style: studio.style }),
+    })).json();
+    studio.myStyles = data.mine;
+    $("vs-style-dialog").close();
+    renderMyStyles();
+    showToast(tr("Style « {name} » enregistré : il est dans « Mes styles ».", { name: data.style.name }));
+  } catch (error) {
+    $("vs-style-error").textContent = error.message;
+    $("vs-style-error").hidden = false;
+  } finally {
+    $("vs-style-ok").disabled = false;
+  }
+}
+
+async function deleteSubtitleStyle(saved) {
+  if (!(await askConfirm(tr("Supprimer le style « {name} » ?", { name: saved.name }),
+    tr("Les vidéos déjà créées ne changent pas."), tr("Supprimer")))) return;
+  try {
+    const data = await (await api(`/api/subtitle-styles/${encodeURIComponent(saved.id)}`, { method: "DELETE" })).json();
+    studio.myStyles = data.mine;
+    renderMyStyles();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Création de la vidéo : format vertical (recadrage) et coupe des blancs
+// ---------------------------------------------------------------------------
+
+// Recadrage envoyé à l'application (null : la vidéo garde son format).
+function cropRequest() {
+  return studio.crop.enabled && canCrop() ? { position: studio.crop.position } : null;
+}
+
+function cropLabel(position) {
+  if (position <= 0.02) return tr("À gauche");
+  if (position >= 0.98) return tr("À droite");
+  if (Math.abs(position - 0.5) <= 0.02) return tr("Au centre");
+  return tr("{percent} %", { percent: Math.round(position * 100) });
+}
+
+function renderVideoOptions() {
+  const possible = canCrop();
+  $("vs-crop-wrap").hidden = !possible;
+  $("vs-crop").checked = studio.crop.enabled;
+  $("vs-crop-pos-wrap").hidden = !(possible && studio.crop.enabled);
+  $("vs-crop-pos").value = Math.round(studio.crop.position * 100);
+  $("vs-crop-pos-value").textContent = cropLabel(studio.crop.position);
+  setRadio("vs-silence", String(studio.cutSettings.silence));
+  $("vs-fillers").checked = studio.cutSettings.fillers;
+  paintRanges();
+}
+
+function cropChanged() {
+  studio.crop.enabled = $("vs-crop").checked;
+  studio.crop.position = Number($("vs-crop-pos").value) / 100;
+  if (state.jobId) {
+    studio.cropPositions[state.jobId] = studio.crop.position;
+    const ids = Object.keys(studio.cropPositions);
+    if (ids.length > 100) delete studio.cropPositions[ids[0]]; // les plus anciens projets sont oubliés
+  }
+  saveVideoPrefs();
+  renderVideoOptions();
+  renderCropShade();
+  renderSafeZones();
+  hideExact();
+  drawOverlay(true);
+}
+
+function cutsChanged() {
+  studio.cutSettings = { silence: Number(radioValue("vs-silence")) || 0, fillers: $("vs-fillers").checked };
+  saveVideoPrefs();
+  loadCuts();
+}
+
+// Passages qui seront retirés (cuts.py), pour la frise et la lecture de l'aperçu.
+async function loadCuts() {
+  const request = ++studio.cutRequest;
+  const { silence, fillers } = studio.cutSettings;
+  if (!studio.video || !state.jobId || (!silence && !fillers)) {
+    studio.removed = [];
+    renderCuts();
+    return;
+  }
+  try {
+    const data = await (await api(`/api/jobs/${state.jobId}/cuts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(studio.cutSettings),
+    })).json();
+    if (request !== studio.cutRequest) return; // une demande plus récente est en cours
+    studio.removed = data.removed;
+  } catch (error) {
+    if (request !== studio.cutRequest) return;
+    console.error(error); // (vidéo sans transcription, fichier disparu…) : rien n'est coupé
+    studio.removed = [];
+  }
+  renderCuts();
+}
+
+function renderCuts() {
+  const duration = studio.player ? studio.player.duration : 0;
+  $("timeline-cuts").replaceChildren(...(duration ? studio.removed : []).map(([start, end]) => {
+    const mark = el("span", { title: tr("Passage coupé dans la vidéo créée") });
+    mark.style.left = `${(start / duration) * 100}%`;
+    mark.style.width = `${((end - start) / duration) * 100}%`;
+    return mark;
+  }));
+  const notice = $("cut-notice");
+  const { silence, fillers } = studio.cutSettings;
+  notice.hidden = !studio.video || (!silence && !fillers);
+  if (notice.hidden) return;
+  if (!studio.removed.length) {
+    notice.textContent = tr("Aucun passage à couper avec ces réglages.");
+    return;
+  }
+  const total = studio.removed.reduce((sum, [start, end]) => sum + end - start, 0);
+  notice.textContent = `${trn(studio.removed.length, "{n} passage coupé.", "{n} passages coupés.")} ${
+    tr("La vidéo créée durera {duration} au lieu de {original}.", {
+      duration: formatClock(Math.max(0, duration - total)), original: formatClock(duration) })}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -972,6 +1310,7 @@ async function makeCues() {
     studio.cues = data.cues;
     studio.edited = false;
     studio.colorsIndex = -1;
+    studio.emojiIndex = -1;
     renderCueList();
     drawOverlay(true);
     updateShrinkNotice();
@@ -1040,6 +1379,7 @@ function applyCueText(index, text) {
   if (!text.trim()) {
     studio.cues.splice(index, 1);
     studio.colorsIndex = -1;
+    studio.emojiIndex = -1;
     reviewCueEdited(ids); // les mots à vérifier de ce sous-titre ont été vus
   } else {
     setCueText(cue, text);
@@ -1144,6 +1484,7 @@ function restoreSnapshot(saved) {
   studio.cuesDirty = true;
   studio.listWord = null;
   studio.colorsIndex = -1;
+  studio.emojiIndex = -1;
   closeSubtitleEditor(false);
   hideExact();
   const scroll = $("cue-list").scrollTop;
@@ -1322,6 +1663,7 @@ function mergeCue(index) {
   if (!next) return;
   cue.words = cue.words.concat(next.words);
   cue.end = next.end;
+  if (!cue.emoji && next.emoji) cue.emoji = next.emoji;
   cue.text = cue.words.map((w) => w.text).join(" ");
   studio.cues.splice(index + 1, 1);
 }
@@ -1359,9 +1701,14 @@ function cueItem(cue, index) {
   // « De … à … s » : les deux champs prennent la place de {start} et {end}.
   const [from, to, unit] = tr("De {start} à {end} s").split(/\{start\}|\{end\}/);
   const times = el("div", { class: "cue-times" }, from, start, to, end, unit);
+  const emojiButton = cue.emoji
+    ? el("button", { type: "button", class: "icon-btn cue-emoji", "data-action": "emoji", title: tr("Changer l'emoji"),
+      "aria-label": tr("Changer l'emoji") }, el("img", { src: `/static/emojis/${cue.emoji}.png`, alt: "" }))
+    : actionButton("emoji", tr("Ajouter un emoji"), "smile");
   const side = el("div", { class: "cue-side" },
     el("span", { class: "cue-actions" },
-      actionButton("colors", tr("Mettre un mot en couleur"), "brush"),
+      emojiButton,
+      actionButton("colors", tr("Mettre un mot en valeur (couleur, taille)"), "brush"),
       actionButton("split", tr("Couper en deux sous-titres"), "split"),
       actionButton("merge", tr("Fusionner avec le sous-titre suivant"), "merge"),
       actionButton("delete", tr("Supprimer ce sous-titre"), "trash", "danger")),
@@ -1369,15 +1716,46 @@ function cueItem(cue, index) {
   const karaoke = el("div", { class: "cue-karaoke", "aria-hidden": "true" });
   const item = el("li", { class: "cue", "data-index": String(index) },
     time, el("div", { class: "cue-main" }, text, karaoke, times), side);
-  const colored = cue.words.some((w) => w.color);
-  if (colored) item.classList.add("colored"); // mots en couleur : montrés dans leur couleur
+  const colored = cue.words.some((w) => w.color || w.big);
+  if (colored) item.classList.add("colored"); // mots en couleur ou agrandis : montrés ainsi
+  if (cue.emoji) item.classList.add("has-emoji"); // le bouton emoji reste visible
   if (cue.words.some((w) => doubtOfWord(w.id) >= 0)) item.classList.add("marked"); // mots à vérifier, soulignés (review.js)
   if (colored || item.classList.contains("marked")) karaoke.replaceChildren(...cueWordSpans(cue, -1));
   if (index === studio.colorsIndex) {
     item.classList.add("coloring");
     item.append(colorPanel(cue));
+  } else if (index === studio.emojiIndex) {
+    item.classList.add("coloring");
+    item.append(emojiPanel(cue));
   }
   return item;
+}
+
+// Panneau sous un sous-titre : les emojis proposés (emojis.py), et « Sans emoji ».
+function emojiPanel(cue) {
+  const grid = el("div", { class: "emoji-grid" }, ...studio.emojis.map((emoji) =>
+    el("button", { type: "button", class: "emoji-choice", "data-emoji": emoji.code, title: emoji.char,
+      "aria-label": tr("Emoji {emoji}", { emoji: emoji.char }), "aria-pressed": String(cue.emoji === emoji.code) },
+    el("img", { src: `/static/emojis/${emoji.code}.png`, alt: "", loading: "lazy" }))));
+  const none = el("button", { type: "button", class: "btn quiet small", "data-emoji": "", "aria-pressed": String(!cue.emoji) },
+    tr("Sans emoji"));
+  return el("div", { class: "cue-colors cue-emojis" }, grid,
+    el("div", { class: "cue-colors-row" }, none,
+      el("span", { class: "hint" }, tr("L'emoji s'affiche au-dessus du sous-titre, pendant toute sa durée."))));
+}
+
+// Emoji choisi pour un sous-titre (vide : aucun).
+function setCueEmoji(index, code) {
+  const cue = studio.cues[index];
+  if (!cue || (cue.emoji || "") === code) return;
+  pushUndo();
+  if (code) cue.emoji = code;
+  else delete cue.emoji;
+  studio.emojiIndex = -1;
+  const scroll = $("cue-list").scrollTop;
+  renderCueList();
+  $("cue-list").scrollTop = scroll;
+  markEdited();
 }
 
 // Couleurs proposées pour un mot (celles des styles prêts à l'emploi, et blanc).
@@ -1406,29 +1784,39 @@ function colorPanel(cue) {
   custom.append(input);
   row.append(custom, el("button", { type: "button", class: "swatch none", "data-swatch": "", title: tr("Retirer la couleur"),
     "aria-label": tr("Retirer la couleur"), "aria-pressed": String(selected === "") }, icon("close")));
+  row.append(el("button", { type: "button", class: "chip-toggle", "data-big": "", "aria-pressed": String(studio.wordBig),
+    title: tr("Les mots cliqués sont aussi affichés plus gros (mots-clés)") }, tr("Plus gros")));
   const chips = el("div", { class: "word-chips" }, ...cue.words.map((word, i) => {
-    const chip = el("button", { type: "button", class: `word-chip${word.color ? " colored" : ""}`, "data-chip": String(i),
-      title: word.color
-        ? tr("{word} : {color}. Cliquez pour changer ou retirer la couleur.", { word: word.text, color: word.color })
-        : tr("Mettre « {word} » en couleur", { word: word.text }) },
+    const classes = ["word-chip"];
+    if (word.color) classes.push("colored");
+    if (word.big) classes.push("big");
+    const chip = el("button", { type: "button", class: classes.join(" "), "data-chip": String(i),
+      title: word.color || word.big
+        ? tr("« {word} » est mis en valeur. Cliquez pour changer ou retirer sa mise en valeur.", { word: word.text })
+        : tr("Mettre « {word} » en valeur", { word: word.text }) },
       shownText(word.text, studio.style));
     if (word.color) chip.style.setProperty("--chip", word.color);
     return chip;
   }));
   return el("div", { class: "cue-colors" }, row, chips,
-    el("span", { class: "hint" }, tr("Choisissez une couleur, puis cliquez sur les mots : ils gardent cette couleur dans la vidéo, même pendant qu'ils sont prononcés. Un second clic la retire.")));
+    el("span", { class: "hint" }, tr("Choisissez une couleur (et « Plus gros » pour un mot-clé), puis cliquez sur les mots : ils gardent cette mise en valeur dans la vidéo, même pendant qu'ils sont prononcés. Un second clic la retire.")));
 }
 
-// Clic sur un mot du panneau : il prend la couleur choisie (ou la perd).
+// Clic sur un mot du panneau : il prend la couleur et la taille choisies ;
+// s'il les a déjà, il les perd.
 function paintWord(index, wordIndex) {
   const cue = studio.cues[index];
   const word = cue && cue.words[wordIndex];
   if (!word) return;
-  const color = studio.wordColor && word.color !== studio.wordColor ? studio.wordColor : "";
-  if ((word.color || "") === color) return;
+  const already = (word.color || "") === studio.wordColor && Boolean(word.big) === studio.wordBig;
+  const color = already ? "" : studio.wordColor;
+  const big = already ? false : studio.wordBig;
+  if ((word.color || "") === color && Boolean(word.big) === big) return;
   pushUndo();
   if (color) word.color = color;
   else delete word.color;
+  if (big) word.big = true;
+  else delete word.big;
   const scroll = $("cue-list").scrollTop;
   renderCueList();
   $("cue-list").scrollTop = scroll;
@@ -1446,6 +1834,7 @@ function cueWordSpans(cue, active) {
     const classes = [];
     if (i === active) classes.push("now");
     if (doubt >= 0) classes.push(doubt === review.current ? "doubt current" : "doubt");
+    if (word.big) classes.push("big"); // mot-clé agrandi
     const span = el("span", classes.length ? { class: classes.join(" ") } : {}, word.text);
     if (word.color) span.style.color = word.color; // mot mis en couleur à la main
     parts.push(span);
@@ -1542,6 +1931,18 @@ function highlightCueInList(index, t) {
 }
 
 function onCueListClick(event) {
+  const emoji = event.target.closest("[data-emoji]");
+  if (emoji) {
+    setCueEmoji(Number(emoji.closest(".cue").dataset.index), emoji.dataset.emoji);
+    return;
+  }
+  const bigToggle = event.target.closest("[data-big]");
+  if (bigToggle) { // les mots cliqués seront aussi agrandis, ou non
+    studio.wordBig = !studio.wordBig;
+    bigToggle.setAttribute("aria-pressed", String(studio.wordBig));
+    saveVideoPrefs();
+    return;
+  }
   const swatch = event.target.closest("[data-swatch]");
   if (swatch) { // couleur choisie pour les mots
     studio.wordColor = swatch.dataset.swatch;
@@ -1565,8 +1966,12 @@ function onCueListClick(event) {
     seekTo(studio.cues[index].start + 0.01);
     return;
   }
-  if (action === "colors") { // ouvre ou ferme le panneau « mots en couleur »
-    studio.colorsIndex = studio.colorsIndex === index ? -1 : index;
+  if (action === "colors" || action === "emoji") { // ouvre ou ferme le panneau « mots en valeur » ou « emoji »
+    const key = action === "colors" ? "colorsIndex" : "emojiIndex";
+    const open = studio[key] !== index;
+    studio.colorsIndex = -1;
+    studio.emojiIndex = -1;
+    if (open) studio[key] = index;
     const scroll = $("cue-list").scrollTop;
     renderCueList();
     $("cue-list").scrollTop = scroll;
@@ -1574,6 +1979,7 @@ function onCueListClick(event) {
   }
   pushUndo();
   studio.colorsIndex = -1;
+  studio.emojiIndex = -1;
   if (action === "split") splitCue(index);
   else if (action === "merge") mergeCue(index);
   else if (action === "delete") reviewCueEdited(cueWordIds(studio.cues.splice(index, 1)[0]));
@@ -1611,6 +2017,63 @@ function onCueListFocus(event) {
   if (cue && videoEl().paused) seekTo(cue.start + 0.01);
   const doubt = cue ? cue.words.map((w) => doubtOfWord(w.id)).find((d) => d >= 0) : undefined;
   if (doubt !== undefined) showDoubt(doubt, false); // la carte « À vérifier » montre ce mot
+}
+
+// ---------------------------------------------------------------------------
+// Mise en valeur automatique : mots-clés et emojis proposés par l'application
+// (keywords.py, emojis.py) ; Annuler permet d'y revenir.
+// ---------------------------------------------------------------------------
+
+async function suggestFor(kind) {
+  const cues = studio.cues;
+  const response = await api(`/api/jobs/${state.jobId}/suggest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, cues }),
+  });
+  const data = await response.json();
+  return cues === studio.cues ? data[kind] : null; // null : les sous-titres ont changé entre-temps
+}
+
+async function autoMark(kind) {
+  if (!studio.cues.length || !studio.style) return;
+  const button = $(kind === "keywords" ? "auto-keywords-btn" : "auto-emojis-btn");
+  button.disabled = true;
+  try {
+    const found = await suggestFor(kind);
+    if (!found) return;
+    const usable = found.filter(([c, value]) => studio.cues[c] && (kind === "emojis" || studio.cues[c].words[value]));
+    if (!usable.length) {
+      showToast(kind === "keywords"
+        ? tr("Aucun mot-clé à proposer : les sous-titres ont déjà un mot mis en valeur, ou aucun mot ne se distingue.")
+        : tr("Aucun emoji à proposer : aucun mot des sous-titres n'en évoque un."));
+      return;
+    }
+    pushUndo();
+    const color = studio.wordColor || studio.style.highlight_color.toUpperCase();
+    for (const [c, value] of usable) {
+      if (kind === "emojis") {
+        studio.cues[c].emoji = value;
+      } else {
+        const word = studio.cues[c].words[value];
+        word.color = color;
+        word.big = true;
+      }
+    }
+    studio.colorsIndex = -1;
+    studio.emojiIndex = -1;
+    const scroll = $("cue-list").scrollTop;
+    renderCueList();
+    $("cue-list").scrollTop = scroll;
+    markEdited();
+    showToast(kind === "keywords"
+      ? trn(usable.length, "{n} mot-clé mis en valeur.", "{n} mots-clés mis en valeur.")
+      : trn(usable.length, "{n} emoji ajouté.", "{n} emojis ajoutés."), tr("Annuler"), undoEdit);
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function cueWordIds(cue) {
@@ -1665,7 +2128,8 @@ async function startRender(options = {}) {
   $("render-notice").hidden = true;
   const hardware = Boolean(studio.hardware && studio.useHardware);
   try {
-    const body = { cues, style: studio.style, hardware };
+    // Format vertical et coupes : réglages de l'onglet Style, « Création de la vidéo ».
+    const body = { cues, style: studio.style, hardware, crop: cropRequest(), cuts: studio.cutSettings };
     if (intro) {
       try {
         const seconds = await prepareIntro(); // la miniature, au format de la vidéo, envoyée à l'application
@@ -1817,7 +2281,8 @@ function saveVideoPrefs() {
   try {
     localStorage.setItem(VIDEO_PREFS_KEY, JSON.stringify({
       style: studio.style, cutting: cuttingOptions(), hardware: studio.useHardware, word_color: studio.wordColor,
-      safe_zone: $("safe-zone").value,
+      safe_zone: $("safe-zone").value, word_big: studio.wordBig, vertical: studio.crop.enabled,
+      crop_positions: studio.cropPositions, cuts: studio.cutSettings,
     }));
   } catch {
     /* stockage indisponible : sans importance */
@@ -1848,6 +2313,7 @@ async function initStudio() {
     const data = await (await api("/api/fonts")).json();
     studio.constants = data.constants;
     studio.presets = data.presets;
+    studio.emojis = data.emojis || [];
     studio.defaultStyle = data.default_style;
     const select = $("vs-font");
     for (const font of data.fonts) {
@@ -1883,15 +2349,40 @@ async function initStudio() {
   if (prefs.hardware !== undefined) studio.useHardware = Boolean(prefs.hardware);
   if (typeof prefs.word_color === "string" && /^#[0-9A-Fa-f]{6}$|^$/.test(prefs.word_color)) studio.wordColor = prefs.word_color.toUpperCase();
   if (prefs.safe_zone && SAFE_ZONES[prefs.safe_zone]) $("safe-zone").value = prefs.safe_zone;
+  if (prefs.word_big !== undefined) studio.wordBig = Boolean(prefs.word_big);
+  studio.crop.enabled = Boolean(prefs.vertical);
+  if (prefs.crop_positions && typeof prefs.crop_positions === "object") studio.cropPositions = prefs.crop_positions;
+  if (prefs.cuts && typeof prefs.cuts === "object") {
+    const silence = Number(prefs.cuts.silence);
+    studio.cutSettings = { silence: (data.silences || []).includes(silence) ? silence : 0, fillers: prefs.cuts.fillers === true };
+  }
   studio.style = style;
   writeStyleControls(style);
   renderPresets();
+  loadMyStyles();
+  renderVideoOptions();
   renderHardwareOption();
   loadEncoders();
   $("vs-hardware").addEventListener("change", () => {
     studio.useHardware = $("vs-hardware").checked;
     saveVideoPrefs();
   });
+  $("vs-crop").addEventListener("change", cropChanged);
+  $("vs-crop-pos").addEventListener("input", cropChanged);
+  for (const input of document.querySelectorAll('input[name="vs-silence"]')) input.addEventListener("change", cutsChanged);
+  $("vs-fillers").addEventListener("change", cutsChanged);
+  $("vs-save-style").addEventListener("click", openSubtitleStyleDialog);
+  $("vs-style-ok").addEventListener("click", saveSubtitleStyle);
+  $("vs-style-cancel").addEventListener("click", () => $("vs-style-dialog").close());
+  $("vs-style-close").addEventListener("click", () => $("vs-style-dialog").close());
+  $("vs-style-name").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveSubtitleStyle();
+    }
+  });
+  $("auto-keywords-btn").addEventListener("click", () => autoMark("keywords"));
+  $("auto-emojis-btn").addEventListener("click", () => autoMark("emojis"));
 
   for (const button of document.querySelectorAll(".tab-btn")) {
     button.addEventListener("click", () => selectTab(button.dataset.tab));
@@ -1990,7 +2481,7 @@ async function initStudio() {
   // pas le focus à la souris : sinon la ligne des horaires apparaît sous le
   // texte, tout se décale entre l'appui et le relâchement, et le clic est perdu.
   list.addEventListener("mousedown", (event) => {
-    if (event.target.closest(".cue-actions button, .cue-colors button")) event.preventDefault();
+    if (event.target.closest(".cue-actions button, .cue-colors button, .cue-colors label")) event.preventDefault();
   });
 
   // Après un clic de souris, un bouton, une case à cocher ou le curseur de
@@ -2169,8 +2660,12 @@ function setupStudio(job) {
     studio.video = info;
     $("sub-svg").setAttribute("viewBox", `0 0 ${info.width} ${info.height}`);
     $("result-card").classList.toggle("landscape", info.width > info.height);
+    studio.crop.position = Number(studio.cropPositions[state.jobId] ?? 0.5); // cadrage choisi pour ce projet
     fitPlayer();
+    renderVideoOptions();
+    renderCropShade();
     renderSafeZones();
+    loadCuts();
     $("player-note").hidden = info.playable || !job.result.has_file;
     setRenderBusy(false); // sans le fichier, pas de vidéo à créer
     $("exact-btn").disabled = !job.result.has_file;
@@ -2224,7 +2719,10 @@ function resetStudio() {
   studio.cuesDirty = false;
   studio.saveFor = null;
   studio.colorsIndex = -1;
+  studio.emojiIndex = -1;
   studio.rendering = false;
+  studio.removed = [];
+  studio.cutRequest += 1; // des passages encore en route pour l'ancienne transcription seront ignorés
   studio.undo = [];
   studio.redo = [];
   // Une recherche encore en route pour l'ancienne transcription sera ignorée.
@@ -2236,6 +2734,13 @@ function resetStudio() {
   studio.timelineIndex = -1;
   $("result-card").classList.remove("landscape");
   $("sub-group").setAttribute("visibility", "hidden");
+  $("sub-emoji").setAttribute("visibility", "hidden");
+  $("crop-shade").setAttribute("visibility", "hidden");
+  $("exact-img").style.left = "";
+  $("exact-img").style.width = "";
+  $("timeline-cuts").replaceChildren();
+  $("cut-notice").hidden = true;
+  $("vs-crop-wrap").hidden = true;
   $("safe-svg").setAttribute("hidden", "");
   $("cue-list").replaceChildren();
   $("timeline-cues").replaceChildren();

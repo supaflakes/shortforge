@@ -1557,3 +1557,88 @@ html.maximized .resize-edges { display: none; }
 .tb-size { display: inline-flex; align-items: center; gap: 8px; min-width: 150px; flex: 1 1 150px; color: var(--muted); font-size: 12px; }
 .tb-size .rng { margin: 0; }
 .tb-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 28px; }
+
+/* ---------------------------------------------------------------------------
+   Sous-titres : mots-clés agrandis, emojis, « Mes styles », format vertical
+   et passages coupés
+   --------------------------------------------------------------------------- */
+
+/* Mots-clés : plus gros dans la liste et dans le panneau des mots */
+.cue-karaoke .big { font-size: 1.15em; font-weight: 700; }
+.word-chip.big { font-size: 18px; font-weight: 800; }
+.chip-toggle {
+  height: 28px;
+  margin-left: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.chip-toggle:hover { background: var(--raised-2); color: var(--text); }
+.chip-toggle[aria-pressed="true"] { background: var(--accent-soft, var(--active)); color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
+
+/* Emoji d'un sous-titre : le bouton montre l'emoji choisi, toujours visible */
+.cue-emoji img { display: block; width: 20px; height: 20px; }
+.cue.has-emoji .cue-actions { display: flex; }
+.cue.has-emoji .cue-actions .icon-btn:not(.cue-emoji) { display: none; }
+.cue.has-emoji:hover .cue-actions .icon-btn, .cue.has-emoji:focus-within .cue-actions .icon-btn,
+.cue.has-emoji.playing .cue-actions .icon-btn, .cue.has-emoji.coloring .cue-actions .icon-btn { display: grid; }
+.cue.has-emoji .cue-dur { display: none; }
+.cue.coloring [data-action="emoji"] { background: var(--active); color: var(--text); }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; }
+.emoji-choice {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.emoji-choice img { width: 24px; height: 24px; }
+.emoji-choice:hover { background: var(--raised-2); }
+.emoji-choice[aria-pressed="true"] { background: var(--active); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
+
+/* Mise en valeur automatique : une deuxième rangée sous le découpage */
+.toolbar-extra { margin-top: -4px; }
+
+/* Mes styles */
+.section-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.section-head .section-label { margin-bottom: 0; }
+.preset-wrap { position: relative; display: flex; min-width: 0; }
+.preset-wrap .preset { flex: 1; min-width: 0; }
+.preset-wrap .preset > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-delete {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  opacity: 0;
+}
+.preset-wrap:hover .preset-delete, .preset-delete:focus-visible { opacity: 1; }
+.preset-delete:hover:not(:disabled) { background: rgba(0, 0, 0, 0.85); color: var(--danger); }
+
+/* Format vertical : la partie coupée de l'image est assombrie */
+#crop-left, #crop-right { fill: rgba(0, 0, 0, 0.62); }
+#crop-border { fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-dasharray: 12 8; }
+
+/* Passages coupés dans la vidéo créée : hachures rouges sur la frise */
+.timeline-cuts span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 1px;
+  background: repeating-linear-gradient(135deg, rgba(255, 110, 110, 0.38) 0 3px, transparent 3px 7px);
+  box-shadow: inset 1px 0 0 rgba(255, 110, 110, 0.6), inset -1px 0 0 rgba(255, 110, 110, 0.6);
+  pointer-events: none;
+}
+/* Un sous-titre ne se tasse jamais, même avec un panneau ouvert (emojis) : la liste défile. */
+.cue-list > .cue { flex-shrink: 0; }

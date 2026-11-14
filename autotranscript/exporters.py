@@ -266,6 +266,7 @@ class CueWord:
     text: str  # tel qu'affiché (après majuscules, ponctuation)
     id: int = -1  # numéro du mot de la transcription (Word.id)
     color: str = ""  # couleur choisie à la main pour ce mot (« #RRGGBB »), ou rien
+    big: bool = False  # mot-clé mis en valeur : affiché plus gros
 
 
 @dataclass
@@ -275,6 +276,7 @@ class Cue:
     text: str
     words: list[CueWord] = field(default_factory=list)
     speaker: Optional[int] = None  # personne qui parle (un sous-titre n'en mélange jamais deux)
+    emoji: str = ""  # emoji affiché au-dessus du texte (code du catalogue, emojis.py), ou rien
 
 
 def _phrases(transcript: Transcript, options: ExportOptions) -> list[list[Word]]:

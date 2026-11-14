@@ -20,9 +20,14 @@ même cela ne suffit pas, le texte est réduit pour tenir dans l'image.
 
 from __future__ import annotations
 
+import json
 import math
+import os
 import re
+import threading
+import uuid
 from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
 
 
 from .exporters import Cue, CueWord
@@ -32,6 +37,7 @@ from .fonts import all_fonts, get_font, text_width
 HIGHLIGHTS = ("none", "color", "scale", "box")
 ANIMATIONS = ("none", "pop", "fade")
 HIGHLIGHT_SCALE = 1.15  # agrandissement du mot prononcé
+EMPHASIS_SCALE = 1.3  # agrandissement d'un mot-clé mis en valeur à la main
 POP_SCALES = (0.55, 1.08, 1.0)  # taille au début, au milieu et à la fin du « pop »
 POP_STEP_MS = 80  # durée de chaque moitié du « pop »
 FADE_MS = 150
@@ -133,11 +139,19 @@ def _word_color(value) -> str:
     return value.upper() if isinstance(value, str) and COLOR.match(value) else ""
 
 
+def _emoji(value) -> str:
+    """Emoji d'un sous-titre envoyé par la page : un de ceux du catalogue, ou rien."""
+    from .emojis import is_known
+
+    return value if isinstance(value, str) and is_known(value) else ""
+
+
 def cues_from_json(items: list, duration: float) -> list[Cue]:
     """Sous-titres envoyés par la page (après corrections), remis en ordre.
 
     Chaque mot garde son numéro dans la transcription (pour les mots à
-    vérifier) et sa couleur choisie à la main, s'il en a une."""
+    vérifier), sa couleur choisie à la main et son agrandissement (mot-clé),
+    s'il en a ; le sous-titre garde son emoji."""
     cues: list[Cue] = []
     for item in list(items)[:MAX_CUES]:
         start = clamp(float(item.get("start", 0)), 0.0, duration)
@@ -147,7 +161,7 @@ def cues_from_json(items: list, duration: float) -> list[Cue]:
             text = _clean_text(str(w.get("text", "")))
             if text:
                 words.append(CueWord(float(w.get("start", start)), float(w.get("end", end)), text,
-                                     _word_id(w.get("id")), _word_color(w.get("color"))))
+                                     _word_id(w.get("id")), _word_color(w.get("color")), w.get("big") is True))
         if not words:
             words = [CueWord(start, end, w) for w in _clean_text(str(item.get("text", ""))).split()]
         if not words or end - start < 0.01:
@@ -158,7 +172,7 @@ def cues_from_json(items: list, duration: float) -> list[Cue]:
         words.sort(key=lambda w: w.start)
         speaker = item.get("speaker")
         speaker = speaker if isinstance(speaker, int) and not isinstance(speaker, bool) and speaker >= 0 else None
-        cues.append(Cue(start, end, " ".join(w.text for w in words), words, speaker))
+        cues.append(Cue(start, end, " ".join(w.text for w in words), words, speaker, _emoji(item.get("emoji"))))
     cues.sort(key=lambda c: c.start)
     for previous, cue in zip(cues, cues[1:]):  # pas de chevauchement
         previous.end = min(previous.end, cue.start)
@@ -177,14 +191,19 @@ def cue_to_json(cue: Cue) -> dict:
         word = {"id": w.id, "start": round(w.start, 3), "end": round(w.end, 3), "text": w.text}
         if w.color:
             word["color"] = w.color
+        if w.big:
+            word["big"] = True
         words.append(word)
-    return {
+    data = {
         "start": round(cue.start, 3),
         "end": round(cue.end, 3),
         "text": cue.text,
         "speaker": cue.speaker,
         "words": words,
     }
+    if cue.emoji:
+        data["emoji"] = cue.emoji
+    return data
 
 
 # --------------------------------------------------------------------------
@@ -215,18 +234,50 @@ def shown_words(cue: Cue, style: SubtitleStyle) -> list[str]:
     return [shown_text(w.text, style) for w in cue.words] or [shown_text(cue.text, style)]
 
 
-def line_width(words: list[str], style: SubtitleStyle) -> float:
+def word_scales(cue: Cue) -> list[float]:
+    """Agrandissement de chaque mot affiché : les mots-clés mis en valeur à la
+    main sont plus gros (l'espace qui les suit aussi, comme dans libass)."""
+    return [EMPHASIS_SCALE if w.big else 1.0 for w in cue.words] or [1.0]
+
+
+def _scaled(scales) -> bool:
+    return bool(scales) and any(s != 1.0 for s in scales)
+
+
+def _split_scales(lines: list[list[str]], scales) -> list:
+    """Les agrandissements (un par mot, tous les mots à la suite), ligne par ligne."""
+    if not _scaled(scales):
+        return [None] * len(lines)
+    result, first = [], 0
+    for line in lines:
+        result.append(list(scales[first:first + len(line)]))
+        first += len(line)
+    return result
+
+
+def _text_width(words: list[str], style: SubtitleStyle, scales=None) -> float:
+    """Largeur du texte d'une ligne (sans contour), en multiples de la taille de police."""
+    if not _scaled(scales):
+        return text_width(" ".join(words), style.font)
+    space = text_width(" ", style.font)
+    return (sum(text_width(w, style.font) * s for w, s in zip(words, scales))
+            + sum(space * s for s in scales[:len(words) - 1]))
+
+
+def line_width(words: list[str], style: SubtitleStyle, scales=None) -> float:
     """Largeur d'une ligne de mots affichés, en multiples de la taille de
-    police, avec le contour (ou le fond) et l'agrandissement du mot prononcé."""
+    police, avec le contour (ou le fond) et l'agrandissement du mot prononcé.
+    `scales` : l'agrandissement de chaque mot (mots-clés), ou rien."""
     if not words:
         return 0.0
-    width = text_width(" ".join(words), style.font)
+    width = _text_width(words, style, scales)
     if style.highlight == "scale":
-        width += (HIGHLIGHT_SCALE - 1) * max(text_width(w, style.font) for w in words)
+        sizes = [text_width(w, style.font) * (scales[i] if _scaled(scales) else 1.0) for i, w in enumerate(words)]
+        width += (HIGHLIGHT_SCALE - 1) * max(sizes)
     return width + 2 * _side_margin(style)
 
 
-def _balanced_lines(words: list[str], count: int, style: SubtitleStyle) -> list[list[str]]:
+def _balanced_lines(words: list[str], count: int, style: SubtitleStyle, scales=None) -> list[list[str]]:
     """Répartit les mots sur `count` lignes (au plus : jamais plus que de
     mots), en gardant les lignes les plus courtes possible : d'abord la ligne
     la plus large la plus étroite possible, puis les largeurs les plus égales."""
@@ -234,13 +285,17 @@ def _balanced_lines(words: list[str], count: int, style: SubtitleStyle) -> list[
     count = max(1, min(count, n))
     if count == 1:
         return [list(words)]
-    widths = [text_width(w, style.font) for w in words]
+    scaled = _scaled(scales)
+    widths = [text_width(w, style.font) * (scales[i] if scaled else 1.0) for i, w in enumerate(words)]
     space = text_width(" ", style.font)
     extra = (HIGHLIGHT_SCALE - 1) if style.highlight == "scale" else 0.0
     margin = 2 * _side_margin(style)
     prefix = [0.0]
     for w in widths:
         prefix.append(prefix[-1] + w)
+    spaces = [0.0]  # espaces après chaque mot, à la taille du mot (mots-clés agrandis)
+    for i in range(n):
+        spaces.append(spaces[-1] + space * (scales[i] if scaled else 1.0))
     infinity = float("inf")
     # best[k][j] : (largeur de la ligne la plus large, somme des carrés des
     # largeurs, début de la dernière ligne) pour les j premiers mots sur k lignes.
@@ -254,7 +309,8 @@ def _balanced_lines(words: list[str], count: int, style: SubtitleStyle) -> list[
                 previous = best[k - 1][i]
                 if previous[0] == infinity:
                     continue
-                width = prefix[j] - prefix[i] + (j - i - 1) * space + extra * widest + margin
+                gaps = spaces[j - 1] - spaces[i] if scaled else (j - i - 1) * space
+                width = prefix[j] - prefix[i] + gaps + extra * widest + margin
                 candidate = (max(previous[0], width), previous[1] + width * width, i)
                 if candidate[:2] < best[k][j][:2]:
                     best[k][j] = candidate
@@ -267,38 +323,41 @@ def _balanced_lines(words: list[str], count: int, style: SubtitleStyle) -> list[
     return lines[::-1]
 
 
-def wrap_words(words: list[str], style: SubtitleStyle) -> list[list[str]]:
+def wrap_words(words: list[str], style: SubtitleStyle, scales=None) -> list[list[str]]:
     """Les lignes d'un sous-titre : une seule si elle tient dans l'image à la
     taille demandée, sinon le moins de lignes possible (au plus
     style.max_lines) aux largeurs les plus égales. Si même ce nombre de
-    lignes ne suffit pas, le texte sera réduit (cue_size)."""
+    lignes ne suffit pas, le texte sera réduit (cue_size). `scales` :
+    l'agrandissement de chaque mot (mots-clés), ou rien."""
     if len(words) <= 1:
         return [list(words)]
     limit = style.usable_width / style.size  # largeur de l'image, en multiples de la taille de police
     lines = [list(words)]
     for count in range(1, min(style.max_lines, len(words)) + 1):
-        lines = _balanced_lines(words, count, style)
-        if max(line_width(line, style) for line in lines) <= limit + 1e-9:
+        lines = _balanced_lines(words, count, style, scales)
+        if max(line_width(line, style, s) for line, s in zip(lines, _split_scales(lines, scales))) <= limit + 1e-9:
             break
     return lines
 
 
 def cue_lines(cue: Cue, style: SubtitleStyle) -> list[list[str]]:
     """Les mots affichés d'un sous-titre, ligne par ligne."""
-    return wrap_words(shown_words(cue, style), style)
+    return wrap_words(shown_words(cue, style), style, word_scales(cue))
 
 
 def needed_width(cue: Cue, style: SubtitleStyle) -> float:
     """Largeur de la ligne la plus large du sous-titre, en multiples de la
     taille de police, avec le contour (ou le fond) et l'agrandissement du mot
     prononcé."""
-    return max(line_width(line, style) for line in cue_lines(cue, style))
+    lines = cue_lines(cue, style)
+    return max(line_width(line, style, s) for line, s in zip(lines, _split_scales(lines, word_scales(cue))))
 
 
-def size_for_lines(lines: list[list[str]], style: SubtitleStyle) -> float:
+def size_for_lines(lines: list[list[str]], style: SubtitleStyle, scales=None) -> float:
     """Taille de police pour ces lignes : celle du style, réduite si la ligne
-    la plus large déborderait de l'image (en part de la largeur de la vidéo)."""
-    width = max(line_width(line, style) for line in lines)
+    la plus large déborderait de l'image (en part de la largeur de la vidéo).
+    `scales` : l'agrandissement de chaque mot, tous les mots à la suite."""
+    width = max(line_width(line, style, s) for line, s in zip(lines, _split_scales(lines, scales)))
     if width <= 0:
         return style.size
     return min(style.size, style.usable_width / width)
@@ -307,7 +366,7 @@ def size_for_lines(lines: list[list[str]], style: SubtitleStyle) -> float:
 def cue_size(cue: Cue, style: SubtitleStyle) -> float:
     """Taille de police du sous-titre : celle du style, réduite si le texte
     est trop large pour l'image (en part de la largeur de la vidéo)."""
-    return size_for_lines(cue_lines(cue, style), style)
+    return size_for_lines(cue_lines(cue, style), style, word_scales(cue))
 
 
 def highlight_extra(style: SubtitleStyle) -> float:
@@ -345,12 +404,13 @@ def flatten(lines: list[list[str]]) -> tuple[list[str], set[int]]:
 
 
 def word_box(words, index: int, style: SubtitleStyle, em: float,
-             x: float, y: float) -> tuple[float, float, float, float]:
+             x: float, y: float, scales=None) -> tuple[float, float, float, float]:
     """Rectangle du surligneur derrière le mot n° `index` (gauche, haut,
     droite, bas, en pixels de la vidéo), pour un sous-titre centré sur (x, y)
     avec une police de `em` pixels : de la hauteur des majuscules, avec une
     marge. `words` : les mots affichés, en une liste (une seule ligne) ou une
-    liste de lignes ; `index` compte tous les mots, ligne après ligne."""
+    liste de lignes ; `index` compte tous les mots, ligne après ligne ;
+    `scales` : l'agrandissement de chaque mot (mots-clés), ou rien."""
     lines = _as_lines(words)
     font = get_font(style.font)
     height = em * font.line_height  # hauteur d'une ligne pour libass
@@ -362,14 +422,22 @@ def word_box(words, index: int, style: SubtitleStyle, em: float,
         first += len(line)
     line = lines[row]
     position = index - first
-    left = x - text_width(" ".join(line), style.font) * em / 2
-    if position:
-        left += text_width(" ".join(line[:position]) + " ", style.font) * em
-    right = left + text_width(line[position], style.font) * em
+    line_scales = _split_scales(lines, scales)[row]
+    left = x - _text_width(line, style, line_scales) * em / 2
+    factor = 1.0
+    if line_scales is None:
+        if position:
+            left += text_width(" ".join(line[:position]) + " ", style.font) * em
+    else:
+        space = text_width(" ", style.font)
+        left += sum((text_width(w, style.font) + space) * s
+                    for w, s in zip(line[:position], line_scales[:position])) * em
+        factor = line_scales[position]
+    right = left + text_width(line[position], style.font) * factor * em
     baseline = top + row * height + em * font.ascent
     pad = WORD_BOX_PADDING * em
     side = min(WORD_BOX_PADDING, WORD_BOX_SPACE_SHARE * text_width(" ", style.font)) * em
-    return left - side, baseline - em * font.cap_height - pad, right + side, baseline + pad
+    return left - side, baseline - em * factor * font.cap_height - pad, right + side, baseline + pad
 
 
 def intro_ms(style: SubtitleStyle) -> int:
@@ -449,7 +517,7 @@ def word_color(style: SubtitleStyle, own: str, base: str, active: bool) -> str:
 
 
 def _event_text(lines, spoken: int, style: SubtitleStyle, elapsed_ms: int,
-                color: str | None = None, colors: list[str] | None = None) -> str:
+                color: str | None = None, colors: list[str] | None = None, scales=None) -> str:
     """Texte d'un moment du sous-titre, pendant que le mot n° `spoken` est
     prononcé (-1 = aucun) : ce mot est mis en couleur (et agrandi) ; avec
     « mots un par un », les mots suivants sont cachés, mais gardent leur place.
@@ -457,7 +525,8 @@ def _event_text(lines, spoken: int, style: SubtitleStyle, elapsed_ms: int,
     de lignes (séparées par un retour à la ligne « \\N ») ; `elapsed_ms` :
     temps écoulé depuis l'apparition du sous-titre ; `color` : couleur du
     texte (celle du style par défaut) ; `colors` : couleur choisie à la main
-    pour chaque mot (vide : aucune)."""
+    pour chaque mot (vide : aucune) ; `scales` : l'agrandissement de chaque
+    mot (mots-clés), ou rien."""
     pop_ms = elapsed_ms if style.animation == "pop" else None
     base = color or style.color
     words, breaks = flatten(_as_lines(lines))
@@ -466,6 +535,8 @@ def _event_text(lines, spoken: int, style: SubtitleStyle, elapsed_ms: int,
     for i, word in enumerate(words):
         is_active = i == spoken and style.highlight in ("color", "scale")
         factor = HIGHLIGHT_SCALE if is_active and style.highlight == "scale" else 1.0
+        if scales and i < len(scales):
+            factor *= scales[i]
         own = colors[i] if colors and i < len(colors) else ""
         color = ass_color(word_color(style, own, base, is_active))
         hidden = "\\alpha&HFF&" if style.reveal and 0 <= spoken < i else ""
@@ -525,7 +596,8 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
     ]
     for cue in cues:
         lines = cue_lines(cue, style)  # les mots affichés, ligne par ligne
-        em = size_for_lines(lines, style) * width  # taille de police en pixels
+        scales = word_scales(cue)  # mots-clés agrandis
+        em = size_for_lines(lines, style, scales) * width  # taille de police en pixels
         border = (BOX_PADDING if style.box else style.outline) * em
         shadow = SHADOW_OFFSET * em if style.shadow and not style.box else 0
         head = (f"\\an5\\pos({x:.1f},{y:.1f})\\fs{em * font.line_height:.2f}"
@@ -550,19 +622,19 @@ def build_ass(cues: list[Cue], style: SubtitleStyle, width: int, height: int) ->
                 continue  # mot trop court pour être affiché seul
             elapsed = (start - appear) * 10
             tags = head + (_fade_tags(style, elapsed) if style.animation == "fade" else "")
-            text = _event_text(lines, spoken, style, elapsed, color, colors)
+            text = _event_text(lines, spoken, style, elapsed, color, colors, scales)
             events.append(f"Dialogue: 0,{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,,"
                           f"{{{tags}}}{text}")
             if style.highlight == "box" and spoken >= 0:
                 events.extend(_word_box_events(lines, spoken, style, em, x, y, head,
                                                max(start, appear + intro_ms(style) // 10), end, appear, color,
-                                               colors))
+                                               colors, scales))
     return "\n".join(events) + "\n"
 
 
 def _word_box_events(lines: list[list[str]], spoken: int, style: SubtitleStyle, em: float, x: float, y: float,
                      head: str, start: int, end: int, appear: int, color: str | None = None,
-                     colors: list[str] | None = None) -> list[str]:
+                     colors: list[str] | None = None, scales=None) -> list[str]:
 
     """Surligneur derrière le mot prononcé, de `start` à `end` (centièmes de
     seconde) : le fond arrondi (calque 1), puis le texte du sous-titre
@@ -571,12 +643,12 @@ def _word_box_events(lines: list[list[str]], spoken: int, style: SubtitleStyle, 
     reste dessous : le sous-titre ne bouge pas d'un pixel."""
     if end <= start:
         return []
-    x0, y0, x1, y1 = word_box(lines, spoken, style, em, x, y)
+    x0, y0, x1, y1 = word_box(lines, spoken, style, em, x, y, scales)
     when = f"{ass_time(start / 100)},{ass_time(end / 100)},Sous-titres,,0,0,0,"
     shape = _rounded_rect(x0, y0, x1, y1, WORD_BOX_RADIUS * em)
     clip = f"\\clip({math.floor(x0)},{math.floor(y0)},{math.ceil(x1)},{math.ceil(y1)})"
     no_line_box = "\\4a&HFF&" if style.box else ""  # le fond de toute la ligne est déjà dessous
-    text = _event_text(lines, spoken, style, (start - appear) * 10, color, colors)
+    text = _event_text(lines, spoken, style, (start - appear) * 10, color, colors, scales)
 
     return [
         f"Dialogue: 1,{when},{{\\an7\\pos(0,0)\\bord0\\shad0\\1c{ass_color(style.highlight_color)}\\p1}}{shape}",
@@ -631,3 +703,82 @@ PRESETS = {
         "highlight": "none", "highlight_color": "#FFFFFF", "animation": "pop", "reveal": False,
     },
 }
+
+
+# --------------------------------------------------------------------------
+# Styles enregistrés par l'utilisateur (« Mes styles »)
+# --------------------------------------------------------------------------
+
+STYLES_FILE = "styles-sous-titres.json"
+MAX_STYLES = 50
+MAX_NAME = 40
+# Réglages qui ne font pas partie d'un style enregistré : ils dépendent de la vidéo.
+NOT_IN_SAVED_STYLE = ("speaker_colors", "by_speaker")
+
+_styles_lock = threading.Lock()
+
+
+def styles_path() -> Path:
+    from .desktop import data_dir
+
+    return data_dir() / STYLES_FILE
+
+
+def clean_saved_style(data) -> dict:
+    """Un style enregistré : un identifiant, un nom et les réglages (remis dans les limites)."""
+    if not isinstance(data, dict):
+        raise ValueError("style invalide")
+    name = re.sub(r"\s+", " ", "".join(ch for ch in str(data.get("name", "")) if ch.isprintable())).strip()[:MAX_NAME]
+    if not name:
+        raise ValueError("donnez un nom au style")
+    if not isinstance(data.get("style"), dict):
+        raise ValueError("réglages du style absents")
+    style = SubtitleStyle.from_dict(data["style"]).to_dict()
+    for key in NOT_IN_SAVED_STYLE:
+        style.pop(key, None)
+    style_id = str(data.get("id", ""))
+    if not re.fullmatch(r"s[0-9a-f]{8}", style_id):
+        style_id = "s" + uuid.uuid4().hex[:8]
+    return {"id": style_id, "name": name, "style": style}
+
+
+def load_styles() -> list[dict]:
+    try:
+        data = json.loads(styles_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    styles = []
+    for item in (data.get("styles") if isinstance(data, dict) else None) or []:
+        try:
+            styles.append(clean_saved_style(item))
+        except (ValueError, TypeError):
+            continue
+    return styles[:MAX_STYLES]
+
+
+def _write_styles(styles: list[dict]) -> None:
+    path = styles_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps({"styles": styles}, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def save_style(data) -> tuple[dict, list[dict]]:
+    """Enregistre un style (un style du même nom est remplacé) ; il passe en tête de la liste."""
+    style = clean_saved_style(data)
+    with _styles_lock:
+        styles = load_styles()
+        same = [s for s in styles if s["name"].casefold() == style["name"].casefold()]
+        if same:
+            style["id"] = same[0]["id"]
+        styles = [style, *(s for s in styles if s["id"] != style["id"] and s not in same)][:MAX_STYLES]
+        _write_styles(styles)
+    return style, styles
+
+
+def delete_style(style_id: str) -> list[dict]:
+    with _styles_lock:
+        styles = [s for s in load_styles() if s["id"] != style_id]
+        _write_styles(styles)
+    return styles

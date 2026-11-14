@@ -302,6 +302,13 @@
           <video id="video" playsinline preload="auto"></video>
           <div class="overlay" id="overlay" aria-hidden="true">
             <svg class="sub-svg" id="sub-svg" preserveAspectRatio="none">
+              <!-- Format vertical : la partie coupée de l'image, assombrie -->
+              <g id="crop-shade" visibility="hidden">
+                <rect id="crop-left"></rect>
+                <rect id="crop-right"></rect>
+                <rect id="crop-border"></rect>
+              </g>
+              <image id="sub-emoji" visibility="hidden"></image>
               <g id="sub-group" visibility="hidden">
                 <rect id="sub-box"></rect>
                 <rect id="sub-word-box" visibility="hidden"></rect>
@@ -356,6 +363,7 @@
         <div class="timeline" id="timeline">
           <canvas class="wave" id="wave" aria-hidden="true"></canvas>
           <canvas class="wave played" id="wave-played" aria-hidden="true"></canvas>
+          <div class="timeline-cuts" id="timeline-cuts"></div>
           <div class="timeline-cues" id="timeline-cues"></div>
           <div class="timeline-doubts" id="timeline-doubts"></div>
           <div class="playhead" id="playhead"></div>
@@ -476,6 +484,18 @@
             Recréer
           </button>
         </div>
+        <!-- Mise en valeur automatique : mots-clés (plus gros, en couleur) et emojis -->
+        <div class="toolbar toolbar-extra">
+          <span class="toolbar-label">Mise en valeur</span>
+          <button type="button" class="btn quiet small" id="auto-keywords-btn" title="Dans chaque sous-titre, un mot important (nombre, nom propre, mot du lexique, mot long) est agrandi et mis dans la couleur choisie pour les mots. Annuler (Ctrl+Z) permet d'y revenir.">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4M6 20V8M3 8h6M13 20h8M17 20V4M13 4h8"/></svg>
+            Mots-clés automatiques
+          </button>
+          <button type="button" class="btn quiet small" id="auto-emojis-btn" title="Un emoji est ajouté au-dessus des sous-titres dont un mot l'évoque (argent, idée, attention…), sans en mettre trop. Annuler (Ctrl+Z) permet d'y revenir.">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5"/></svg>
+            Emojis automatiques
+          </button>
+        </div>
         <!-- Personnes qui parlent : couleur et nom (le nom sert aussi à l'export) -->
         <div class="speakers-bar" id="speakers-bar" hidden></div>
 
@@ -544,6 +564,14 @@
         <section>
           <h3 class="section-label">Styles prêts à l'emploi</h3>
           <div class="presets" id="presets"></div>
+        </section>
+        <section>
+          <div class="section-head">
+            <h3 class="section-label">Mes styles</h3>
+            <button type="button" class="btn quiet small" id="vs-save-style" title="Garde ces réglages sous un nom, pour les retrouver d'un clic sur vos prochaines vidéos">Enregistrer ce style…</button>
+          </div>
+          <div class="presets" id="my-presets"></div>
+          <p class="hint" id="my-presets-empty">Réglez les sous-titres à votre goût, puis « Enregistrer ce style… » : vous les retrouverez ici pour vos prochaines vidéos.</p>
         </section>
         <div class="style-grid">
           <section class="style-col">
@@ -636,6 +664,37 @@
               </span>
               <input type="checkbox" class="switch" id="vs-intro">
             </label>
+            <div class="field" id="vs-crop-wrap" hidden>
+              <label class="switch-row">
+                <span>
+                  Format vertical (9:16)
+                  <small>Recadre la vidéo horizontale pour TikTok, Reels et Shorts : seule la partie claire de l'aperçu est gardée.</small>
+                </span>
+                <input type="checkbox" class="switch" id="vs-crop">
+              </label>
+              <label class="field" id="vs-crop-pos-wrap" hidden>
+                <span class="field-row"><span>Cadrage</span><span class="value" id="vs-crop-pos-value">Au centre</span></span>
+                <input type="range" class="rng" id="vs-crop-pos" min="0" max="100" value="50" aria-label="Cadrage, de la gauche à la droite de l'image">
+              </label>
+            </div>
+            <div class="field">
+              <span class="field-label" id="vs-silence-label">Couper les blancs de plus de</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="vs-silence-label">
+                <label><input type="radio" name="vs-silence" value="0" checked><span>Ne pas couper</span></label>
+                <label><input type="radio" name="vs-silence" value="0.4"><span>0,4 s</span></label>
+                <label><input type="radio" name="vs-silence" value="0.7"><span>0,7 s</span></label>
+                <label><input type="radio" name="vs-silence" value="1"><span>1 s</span></label>
+              </div>
+              <small class="hint">Les silences sont raccourcis dans la vidéo créée (un petit blanc est gardé autour de la parole). Les passages coupés sont hachurés en rouge sur la frise, et sautés pendant la lecture.</small>
+            </div>
+            <label class="switch-row">
+              <span>
+                Retirer les « euh »
+                <small>Les hésitations (« euh », « hum »…) écrites dans la transcription sont coupées.</small>
+              </span>
+              <input type="checkbox" class="switch" id="vs-fillers">
+            </label>
+            <p class="notice" id="cut-notice" hidden></p>
           </section>
         </div>
       </div>
@@ -957,6 +1016,26 @@
       <div class="dialog-actions">
         <button type="button" class="btn quiet" id="tb-style-cancel">Annuler</button>
         <button type="button" class="btn primary" id="tb-style-ok">Enregistrer</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Sous-titres : nom d'un style enregistré (« Enregistrer ce style… ») -->
+  <dialog class="dialog small" id="vs-style-dialog" aria-labelledby="vs-style-dialog-title">
+    <div class="dialog-head">
+      <h2 id="vs-style-dialog-title">Enregistrer ce style</h2>
+      <button type="button" class="icon-btn" id="vs-style-close" aria-label="Fermer" title="Fermer">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="dialog-content">
+      <p class="hint">Le style garde la police, la taille, la hauteur à l'écran, les couleurs et les effets des sous-titres.</p>
+      <input type="text" id="vs-style-name" maxlength="40" placeholder="Mon style" aria-label="Nom du style" spellcheck="false" autocomplete="off">
+      <p class="hint">Un style du même nom est remplacé.</p>
+      <p class="notice error" id="vs-style-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn quiet" id="vs-style-cancel">Annuler</button>
+        <button type="button" class="btn primary" id="vs-style-ok">Enregistrer</button>
       </div>
     </div>
   </dialog>

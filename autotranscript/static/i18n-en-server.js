@@ -186,4 +186,11 @@ Object.assign(I18N.en, {
   "Attendez la fin de la transcription ou de la création de la vidéo.": "Wait until the transcription or the video creation is finished.",
   "Ce fichier n'est pas une vidéo : choisissez la nouvelle version de la vidéo.": "This file isn't a video: choose the new version of the video.",
   "Durée différente.": "Different length.",
+
+  // server.py, subtitles.py : styles de sous-titres enregistrés, propositions, coupes, recadrage
+  "Demande inconnue.": "Unknown request.",
+  "style invalide": "invalid style",
+  "réglages du style absents": "the style settings are missing",
+  "durée des blancs invalide": "invalid silence length",
+  "position du recadrage invalide": "invalid framing position",
 });

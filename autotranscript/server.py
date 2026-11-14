@@ -23,7 +23,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__, acceleration, history, i18n, models, review, subtitles, thumbnail, video
+from . import (__version__, acceleration, cuts, emojis, history, i18n, keywords, models, review, subtitles,
+               thumbnail, video)
 
 from .audio import AudioError
 from .exporters import (
@@ -770,7 +771,13 @@ async def list_fonts(request: Request) -> Response:
         "default_style": SubtitleStyle().to_dict(),
         "presets": subtitles.PRESETS,
         "speaker_colors": list(subtitles.SPEAKER_COLORS),
+        "emojis": [{"code": e["code"], "char": e["char"]} for e in emojis.catalog()],
+        "silences": list(cuts.SILENCES),
         "constants": {
+            "emphasis_scale": subtitles.EMPHASIS_SCALE,
+            "emoji_scale": emojis.EMOJI_SCALE,
+            "emoji_gap": emojis.EMOJI_GAP,
+            "vertical": list(video.VERTICAL),
 
             "highlight_scale": subtitles.HIGHLIGHT_SCALE,
             "pop_scales": subtitles.POP_SCALES,
@@ -821,6 +828,78 @@ def _edited(body: dict, job: Job):
     return cues, style
 
 
+def _crop(body: dict, job: Job):
+    """Recadrage demandé par la page (« crop » : {"position": 0 à 1}, ou rien)."""
+    crop = body.get("crop")
+    if not isinstance(crop, dict):
+        return None
+    position = crop.get("position", 0.5)
+    if isinstance(position, bool) or not isinstance(position, (int, float)):
+        raise TypeError("position du recadrage invalide")
+    return video.vertical_crop(job.video, float(position))
+
+
+def _cut_settings(body) -> tuple[float, bool]:
+    """Coupes demandées par la page (« silence » : durée en secondes, 0 pour
+    ne rien couper ; « fillers » : retirer les hésitations)."""
+    if not isinstance(body, dict):
+        return 0.0, False
+    silence = body.get("silence", 0)
+    if isinstance(silence, bool) or not isinstance(silence, (int, float)):
+        raise TypeError("durée des blancs invalide")
+    silence = float(silence)
+    if silence not in cuts.SILENCES:
+        silence = min(cuts.SILENCES, key=lambda value: abs(value - silence))
+    return silence, body.get("fillers") is True
+
+
+def _removed(job: Job, settings) -> list[tuple[float, float]]:
+    silence, fillers = _cut_settings(settings)
+    if not silence and not fillers:
+        return []
+    duration = job.video.duration if job.video else job.transcript.duration
+    return cuts.removed_spans(job.transcript.words, duration, silence, fillers)
+
+
+async def cut_spans(request: Request) -> Response:
+    """Passages retirés de la vidéo créée (blancs, hésitations), pour la frise et l'aperçu."""
+    job = _video_job(request)
+    if job is None:
+        return _error(NO_VIDEO, 404)
+    try:
+        removed = _removed(job, await request.json())
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Réglages invalides : {exc}")
+    return JSONResponse({"removed": removed, "removed_total": round(cuts.removed_total(removed), 3),
+                         "duration": job.video.duration})
+
+
+async def suggest(request: Request) -> Response:
+    """Mots-clés (« keywords ») ou emojis (« emojis ») proposés pour les sous-titres envoyés."""
+    job = _job_or_404(request)
+    if job is None or job.transcript is None:
+        return _error("Transcription introuvable.", 404)
+    try:
+        body = await request.json()
+        cues = cues_from_json(body.get("cues") or [], max(job.transcript.duration, job.video.duration if job.video else 0))
+        kind = body.get("kind")
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Demande invalide : {exc}")
+    # cues_from_json remet les sous-titres en ordre et écarte ceux qui sont
+    # invalides : chacun retrouve son numéro dans la liste de la page par son début.
+    starts = [round(float(item.get("start", 0)), 3) for item in body.get("cues") or []]
+    index = {start: i for i, start in enumerate(starts)}
+    if kind == "keywords":
+        lexicon = await run_in_threadpool(review.load_lexicon)
+        originals = {w.id: w.text for w in job.transcript.words}
+        found = keywords.suggest(cues, lexicon, originals)
+        return JSONResponse({"keywords": [[index.get(round(cues[c].start, 3), -1), w] for c, w in found]})
+    if kind == "emojis":
+        found = emojis.suggest(cues)
+        return JSONResponse({"emojis": [[index.get(round(cues[c].start, 3), -1), code] for c, code in found]})
+    return _error("Demande inconnue.")
+
+
 async def video_file(request: Request) -> Response:
     job = _video_job(request)
     if job is None:
@@ -856,10 +935,11 @@ async def video_frame(request: Request) -> Response:
     try:
         body = await request.json()
         cues, style = _edited(body, job)
+        crop = _crop(body, job)
         time_s = subtitles.clamp(float(body.get("time", 0)), 0.0,
                                  max(job.video.duration, job.transcript.duration, 0.0))
         image = await run_in_threadpool(
-            video.render_frame, job.input_path, job.work_dir, cues, style, job.video, time_s
+            video.render_frame, job.input_path, job.work_dir, cues, style, job.video, time_s, 1280, crop
         )
     except (ValueError, TypeError, AttributeError) as exc:
         return _error(f"Réglages invalides : {exc}")
@@ -888,6 +968,7 @@ async def start_render(request: Request) -> Response:
         body = await request.json()
         cues, style = _edited(body, job)
         hardware = bool(body.get("hardware", False))
+        edit = video.Edit(_crop(body, job), tuple(_removed(job, body.get("cuts"))))
         intro = None
         if body.get("intro") is not None:
             if isinstance(body["intro"], bool) or not isinstance(body["intro"], (int, float)):
@@ -909,7 +990,7 @@ async def start_render(request: Request) -> Response:
         job.render.output_path.unlink(missing_ok=True)
     job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video, _lang(request),
                                                               subtitles=bool(cues)))
-    job.render.start(job.input_path, job.work_dir, cues, style, job.video, profile, intro)
+    job.render.start(job.input_path, job.work_dir, cues, style, job.video, profile, intro, edit)
     return JSONResponse(job.render.to_dict())
 
 
@@ -950,6 +1031,30 @@ def _image_extension(data: bytes) -> str:
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return "webp"
     return next((ext for ext, (_, magic) in IMAGE_TYPES.items() if data.startswith(magic)), "")
+
+
+async def list_subtitle_styles(request: Request) -> Response:
+    """Styles de sous-titres enregistrés par l'utilisateur (« Mes styles »)."""
+    return JSONResponse({"mine": await run_in_threadpool(subtitles.load_styles)})
+
+
+async def save_subtitle_style(request: Request) -> Response:
+    try:
+        body = await request.json()
+        style, mine = await run_in_threadpool(subtitles.save_style, body)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Style invalide : {exc}")
+    except OSError as exc:
+        return _error(f"Le style n'a pas pu être enregistré : {exc}", 500)
+    return JSONResponse({"style": style, "mine": mine})
+
+
+async def delete_subtitle_style(request: Request) -> Response:
+    try:
+        mine = await run_in_threadpool(subtitles.delete_style, request.path_params["style_id"])
+    except OSError as exc:
+        return _error(f"Le style n'a pas pu être supprimé : {exc}", 500)
+    return JSONResponse({"mine": mine})
 
 
 async def list_thumbnail_styles(request: Request) -> Response:
@@ -1235,6 +1340,11 @@ routes = [
     Route("/api/jobs/{job_id}/render", render_status, methods=["GET"]),
     Route("/api/jobs/{job_id}/render/cancel", cancel_render, methods=["POST"]),
     Route("/api/jobs/{job_id}/render/file", render_file),
+    Route("/api/jobs/{job_id}/cuts", cut_spans, methods=["POST"]),
+    Route("/api/jobs/{job_id}/suggest", suggest, methods=["POST"]),
+    Route("/api/subtitle-styles", list_subtitle_styles, methods=["GET"]),
+    Route("/api/subtitle-styles", save_subtitle_style, methods=["POST"]),
+    Route("/api/subtitle-styles/{style_id}", delete_subtitle_style, methods=["DELETE"]),
     Route("/api/thumbnail/styles", list_thumbnail_styles, methods=["GET"]),
     Route("/api/thumbnail/styles", save_thumbnail_style, methods=["POST"]),
     Route("/api/thumbnail/styles/{style_id}", delete_thumbnail_style, methods=["DELETE"]),

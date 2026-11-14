@@ -115,6 +115,7 @@ const ICONS = {
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
   alert: "M12 4l9 16H3zM12 10v4M12 17v.5",
   wave: "M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2",
+  smile: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5",
 };
 
 function icon(name) {

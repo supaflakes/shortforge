@@ -6,10 +6,16 @@ fourni par le paquet imageio-ffmpeg, avec libass pour les sous-titres).
 La vidéo est réencodée en très haute qualité, dans le même format que
 l'original (H.264, H.265 ou ProRes) et sans dépasser son débit ; le son est
 copié tel quel : la différence avec l'original ne se voit pas.
+
+Retouches possibles (Edit) : recadrage (une vidéo horizontale passée en
+vertical), coupe des blancs et des hésitations (cuts.py, le son est alors
+réencodé). Les emojis des sous-titres (emojis.py) sont des images posées
+par-dessus la vidéo.
 """
 
 from __future__ import annotations
 
+import math
 import re
 import shutil
 import subprocess
@@ -17,12 +23,13 @@ import sys
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional
 
 import av
 
+from . import cuts, emojis
 from .awake import keep_awake
 from .exporters import Cue
 from .fonts import FONTS_DIR, all_fonts
@@ -35,6 +42,9 @@ ENCODER_PRESET = "medium"
 ASS_FILE = "sous-titres.ass"
 PREVIEW_ASS_FILE = "apercu.ass"  # fichier à part : un aperçu ne gêne pas un export en cours
 FONTS_SUBDIR = "polices"
+EMOJIS_SUBDIR = "emojis"
+MAX_INLINE_GRAPH = 6000  # au-delà (caractères), le graphe est écrit dans un fichier
+VERTICAL = (9, 16)  # format vertical (TikTok, Reels, Shorts) : largeur, hauteur
 # Codecs vidéo que les navigateurs savent lire (pour l'aperçu dans la page).
 BROWSER_CODECS = {"h264", "vp8", "vp9", "av1", "hevc"}
 # Sons que la page sait lire (lecteur des fichiers audio).
@@ -103,6 +113,39 @@ class AudioInfo:
 
     def to_dict(self) -> dict:
         return {"duration": self.duration, "codec": self.codec, "playable": self.browser_playable}
+
+
+@dataclass(frozen=True)
+class Edit:
+    """Retouches de la vidéo créée : recadrage et passages retirés."""
+
+    crop: Optional[tuple[int, int, int, int]] = None  # gauche, haut, largeur, hauteur (pixels de l'original)
+    removed: tuple[tuple[float, float], ...] = ()  # passages retirés (secondes de l'original)
+
+    def output(self, info: "VideoInfo") -> "VideoInfo":
+        """Dimensions et durée de la vidéo créée."""
+        result = replace(info)
+        if self.crop:
+            result.width, result.height = self.crop[2], self.crop[3]
+        if self.removed:
+            result.duration = max(0.0, info.duration - cuts.removed_total(list(self.removed)))
+        return result
+
+    def kept(self, info: "VideoInfo") -> list[tuple[float, float]]:
+        return cuts.kept_spans(list(self.removed), info.duration)
+
+
+def vertical_crop(info: "VideoInfo", position: float = 0.5) -> Optional[tuple[int, int, int, int]]:
+    """Recadrage d'une vidéo plus large que le format vertical (9:16) : toute
+    la hauteur, la largeur du format vertical. `position` : de 0 (bord
+    gauche) à 1 (bord droit). None si la vidéo est déjà verticale (ou plus étroite)."""
+    width = int(info.height * VERTICAL[0] / VERTICAL[1]) // 2 * 2  # nombre pair (encodeurs)
+    height = info.height // 2 * 2
+    if width < 2 or width >= info.width - 1:
+        return None
+    position = min(max(float(position), 0.0), 1.0)
+    x = math.floor((info.width - width) * position + 0.5) // 2 * 2  # (arrondi comme la page)
+    return min(x, info.width - width), 0, width, height
 
 
 def probe_audio(path: Path) -> Optional[AudioInfo]:
@@ -417,8 +460,9 @@ def audio_args(info: VideoInfo, extension: str) -> list[str]:
 
 
 def prepare(work_dir: Path, cues: list[Cue], style: SubtitleStyle, info: VideoInfo,
-            ass_file: str = ASS_FILE) -> None:
-    """Écrit le fichier de sous-titres et les polices dans le dossier de travail."""
+            ass_file: str = ASS_FILE) -> list[emojis.Placement]:
+    """Écrit le fichier de sous-titres, les polices et les images des emojis
+    dans le dossier de travail ; renvoie les emojis à poser sur la vidéo."""
     # Le dossier d'une transcription plus ancienne a pu être vidé pour faire de
     # la place (jobs.py) : il est recréé, le fichier d'origine étant toujours là.
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -429,12 +473,77 @@ def prepare(work_dir: Path, cues: list[Cue], style: SubtitleStyle, info: VideoIn
         target = fonts / font.file
         if not target.exists():
             shutil.copy(FONTS_DIR / font.file, target)
+    placed = emojis.placements(cues, style, info.width, info.height)
+    if placed:
+        folder = work_dir / EMOJIS_SUBDIR
+        folder.mkdir(exist_ok=True)
+        for code in {p.code for p in placed}:
+            target = folder / f"{code}.png"
+            if not target.exists():
+                shutil.copy(emojis.image_path(code), target)
+    return placed
 
 
 def _subtitles_filter(ass_file: str = ASS_FILE) -> str:
     # Chemins relatifs (FFmpeg est lancé dans le dossier de travail) : évite
     # les problèmes de caractères spéciaux dans les chemins Windows.
     return f"ass={ass_file}:fontsdir={FONTS_SUBDIR}"
+
+
+def _crop_filter(crop: Optional[tuple[int, int, int, int]]) -> list[str]:
+    return [f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}"] if crop else []
+
+
+def _picture_graph(first: list[str], ass_file: Optional[str], placed: list[emojis.Placement],
+                   next_input: int = 1, intro: Optional["Intro"] = None,
+                   size: Optional[tuple[int, int]] = None, last: list[str] = ()) -> tuple[list[str], list[str]]:
+    """Graphe de filtres de l'image : `first` (filtres appliqués d'abord :
+    coupe, recadrage…), les sous-titres, les emojis (une entrée par image
+    d'emoji, à partir du numéro `next_input`), puis la miniature au début et
+    `last`. Renvoie (entrées FFmpeg à ajouter, morceaux du graphe) ; l'image
+    finale s'appelle [video]."""
+    chain = [*first, *([_subtitles_filter(ass_file)] if ass_file else [])]
+    graph = [f"[0:v:0]{','.join(chain) or 'null'}[v0]"]
+    inputs: list[str] = []
+    current = "v0"
+    groups: dict[str, list[emojis.Placement]] = {}
+    for placement in placed:
+        groups.setdefault(placement.code, []).append(placement)
+    for code, items in groups.items():
+        index = next_input
+        next_input += 1
+        inputs += ["-i", f"{EMOJIS_SUBDIR}/{code}.png"]
+        sources = [f"[{index}:v]"]
+        if len(items) > 1:  # la même image, posée plusieurs fois
+            sources = [f"[e{index}x{k}]" for k in range(len(items))]
+            graph.append(f"[{index}:v]split={len(items)}" + "".join(sources))
+        for k, (source, item) in enumerate(zip(sources, items)):
+            image, output = f"i{index}x{k}", f"o{index}x{k}"
+            graph.append(f"{source}scale={item.size}:{item.size}[{image}]")
+            graph.append(f"[{current}][{image}]overlay={item.x}:{item.y}:format=auto:"
+                         f"enable='between(t,{item.start:.3f},{item.end:.3f})'[{output}]")
+            current = output
+    if intro is not None:
+        width, height = size or (0, 0)
+        inputs += ["-i", intro.file]
+        # Miniature de l'original recadré : elle remplit l'image, sans être déformée.
+        graph.append(f"[{next_input}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                     f"crop={width}:{height},setsar=1[intro]")
+        graph.append(f"[{current}][intro]overlay=0:0:format=auto:enable='lt(n,{intro.frames})'[vi]")
+        current = "vi"
+    graph.append(f"[{current}]{','.join(last) or 'null'}[video]")
+    return inputs, graph
+
+
+def _graph_args(work_dir: Path, graph: list[str]) -> list[str]:
+    """Option FFmpeg du graphe de filtres : sur la ligne de commande, ou dans
+    un fichier s'il est très long (beaucoup de coupes ou d'emojis)."""
+    text = ";".join(graph)
+    if len(text) <= MAX_INLINE_GRAPH:
+        return ["-filter_complex", text]
+    name = f"filtres-{uuid.uuid4().hex[:8]}.txt"
+    (work_dir / name).write_text(text, encoding="utf-8")
+    return ["-/filter_complex", name]
 
 
 def _creation_flags() -> int:
@@ -447,11 +556,13 @@ def _creation_flags() -> int:
 
 
 def render_frame(input_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
-                 info: VideoInfo, time_s: float, max_height: int = 1280) -> bytes:
-    """Image JPEG de la vidéo au temps `time_s`, avec les sous-titres dessinés par FFmpeg."""
-    prepare(work_dir, cues, style, info, PREVIEW_ASS_FILE)
+                 info: VideoInfo, time_s: float, max_height: int = 1280,
+                 crop: Optional[tuple[int, int, int, int]] = None) -> bytes:
+    """Image JPEG de la vidéo au temps `time_s`, avec les sous-titres (et les
+    emojis) dessinés par FFmpeg ; `crop` : le recadrage de la vidéo créée."""
+    placed = prepare(work_dir, cues, style, Edit(crop).output(info), PREVIEW_ASS_FILE)
     return _grab_frame(input_path, work_dir, info, time_s, PREVIEW_ASS_FILE, max_height,
-                       ["-c:v", "mjpeg", "-q:v", "3"], "L'aperçu n'a pas pu être créé : ")
+                       ["-c:v", "mjpeg", "-q:v", "3"], "L'aperçu n'a pas pu être créé : ", placed, crop)
 
 
 def capture_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: float,
@@ -467,29 +578,34 @@ def capture_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: flo
         return _grab_frame(input_path, work_dir, info, time_s, None, max_height, codec, failure)
     # Un fichier de sous-titres par image : deux demandes en même temps ne se gênent pas.
     ass_file = f"miniature-{uuid.uuid4().hex[:8]}.ass"
-    prepare(work_dir, cues, style, info, ass_file)
+    placed = prepare(work_dir, cues, style, info, ass_file)
     try:
-        return _grab_frame(input_path, work_dir, info, time_s, ass_file, max_height, codec, failure)
+        return _grab_frame(input_path, work_dir, info, time_s, ass_file, max_height, codec, failure, placed)
     finally:
         (work_dir / ass_file).unlink(missing_ok=True)
 
 
 def _grab_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: float, ass_file: Optional[str],
-                max_height: Optional[int], codec: list[str], failure: str) -> bytes:
+                max_height: Optional[int], codec: list[str], failure: str,
+                placed: Optional[list[emojis.Placement]] = None,
+                crop: Optional[tuple[int, int, int, int]] = None) -> bytes:
     time_s = max(0.0, time_s)
     if info.duration > 0:
         time_s = min(time_s, max(info.duration - 0.05, 0.0))
     # Après le saut au temps voulu, l'image a le temps 0 : on lui redonne
     # son vrai temps pour que les sous-titres correspondent.
-    filters = [f"setpts=PTS+{time_s:.3f}/TB"]
-    if ass_file:
-        filters.append(_subtitles_filter(ass_file))
-    if max_height:
-        filters.append(f"scale=-2:'min(ih,{max_height})'")
+    first = [f"setpts=PTS+{time_s:.3f}/TB", *_crop_filter(crop)]
+    last = [f"scale=-2:'min(ih,{max_height})'"] if max_height else []
+    if placed:  # emojis : des images en plus, posées par-dessus
+        inputs, graph = _picture_graph(first, ass_file, placed, last=last)
+        picture = [*inputs, *_graph_args(work_dir, graph), "-map", "[video]"]
+    else:
+        filters = [*first, *([_subtitles_filter(ass_file)] if ass_file else []), *last]
+        picture = ["-vf", ",".join(filters)]
     command = [
         ffmpeg_exe(), "-hide_banner", "-nostdin", "-loglevel", "error",
-        "-ss", f"{time_s:.3f}", "-i", str(input_path),
-        "-frames:v", "1", "-vf", ",".join(filters),
+        "-ss", f"{time_s:.3f}", "-i", str(input_path), *picture,
+        "-frames:v", "1",
         "-f", "image2pipe", *codec, "pipe:1",
     ]
     result = subprocess.run(command, cwd=work_dir, capture_output=True, timeout=60,
@@ -518,34 +634,59 @@ def intro_frame_count(info: VideoInfo, seconds: float) -> int:
     return max(1, round(seconds * fps))
 
 
-def _picture_args(work_dir: Path, info: VideoInfo, intro: Optional[Intro]) -> list[str]:
-    """Image de la vidéo : les sous-titres, et la miniature posée sur les
-    premières images (rien n'est décalé : le son, les sous-titres et le nombre
-    d'images restent ceux de l'original)."""
-    if intro is None or intro.frames <= 0 or not (work_dir / intro.file).exists():
+def _picture_args(work_dir: Path, info: VideoInfo, intro: Optional[Intro],
+                  placed: Optional[list[emojis.Placement]] = None, edit: Optional[Edit] = None) -> list[str]:
+    """Image et son de la vidéo : les sous-titres, les emojis, et la miniature
+    posée sur les premières images (rien n'est décalé : sans coupe, le son,
+    les sous-titres et le nombre d'images restent ceux de l'original).
+    `edit` : recadrage et passages retirés (le son est alors coupé aussi)."""
+    edit = edit or Edit()
+    if intro is not None and (intro.frames <= 0 or not (work_dir / intro.file).exists()):
+        intro = None
+    if intro is None and not placed and not edit.crop and not edit.removed:
         return ["-map", "0:v:0", "-map", "0:a?", "-vf", _subtitles_filter()]
-    graph = (f"[0:v:0]{_subtitles_filter()}[sub];[1:v]scale={info.width}:{info.height},setsar=1[intro];"
-             f"[sub][intro]overlay=0:0:format=auto:enable='lt(n,{intro.frames})'[video]")
-    return ["-i", intro.file, "-filter_complex", graph, "-map", "[video]", "-map", "0:a?"]
+    first = _crop_filter(edit.crop)
+    sound = ["-map", "0:a?"]
+    graph_audio: list[str] = []
+    if edit.removed:
+        kept = edit.kept(info)
+        select, shift = cuts.select_expression(kept), cuts.shift_expression(kept)
+        first = [f"select='{select}'", f"setpts='{shift}'", *first]
+        if info.audio_codecs:  # le son suit les mêmes coupes (premier son seulement)
+            graph_audio = [f"[0:a:0]aselect='{select}',asetpts='{shift}',aresample=async=1:first_pts=0[audio]"]
+            sound = ["-map", "[audio]"]
+        else:
+            sound = []
+    out = edit.output(info)
+    inputs, graph = _picture_graph(first, ASS_FILE, placed or [], intro=intro, size=(out.width, out.height))
+    return [*inputs, *_graph_args(work_dir, graph + graph_audio), "-map", "[video]", *sound]
 
 
 def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
          info: VideoInfo, on_progress: Optional[Callable[[float], None]] = None,
          cancel_event: Optional[threading.Event] = None, hardware: Optional[str] = None,
-         intro: Optional[Intro] = None) -> None:
+         intro: Optional[Intro] = None, edit: Optional[Edit] = None) -> None:
     """Crée la vidéo finale avec les sous-titres incrustés.
 
     `hardware` : encodeur de la carte graphique (clé de HARDWARE_ENCODERS), ou
-    None pour le processeur. `intro` : la miniature à poser sur les premières images."""
-    prepare(work_dir, cues, style, info)
+    None pour le processeur. `intro` : la miniature à poser sur les premières
+    images. `edit` : recadrage et passages retirés ; les sous-titres donnés
+    sont ceux de l'original, ils sont recalés ici."""
+    edit = edit or Edit()
+    out = edit.output(info)
+    cues = cuts.remap_cues(cues, list(edit.removed))
+    placed = prepare(work_dir, cues, style, out)
     extension = output_path.suffix.lower()
-    cap = bitrate_cap(info, source_bitrate(input_path, info))
+    cap = bitrate_cap(out, source_bitrate(input_path, info))
+    sound = audio_args(info, extension)
+    if edit.removed and sound == ["-c:a", "copy"]:  # son coupé : il faut le réencoder
+        sound = ["-c:a", "aac", "-b:a", "320k"]
     command = [
         ffmpeg_exe(), "-hide_banner", "-nostdin", "-y",
         "-i", str(input_path),
-        *_picture_args(work_dir, info, intro),
-        *video_args(info, hardware, cap),
-        *audio_args(info, extension),
+        *_picture_args(work_dir, info, intro, placed, edit),
+        *video_args(out, hardware, cap),
+        *sound,
         "-fps_mode", "passthrough",  # garde exactement les mêmes images
         "-map_metadata", "0",
         "-movflags", "+faststart",
@@ -561,9 +702,9 @@ def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], s
         assert process.stdout is not None
         for raw in process.stdout:
             line = raw.decode("utf-8", "replace").strip()
-            if line.startswith("out_time_us=") and on_progress and info.duration > 0:
+            if line.startswith("out_time_us=") and on_progress and out.duration > 0:
                 try:
-                    done = int(line.split("=", 1)[1]) / 1e6 / info.duration
+                    done = int(line.split("=", 1)[1]) / 1e6 / out.duration
                 except ValueError:
                     continue
                 on_progress(max(0.0, min(done, 1.0)))
@@ -616,11 +757,14 @@ class Render:
         self.hardware_used = False  # la vidéo a bien été encodée par la carte graphique
         self.note = ""  # remarque pour l'utilisateur (carte graphique inutilisable…)
         self.intro: Optional[Intro] = None  # miniature posée sur les premières images
+        self.edit: Optional[Edit] = None  # recadrage et passages retirés
 
     def start(self, input_path: Path, work_dir: Path, cues: list[Cue], style: SubtitleStyle,
-              info: VideoInfo, hardware: Optional[str] = None, intro: Optional[Intro] = None) -> None:
+              info: VideoInfo, hardware: Optional[str] = None, intro: Optional[Intro] = None,
+              edit: Optional[Edit] = None) -> None:
         self.hardware = hardware
         self.intro = intro
+        self.edit = edit
         args = (input_path, work_dir, cues, style, info)
         threading.Thread(target=self._run, args=args, daemon=True).start()
 
@@ -641,7 +785,7 @@ class Render:
                 if self.hardware:
                     try:
                         burn(input_path, self.output_path, work_dir, cues, style, info,
-                             self._update, self.cancel_event, self.hardware, self.intro)
+                             self._update, self.cancel_event, self.hardware, self.intro, self.edit)
                         self.hardware_used = True
                     except VideoError as exc:
                         # Carte graphique indisponible (pilote, autre programme…) :
@@ -652,10 +796,10 @@ class Render:
                         self.progress, self.eta_seconds = 0.0, None
                         self.started_at = time.monotonic()
                         burn(input_path, self.output_path, work_dir, cues, style, info,
-                             self._update, self.cancel_event, intro=self.intro)
+                             self._update, self.cancel_event, intro=self.intro, edit=self.edit)
                 else:
                     burn(input_path, self.output_path, work_dir, cues, style, info,
-                         self._update, self.cancel_event, intro=self.intro)
+                         self._update, self.cancel_event, intro=self.intro, edit=self.edit)
                 self.status = "termine"
             except RenderCancelled:
                 self.status = "annule"

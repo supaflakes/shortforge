@@ -1,0 +1,823 @@
+{
+ "_info": "Emojis proposés pour les sous-titres. Images : Twemoji (CC-BY 4.0), dans static/emojis/. « mots » : les mots (français et anglais) qui font proposer l'emoji automatiquement ; un mot au pluriel (s, x) compte aussi.",
+ "emojis": [
+  {
+   "code": "1f525",
+   "char": "🔥",
+   "mots": [
+    "feu",
+    "chaud",
+    "brûlant",
+    "incroyable",
+    "dingue",
+    "fou",
+    "folle",
+    "fire",
+    "hot",
+    "insane",
+    "crazy",
+    "amazing"
+   ]
+  },
+  {
+   "code": "1f4b0",
+   "char": "💰",
+   "mots": [
+    "argent",
+    "euro",
+    "euros",
+    "dollar",
+    "dollars",
+    "riche",
+    "fortune",
+    "salaire",
+    "gagner",
+    "gagné",
+    "money",
+    "cash",
+    "rich",
+    "salary",
+    "million",
+    "millions"
+   ]
+  },
+  {
+   "code": "1f4b8",
+   "char": "💸",
+   "mots": [
+    "dépenser",
+    "dépense",
+    "dépenses",
+    "payer",
+    "payé",
+    "cher",
+    "chère",
+    "prix",
+    "coût",
+    "spend",
+    "spent",
+    "pay",
+    "paid",
+    "expensive",
+    "price",
+    "cost"
+   ]
+  },
+  {
+   "code": "1f602",
+   "char": "😂",
+   "mots": [
+    "drôle",
+    "rire",
+    "rigoler",
+    "marrant",
+    "mdr",
+    "lol",
+    "funny",
+    "laugh",
+    "haha",
+    "hilarant",
+    "hilarious"
+   ]
+  },
+  {
+   "code": "1f923",
+   "char": "🤣",
+   "mots": [
+    "ptdr",
+    "mort de rire",
+    "lmao",
+    "rofl"
+   ]
+  },
+  {
+   "code": "1f60d",
+   "char": "😍",
+   "mots": [
+    "adore",
+    "magnifique",
+    "sublime",
+    "beau",
+    "belle",
+    "canon",
+    "gorgeous",
+    "beautiful",
+    "adorable"
+   ]
+  },
+  {
+   "code": "2764",
+   "char": "❤️",
+   "mots": [
+    "amour",
+    "aimer",
+    "aime",
+    "cœur",
+    "coeur",
+    "love",
+    "heart",
+    "passion"
+   ]
+  },
+  {
+   "code": "1f44d",
+   "char": "👍",
+   "mots": [
+    "d'accord",
+    "parfait",
+    "super",
+    "génial",
+    "great",
+    "perfect",
+    "nice"
+   ]
+  },
+  {
+   "code": "1f44f",
+   "char": "👏",
+   "mots": [
+    "bravo",
+    "félicitations",
+    "applaudir",
+    "congrats",
+    "congratulations",
+    "applause",
+    "well done"
+   ]
+  },
+  {
+   "code": "1f64f",
+   "char": "🙏",
+   "mots": [
+    "merci",
+    "s'il vous plaît",
+    "svp",
+    "prier",
+    "please",
+    "thanks",
+    "thank",
+    "grateful"
+   ]
+  },
+  {
+   "code": "1f4aa",
+   "char": "💪",
+   "mots": [
+    "fort",
+    "forte",
+    "force",
+    "muscle",
+    "sport",
+    "motivation",
+    "courage",
+    "strong",
+    "strength",
+    "gym",
+    "workout"
+   ]
+  },
+  {
+   "code": "1f680",
+   "char": "🚀",
+   "mots": [
+    "fusée",
+    "décoller",
+    "lancer",
+    "lancement",
+    "croissance",
+    "rocket",
+    "launch",
+    "growth",
+    "boost"
+   ]
+  },
+  {
+   "code": "1f4a1",
+   "char": "💡",
+   "mots": [
+    "idée",
+    "astuce",
+    "conseil",
+    "secret",
+    "comprendre",
+    "idea",
+    "tip",
+    "tips",
+    "trick",
+    "hack",
+    "advice"
+   ]
+  },
+  {
+   "code": "2705",
+   "char": "✅",
+   "mots": [
+    "vrai",
+    "valider",
+    "réussi",
+    "réussir",
+    "true",
+    "success"
+   ]
+  },
+  {
+   "code": "274c",
+   "char": "❌",
+   "mots": [
+    "faux",
+    "jamais",
+    "erreur",
+    "erreurs",
+    "interdit",
+    "false",
+    "never",
+    "wrong",
+    "mistake",
+    "mistakes"
+   ]
+  },
+  {
+   "code": "26a0",
+   "char": "⚠️",
+   "mots": [
+    "attention",
+    "danger",
+    "dangereux",
+    "piège",
+    "warning",
+    "careful",
+    "dangerous",
+    "trap"
+   ]
+  },
+  {
+   "code": "1f914",
+   "char": "🤔",
+   "mots": [
+    "pourquoi",
+    "question",
+    "réfléchir",
+    "penser",
+    "hmm",
+    "why",
+    "think",
+    "wonder"
+   ]
+  },
+  {
+   "code": "1f631",
+   "char": "😱",
+   "mots": [
+    "peur",
+    "choc",
+    "choqué",
+    "horreur",
+    "terrible",
+    "scared",
+    "shock",
+    "shocked",
+    "horror"
+   ]
+  },
+  {
+   "code": "1f62e",
+   "char": "😮",
+   "mots": [
+    "wow",
+    "waouh",
+    "ouah",
+    "surprise",
+    "surpris",
+    "surprised",
+    "omg"
+   ]
+  },
+  {
+   "code": "1f60e",
+   "char": "😎",
+   "mots": [
+    "cool",
+    "classe",
+    "stylé",
+    "facile",
+    "easy",
+    "chill"
+   ]
+  },
+  {
+   "code": "1f973",
+   "char": "🥳",
+   "mots": [
+    "fête",
+    "anniversaire",
+    "célébrer",
+    "party",
+    "birthday",
+    "celebrate"
+   ]
+  },
+  {
+   "code": "1f389",
+   "char": "🎉",
+   "mots": [
+    "victoire",
+    "gagnant",
+    "enfin",
+    "victory",
+    "winner",
+    "finally"
+   ]
+  },
+  {
+   "code": "1f3c6",
+   "char": "🏆",
+   "mots": [
+    "champion",
+    "trophée",
+    "meilleur",
+    "meilleure",
+    "premier",
+    "première",
+    "best",
+    "trophy",
+    "first",
+    "win"
+   ]
+  },
+  {
+   "code": "2b50",
+   "char": "⭐",
+   "mots": [
+    "étoile",
+    "star",
+    "célèbre",
+    "famous",
+    "favori",
+    "favorite"
+   ]
+  },
+  {
+   "code": "2728",
+   "char": "✨",
+   "mots": [
+    "magie",
+    "magique",
+    "nouveau",
+    "nouvelle",
+    "nouveauté",
+    "brillant",
+    "magic",
+    "new",
+    "shiny"
+   ]
+  },
+  {
+   "code": "1f4af",
+   "char": "💯",
+   "mots": [
+    "cent",
+    "100",
+    "totalement",
+    "complètement",
+    "absolument",
+    "exactement",
+    "totally",
+    "absolutely",
+    "exactly"
+   ]
+  },
+  {
+   "code": "1f4c8",
+   "char": "📈",
+   "mots": [
+    "augmenter",
+    "hausse",
+    "progresser",
+    "progrès",
+    "chiffre",
+    "statistiques",
+    "increase",
+    "grow",
+    "growing",
+    "stats"
+   ]
+  },
+  {
+   "code": "1f4c9",
+   "char": "📉",
+   "mots": [
+    "baisse",
+    "baisser",
+    "chute",
+    "perte",
+    "pertes",
+    "decrease",
+    "drop",
+    "loss",
+    "losses"
+   ]
+  },
+  {
+   "code": "23f0",
+   "char": "⏰",
+   "mots": [
+    "heure",
+    "heures",
+    "minute",
+    "minutes",
+    "réveil",
+    "matin",
+    "hour",
+    "hours",
+    "morning",
+    "deadline"
+   ]
+  },
+  {
+   "code": "1f9e0",
+   "char": "🧠",
+   "mots": [
+    "cerveau",
+    "intelligent",
+    "intelligence",
+    "apprendre",
+    "mémoire",
+    "brain",
+    "smart",
+    "learn",
+    "memory"
+   ]
+  },
+  {
+   "code": "1f440",
+   "char": "👀",
+   "mots": [
+    "regarder",
+    "regardez",
+    "regarde",
+    "voyez",
+    "look",
+    "watch"
+   ]
+  },
+  {
+   "code": "1f4a5",
+   "char": "💥",
+   "mots": [
+    "boom",
+    "explosion",
+    "exploser",
+    "impact",
+    "bang"
+   ]
+  },
+  {
+   "code": "26a1",
+   "char": "⚡",
+   "mots": [
+    "rapide",
+    "vite",
+    "énergie",
+    "électrique",
+    "fast",
+    "quick",
+    "energy",
+    "electric"
+   ]
+  },
+  {
+   "code": "1f3af",
+   "char": "🎯",
+   "mots": [
+    "objectif",
+    "objectifs",
+    "cible",
+    "précis",
+    "goal",
+    "goals",
+    "target",
+    "focus"
+   ]
+  },
+  {
+   "code": "1f511",
+   "char": "🔑",
+   "mots": [
+    "clé",
+    "clef",
+    "solution",
+    "key",
+    "unlock"
+   ]
+  },
+  {
+   "code": "1f4f1",
+   "char": "📱",
+   "mots": [
+    "téléphone",
+    "portable",
+    "smartphone",
+    "application",
+    "appli",
+    "phone",
+    "app",
+    "tiktok",
+    "instagram"
+   ]
+  },
+  {
+   "code": "1f4bb",
+   "char": "💻",
+   "mots": [
+    "ordinateur",
+    "ordi",
+    "travail",
+    "internet",
+    "code",
+    "computer",
+    "laptop",
+    "work",
+    "online"
+   ]
+  },
+  {
+   "code": "1f355",
+   "char": "🍕",
+   "mots": [
+    "pizza",
+    "manger",
+    "repas",
+    "faim",
+    "food",
+    "eat",
+    "hungry",
+    "dinner",
+    "lunch"
+   ]
+  },
+  {
+   "code": "2615",
+   "char": "☕",
+   "mots": [
+    "café",
+    "thé",
+    "pause",
+    "coffee",
+    "tea",
+    "break"
+   ]
+  },
+  {
+   "code": "1f30d",
+   "char": "🌍",
+   "mots": [
+    "terre",
+    "planète",
+    "voyage",
+    "voyager",
+    "pays",
+    "world",
+    "earth",
+    "planet",
+    "travel",
+    "country"
+   ]
+  },
+  {
+   "code": "1f3e0",
+   "char": "🏠",
+   "mots": [
+    "maison",
+    "appartement",
+    "immobilier",
+    "home",
+    "house",
+    "apartment"
+   ]
+  },
+  {
+   "code": "1f697",
+   "char": "🚗",
+   "mots": [
+    "voiture",
+    "rouler",
+    "conduire",
+    "route",
+    "car",
+    "drive",
+    "driving",
+    "road"
+   ]
+  },
+  {
+   "code": "2708",
+   "char": "✈️",
+   "mots": [
+    "avion",
+    "vacances",
+    "vol",
+    "aéroport",
+    "plane",
+    "flight",
+    "airport",
+    "holiday",
+    "vacation"
+   ]
+  },
+  {
+   "code": "1f3b5",
+   "char": "🎵",
+   "mots": [
+    "musique",
+    "chanson",
+    "chanter",
+    "music",
+    "song",
+    "sing"
+   ]
+  },
+  {
+   "code": "1f4da",
+   "char": "📚",
+   "mots": [
+    "livre",
+    "lire",
+    "étudier",
+    "école",
+    "cours",
+    "leçon",
+    "book",
+    "read",
+    "study",
+    "school",
+    "lesson"
+   ]
+  },
+  {
+   "code": "1f381",
+   "char": "🎁",
+   "mots": [
+    "cadeau",
+    "offert",
+    "gratuit",
+    "bonus",
+    "concours",
+    "gift",
+    "free",
+    "giveaway",
+    "present"
+   ]
+  },
+  {
+   "code": "1f634",
+   "char": "😴",
+   "mots": [
+    "dormir",
+    "sommeil",
+    "fatigué",
+    "fatiguée",
+    "nuit",
+    "ennui",
+    "sleep",
+    "tired",
+    "night",
+    "boring"
+   ]
+  },
+  {
+   "code": "1f62d",
+   "char": "😭",
+   "mots": [
+    "pleurer",
+    "triste",
+    "tristesse",
+    "malheureusement",
+    "cry",
+    "sad",
+    "unfortunately"
+   ]
+  },
+  {
+   "code": "1f621",
+   "char": "😡",
+   "mots": [
+    "colère",
+    "énervé",
+    "énervée",
+    "furieux",
+    "angry",
+    "mad",
+    "furious"
+   ]
+  },
+  {
+   "code": "1f92f",
+   "char": "🤯",
+   "mots": [
+    "hallucinant",
+    "ouf",
+    "mindblowing",
+    "unbelievable",
+    "incroyablement"
+   ]
+  },
+  {
+   "code": "1f449",
+   "char": "👉",
+   "mots": [
+    "voici",
+    "suivez",
+    "follow"
+   ]
+  },
+  {
+   "code": "1f447",
+   "char": "👇",
+   "mots": [
+    "commentaire",
+    "commentaires",
+    "commentez",
+    "description",
+    "lien",
+    "abonnez",
+    "abonne",
+    "comments",
+    "link",
+    "subscribe"
+   ]
+  },
+  {
+   "code": "1f4ac",
+   "char": "💬",
+   "mots": [
+    "parler",
+    "discuter",
+    "message",
+    "messages",
+    "chat"
+   ]
+  },
+  {
+   "code": "1f514",
+   "char": "🔔",
+   "mots": [
+    "notification",
+    "notifications",
+    "cloche",
+    "rappel",
+    "bell",
+    "reminder"
+   ]
+  },
+  {
+   "code": "1f6d1",
+   "char": "🛑",
+   "mots": [
+    "stop",
+    "arrêter",
+    "arrête",
+    "arrêtez",
+    "stopper",
+    "halt"
+   ]
+  },
+  {
+   "code": "1f91d",
+   "char": "🤝",
+   "mots": [
+    "ensemble",
+    "équipe",
+    "partenaire",
+    "partenariat",
+    "accord",
+    "together",
+    "team",
+    "partner",
+    "deal"
+   ]
+  },
+  {
+   "code": "2753",
+   "char": "❓",
+   "mots": [
+    "mystère",
+    "énigme",
+    "devinette",
+    "mystery",
+    "quiz",
+    "riddle"
+   ]
+  },
+  {
+   "code": "2757",
+   "char": "❗",
+   "mots": [
+    "important",
+    "urgent",
+    "essentiel",
+    "crucial",
+    "essential"
+   ]
+  }
+ ]
+}
