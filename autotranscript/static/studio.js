@@ -1918,6 +1918,12 @@ async function initStudio() {
   $("redo-btn").addEventListener("click", redoEdit);
   $("vs-by-speaker").addEventListener("change", () => setStyle(readStyleControls()));
   $("search-btn").addEventListener("click", openSearch);
+  $("replace-video-btn").addEventListener("click", chooseReplacementVideo);
+  $("replace-video-input").addEventListener("change", (event) => {
+    const file = event.target.files[0];
+    event.target.value = ""; // la même vidéo pourra être choisie à nouveau
+    if (file) replaceVideo({ file });
+  });
   $("search-close").addEventListener("click", closeSearch);
   $("search-prev").addEventListener("click", () => goToMatch(studio.search.current - 1));
   $("search-next").addEventListener("click", () => goToMatch(studio.search.current + 1));
@@ -2092,6 +2098,60 @@ function fitPlayer() {
   $("player").style.height = `${Math.floor(fitted[1])}px`;
 }
 
+// ---------------------------------------------------------------------------
+// Remplacer la vidéo par une nouvelle version du même montage (volume ou
+// couleurs corrigés…) : le texte, les sous-titres, le style et la miniature
+// sont gardés.
+// ---------------------------------------------------------------------------
+
+async function chooseReplacementVideo() {
+  const desktop = desktopApi();
+  if (!desktop || !desktop.choose_file) {
+    $("replace-video-input").click(); // navigateur : fenêtre de choix habituelle
+    return;
+  }
+  try {
+    const chosen = await desktop.choose_file();
+    if (chosen && chosen.path) replaceVideo({ path: chosen.path });
+  } catch (error) {
+    showError(tr("Impossible d'ouvrir le fichier : {message}", { message: error.message }));
+  }
+}
+
+// `choice` : { path } (fichier lu là où il est) ou { file } (envoyé par la page).
+async function replaceVideo(choice, force = false) {
+  const jobId = state.jobId;
+  const button = $("replace-video-btn");
+  button.disabled = true;
+  try {
+    if (studio.saveTimer) await saveCues(); // corrections en attente : enregistrées d'abord
+    const params = new URLSearchParams(choice.path ? { path: choice.path } : { name: choice.file.name });
+    if (force) params.set("force", "1");
+    const response = await fetch(`/api/jobs/${jobId}/replace-video?${params}`, {
+      method: "POST", headers: API_HEADERS, body: choice.file || null,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 409 && data.mismatch) {
+      button.disabled = false;
+      const confirmed = await askConfirm(tr("Cette vidéo n'a pas la même durée"),
+        tr("L'ancienne vidéo dure {old}, la nouvelle {new}. Si des passages ont été coupés ou déplacés, les sous-titres ne tomberont plus au bon moment.",
+          { old: formatSeconds(data.old_duration), new: formatSeconds(data.new_duration) }),
+        tr("Remplacer quand même"));
+      if (confirmed && jobId === state.jobId) await replaceVideo(choice, true);
+      return;
+    }
+    if (!response.ok) throw new Error(data.error ? tr(data.error) : tr("Erreur {status}", { status: response.status }));
+    if (jobId !== state.jobId) return;
+    state.openModule = $("result-card").dataset.module; // on reste dans le même module
+    await pollJob(jobId);
+    showToast(tr("Vidéo remplacée : le texte, les sous-titres et le style sont gardés."));
+  } catch (error) {
+    showError(tr("La vidéo n'a pas pu être remplacée : {message}", { message: error.message }));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function setupStudio(job) {
   resetStudio();
   if (!studio.constants) return;
@@ -2102,7 +2162,7 @@ function setupStudio(job) {
   studio.player = { duration: source.duration, playable: source.playable, kind: info ? "video" : "audio" };
   studio.broken = !source.playable;
   const v = videoEl();
-  if (source.playable) v.src = `/api/jobs/${state.jobId}/media`;
+  if (source.playable) v.src = `/api/jobs/${state.jobId}/media?v=${job.result.media_version || ""}`;
   $("play-btn").disabled = !source.playable;
   $("audio-note").hidden = Boolean(info) || source.playable || !job.result.has_file;
   if (info) {

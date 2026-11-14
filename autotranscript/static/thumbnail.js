@@ -1184,7 +1184,7 @@ function renderStrip() {
   }
   strip.replaceChildren(...thumb.proposals.map((proposal) => {
     const image = el("img", { alt: "", loading: "lazy", draggable: "false",
-      src: `/api/jobs/${thumb.jobId}/thumbnail/frame?time=${proposal.time}&height=192` });
+      src: `/api/jobs/${thumb.jobId}/thumbnail/frame?time=${proposal.time}&height=192&v=${thumb.mediaVersion}` });
     const button = el("button", { type: "button", class: "tb-shot", "data-time": String(proposal.time), "aria-pressed": "false",
       title: tr("Prendre l'image de {time}", { time: formatCueTime(proposal.time) }) },
     image, el("span", { class: "tb-shot-time" }, formatClock(proposal.time)));
@@ -1568,6 +1568,7 @@ function setupThumbnail(job) {
   resetThumbnail();
   thumb.view = state.view;
   thumb.jobId = state.jobId;
+  thumb.mediaVersion = job.result.media_version || ""; // nouvelle version de la vidéo : pas d'ancienne image
   thumb.hasFile = Boolean(job.result.video && job.result.has_file);
   thumb.hasOwn = Boolean(job.result.own_thumbnail);
   thumb.design = job.result.video ? normalizeDesign(job.result.thumbnail) : null;

@@ -267,6 +267,12 @@
           <div class="file-meta" id="result-meta"></div>
         </div>
         <span class="spacer"></span>
+        <button type="button" class="btn raised small video-only" id="replace-video-btn"
+          title="Une nouvelle version du même montage (volume ou couleurs corrigés…) : le texte, les sous-titres, le style et la miniature sont gardés.">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"/></svg>
+          Remplacer la vidéo
+        </button>
+        <input type="file" id="replace-video-input" accept="video/*,.mkv,.mov" hidden>
         <button type="button" class="icon-btn raised" id="search-btn" aria-label="Rechercher dans le texte" title="Rechercher dans le texte (Ctrl+F)">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
         </button>

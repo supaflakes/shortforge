@@ -76,4 +76,15 @@ Object.assign(I18N.en, {
   "Vos corrections de texte et d'horaires seront remplacées par un nouveau découpage (Annuler permet d'y revenir).":
     "Your text and timing corrections will be replaced by a new split (Undo lets you go back).",
   "Recréer": "Rebuild",
+
+  // index.html et studio.js : remplacer la vidéo par une nouvelle version
+  "Remplacer la vidéo": "Replace video",
+  "Une nouvelle version du même montage (volume ou couleurs corrigés…) : le texte, les sous-titres, le style et la miniature sont gardés.":
+    "A new version of the same edit (volume or colors fixed…): the text, subtitles, style and thumbnail are kept.",
+  "Cette vidéo n'a pas la même durée": "This video doesn't have the same length",
+  "L'ancienne vidéo dure {old}, la nouvelle {new}. Si des passages ont été coupés ou déplacés, les sous-titres ne tomberont plus au bon moment.":
+    "The old video lasts {old}, the new one {new}. If parts were cut or moved, the subtitles won't line up anymore.",
+  "Remplacer quand même": "Replace anyway",
+  "Vidéo remplacée : le texte, les sous-titres et le style sont gardés.": "Video replaced: the text, subtitles and style are kept.",
+  "La vidéo n'a pas pu être remplacée : {message}": "The video couldn't be replaced: {message}",
 });

@@ -463,3 +463,55 @@ def test_the_video_can_be_transcribed_later_in_the_same_project(client, tmp_path
     response = client.post(f"/api/jobs/{job_id}/transcribe", params={"model": "large-v3-turbo"}, headers=HEADERS)
     assert response.status_code == 400 and "déjà transcrite" in response.json()["error"]
     server.jobs.discard(server.jobs.get(job_id))
+
+
+def test_the_video_can_be_replaced_by_a_new_version_of_the_same_edit(client, tmp_path):
+    clip = make_clip(tmp_path / "clip.mp4")
+    job_id = client.post("/api/projects", params={"path": str(clip)}, headers=HEADERS).json()["id"]
+    job = server.jobs.get(job_id)
+    job.transcribed = True
+    words = [Word(0.2, 0.6, "Bonjour"), Word(0.7, 1.2, "tout")]
+    job.transcript = Transcript("clip.mp4", "fr", 2.0, "Test", words)
+    cues = [{"start": 0.2, "end": 1.2, "text": "BONJOUR TOUT LE MONDE"}]
+    assert client.put(f"/api/jobs/{job_id}/cues", json={"cues": cues, "style": {}}, headers=HEADERS).status_code == 200
+    job.thumbnail = {"time": 1.0}
+    job.proposals = [{"time": 0.5}]
+    before = client.get(f"/api/jobs/{job_id}").json()["result"]["media_version"]
+
+    # Nouvelle version (autre fichier, autre nom), lue là où elle est : le travail est gardé.
+    louder = make_clip(tmp_path / "clip plus fort.mp4")
+    response = client.post(f"/api/jobs/{job_id}/replace-video", params={"path": str(louder)}, headers=HEADERS)
+    assert response.json() == {"id": job_id}
+    result = client.get(f"/api/jobs/{job_id}").json()["result"]
+    assert result["source_path"] == str(louder) and result["has_file"]
+    assert result["cues"][0]["text"] == "BONJOUR TOUT LE MONDE" and result["word_count"] == 2
+    assert result["thumbnail"] == {"time": 1.0} and result["peaks"]
+    assert result["media_version"] and result["media_version"] != before
+    assert job.proposals is None  # images de la miniature : reprises dans la nouvelle vidéo
+    assert history.load(job_id)["source_path"] == str(louder)  # retrouvée à la prochaine ouverture
+
+    # Durée différente : refusé, sauf si l'utilisateur confirme.
+    longer = make_clip(tmp_path / "plus longue.mp4", seconds=4.0)
+    response = client.post(f"/api/jobs/{job_id}/replace-video", params={"path": str(longer)}, headers=HEADERS)
+    assert response.status_code == 409 and response.json()["mismatch"]
+    assert response.json()["new_duration"] == pytest.approx(4.0, abs=0.2)
+    assert server.jobs.get(job_id).input_path == louder
+    response = client.post(f"/api/jobs/{job_id}/replace-video", params={"path": str(longer), "force": "1"},
+                           headers=HEADERS)
+    assert response.status_code == 200 and server.jobs.get(job_id).input_path == longer
+
+    # Envoyée par la page (navigateur) : copiée dans le dossier de travail.
+    response = client.post(f"/api/jobs/{job_id}/replace-video", params={"name": "v2.mp4", "force": "1"},
+                           content=clip.read_bytes(), headers=HEADERS)
+    assert response.status_code == 200
+    assert job.source_path is None and job.input_path.parent == job.work_dir and job.input_path.exists()
+    assert client.get(f"/api/jobs/{job_id}/media").status_code == 200
+
+    # Pas une vidéo : refusé clairement, le projet ne change pas.
+    sound = tmp_path / "son.wav"
+    subprocess.run([video.ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                    "-i", "sine=duration=2", str(sound)], check=True)
+    response = client.post(f"/api/jobs/{job_id}/replace-video", params={"path": str(sound)}, headers=HEADERS)
+    assert response.status_code == 400 and "pas une vidéo" in response.json()["error"]
+    assert job.input_path.exists()
+    server.jobs.discard(server.jobs.get(job_id))
