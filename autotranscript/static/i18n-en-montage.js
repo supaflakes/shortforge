@@ -104,6 +104,27 @@ Object.assign(I18N.en, {
   "Une image PNG (fond transparent de préférence), JPG ou WebP, gardée pour vos prochaines vidéos.":
     "A PNG (preferably with a transparent background), JPG or WebP image, kept for your next videos.",
 
+  // Traitement en série
+  "Crée la vidéo sous-titrée de chaque vidéo transcrite de la file, l'une après l'autre, avec le style et les réglages actuels du module Sous-titres. Elles sont enregistrées à côté des fichiers d'origine.":
+    "Creates the subtitled video for each transcribed video in the queue, one after the other, with the current style and settings of the Subtitles module. They are saved next to the original files.",
+  "Créer toutes les vidéos": "Create all the videos",
+  "Ouvrir le dossier": "Open the folder",
+  "Les vidéos horizontales passent au format vertical.": "Landscape videos are switched to the vertical format.",
+  "Créer la vidéo de {n} fichier ?": "Create the video for {n} file?",
+  "Créer les vidéos de {n} fichiers ?": "Create the videos for {n} files?",
+  "Chaque vidéo de la file est créée avec le style et les réglages actuels du module Sous-titres (découpage, coupe des blancs, son, logo, musique…), puis enregistrée à côté du fichier d'origine. Un projet dont vous avez déjà corrigé les sous-titres garde ses corrections.":
+    "Each video in the queue is created with the current style and settings of the Subtitles module (splitting, silence cutting, sound, logo, music…), then saved next to the original file. A project whose subtitles you already corrected keeps its corrections.",
+  "Créer les vidéos": "Create the videos",
+  "Vidéos créées": "Videos created",
+  "{n} vidéo créée": "{n} video created",
+  "{n} vidéos créées": "{n} videos created",
+  "Création des vidéos : {done} sur {total}": "Creating the videos: {done} of {total}",
+  "(à côté des fichiers d'origine)": "(next to the original files)",
+  "(ouvrez chaque projet pour l'enregistrer)": "(open each project to save it)",
+  "Des vidéos sont déjà en cours de création.": "Videos are already being created.",
+  "Aucune vidéo transcrite dans la file d'attente.": "No transcribed video in the queue.",
+  "La vidéo n'a pas pu être créée.": "The video couldn't be created.",
+
   // Nouvelle version
   "Nouvelle version {version} disponible : la télécharger": "New version {version} available: download it",
 

@@ -1688,3 +1688,5 @@ html.maximized .resize-edges { display: none; }
   font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap;
 }
 .update-link:hover { filter: brightness(1.1); }
+.batch-status { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--active); font-size: 13px; }
+.batch-status[hidden] { display: none; }

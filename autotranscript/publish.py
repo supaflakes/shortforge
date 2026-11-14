@@ -22,6 +22,7 @@ TITLES = 5
 MAX_DESCRIPTION = 220
 HASHTAGS = 6
 MIN_LETTERS = 4
+GREETING_WORDS = 12  # une première phrase de salutation plus courte que ça est sautée dans la description
 # Mots courants (français et anglais), jamais proposés comme mots-dièse.
 STOP_WORDS = set("""
     alors après assez aucun aussi autre autres avant avec avoir beaucoup bien bon cela celle celui cette
@@ -81,7 +82,7 @@ def description(words: list[Word], limit: int = MAX_DESCRIPTION) -> str:
     """Les premières phrases de la vidéo (sans le « bonjour »), en `limit` caractères au plus."""
     parts: list[str] = []
     for sentence in _sentences(words):
-        if not parts and re.sub(r"\W", "", sentence[0].text.casefold()) in GREETINGS and len(sentence) <= 6:
+        if not parts and re.sub(r"\W", "", sentence[0].text.casefold()) in GREETINGS and len(sentence) <= GREETING_WORDS:
             continue
         text = re.sub(r"\s+", " ", " ".join(w.text for w in sentence)).strip()
         if not text:

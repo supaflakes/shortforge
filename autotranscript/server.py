@@ -7,6 +7,8 @@ depuis Internet ou depuis le réseau local.
 from __future__ import annotations
 
 import contextlib
+import os
+import shutil
 import subprocess
 import threading
 import traceback
@@ -1279,6 +1281,141 @@ async def render_file(request: Request) -> Response:
 
 
 # --------------------------------------------------------------------------
+# Traitement en série : les vidéos de la file d'attente créées l'une après
+# l'autre, avec le même style et les mêmes réglages
+# --------------------------------------------------------------------------
+
+
+class Batch:
+    """Une série de vidéos en cours de création (une seule série à la fois)."""
+
+    def __init__(self) -> None:
+        self.items: list[dict] = []  # {"id", "name", "status", "path", "error"} pour chaque vidéo
+        self.renders: dict[str, video.Render] = {}
+        self.running = False
+        self.cancel_event = threading.Event()
+
+    def to_dict(self) -> dict:
+        items = []
+        for item in self.items:
+            render = self.renders.get(item["id"])
+            progress = render.progress if render is not None and item["status"] == "en_cours" else 0.0
+            items.append({**item, "progress": 1.0 if item["status"] == "termine" else progress})
+        return {"running": self.running, "items": items}
+
+
+batch = Batch()
+
+
+def _free_path(folder: Path, name: str) -> Path:
+    """Un nom de fichier libre dans `folder` : « nom (2).mp4 » si « nom.mp4 » existe déjà."""
+    target = folder / name
+    number = 2
+    while target.exists():
+        target = folder / f"{Path(name).stem} ({number}){Path(name).suffix}"
+        number += 1
+    return target
+
+
+def _batch_one(job: Job, item: dict, body: dict, style: SubtitleStyle, options: ExportOptions,
+               hardware: bool, lang: str) -> None:
+    """Crée la vidéo d'un projet de la série, puis la range à côté du fichier d'origine."""
+    cues = job.cues or build_cues(job.transcript, options, measure_for(style), max_text_width(style),
+                                  style.max_lines, subtitles.highlight_extra(style))
+    edit = _edit(body, job, cues)
+    profile = video.hardware_encoder(None, video.output_codec(job.video) == "hevc") if hardware else None
+    if job.render is not None:
+        job.render.cancel_event.set()
+        job.render.output_path.unlink(missing_ok=True)
+    render = video.Render(job.work_dir / video.output_name(job.source_name, job.video, lang, subtitles=bool(cues)))
+    render.hardware, render.edit = profile, edit
+    job.render = batch.renders[job.id] = render
+    if batch.cancel_event.is_set():
+        render.cancel_event.set()
+    render._run(job.input_path, job.work_dir, cues, style, job.video)  # (attend la fin de la création)
+    if render.status == "annule":
+        item["status"] = "annule"
+    elif render.status != "termine":
+        item["status"], item["error"] = "erreur", render.error or "La vidéo n'a pas pu être créée."
+    else:
+        if job.source_path is not None:  # rangée à côté du fichier d'origine, sans rien écraser
+            target = _free_path(job.source_path.parent, render.output_path.name)
+            temporary = target.with_name(target.name + ".part")
+            try:
+                shutil.copyfile(render.output_path, temporary)
+                os.replace(temporary, target)
+                item["path"] = str(target)
+            except OSError as exc:  # dossier en lecture seule, disque plein… : elle reste dans le projet
+                temporary.unlink(missing_ok=True)
+                print(f"La vidéo n'a pas pu être rangée à côté de l'original : {exc}")
+        item["status"] = "termine"
+
+
+def _batch_run(targets: list[Job], body: dict, style: SubtitleStyle, options: ExportOptions,
+               hardware: bool, lang: str) -> None:
+    try:
+        for job, item in zip(targets, batch.items):
+            if batch.cancel_event.is_set():
+                item["status"] = "annule"
+                continue
+            item["status"] = "en_cours"
+            try:
+                _batch_one(job, item, body, style, options, hardware, lang)
+            except Exception as exc:  # réglages invalides pour cette vidéo, fichier disparu…
+                traceback.print_exc()
+                item["status"], item["error"] = "erreur", f"Une erreur inattendue s'est produite : {exc}"
+    finally:
+        batch.running = False
+
+
+def _batch_targets() -> list[Job]:
+    """Les vidéos transcrites de la file d'attente, dont le fichier est toujours là."""
+    return [job for job in jobs.queue()
+            if job.status == "termine" and job.transcribed and job.video is not None
+            and job.transcript is not None and job.transcript.words and job.input_path.exists()]
+
+
+async def start_batch(request: Request) -> Response:
+    """Crée la vidéo de chaque vidéo transcrite de la file d'attente, avec le
+    style (« style »), le découpage (« cutting ») et les retouches envoyés
+    (comme pour une seule vidéo, sans extrait ni coupe à la main)."""
+    if batch.running:
+        return _error("Des vidéos sont déjà en cours de création.", 409)
+    try:
+        body = await request.json()
+        style = SubtitleStyle.from_dict(body.get("style"))
+        cutting = body.get("cutting") if isinstance(body.get("cutting"), dict) else {}
+        options = _export_options({**cutting, "uppercase": False, "max_chars": 0})
+        settings = body.get("cuts") if isinstance(body.get("cuts"), dict) else {}
+        body = {**body, "cuts": {"silence": settings.get("silence", 0), "fillers": settings.get("fillers") is True}}
+        _cut_settings(body["cuts"])
+    except (ValueError, TypeError, AttributeError) as exc:
+        return _error(f"Réglages invalides : {exc}")
+    targets = _batch_targets()
+    if not targets:
+        return _error("Aucune vidéo transcrite dans la file d'attente.")
+    batch.items = [{"id": job.id, "name": job.source_name, "status": "en_attente", "path": "", "error": ""}
+                   for job in targets]
+    batch.renders = {}
+    batch.cancel_event = threading.Event()
+    batch.running = True
+    args = (targets, body, style, options, bool(body.get("hardware", False)), _lang(request))
+    threading.Thread(target=_batch_run, args=args, daemon=True).start()
+    return JSONResponse(batch.to_dict())
+
+
+async def batch_status(request: Request) -> Response:
+    return JSONResponse({**batch.to_dict(), "ready": len(_batch_targets())})
+
+
+async def cancel_batch(request: Request) -> Response:
+    batch.cancel_event.set()
+    for render in list(batch.renders.values()):
+        render.cancel_event.set()
+    return JSONResponse({"ok": True})
+
+
+# --------------------------------------------------------------------------
 # Miniature : image de la vidéo, styles, titres et images proposés
 # --------------------------------------------------------------------------
 
@@ -1611,6 +1748,9 @@ routes = [
     Route("/api/montage/{kind}", asset_file, methods=["GET"]),
     Route("/api/montage/{kind}", delete_asset, methods=["DELETE"]),
     Route("/api/update", update_check),
+    Route("/api/batch", start_batch, methods=["POST"]),
+    Route("/api/batch", batch_status, methods=["GET"]),
+    Route("/api/batch/cancel", cancel_batch, methods=["POST"]),
     Route("/api/subtitle-styles", list_subtitle_styles, methods=["GET"]),
     Route("/api/subtitle-styles", save_subtitle_style, methods=["POST"]),
     Route("/api/subtitle-styles/{style_id}", delete_subtitle_style, methods=["DELETE"]),

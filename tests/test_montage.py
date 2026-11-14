@@ -200,3 +200,234 @@ def test_exact_frame_shows_zoom_logo_and_progress(tmp_path):
     assert np.where(blue)[1].max() == pytest.approx(320, abs=6)
     green = (image[..., 1] > 180) & (image[..., 0] < 80) & (image[..., 2] < 80)
     assert np.where(green)[1].min() == pytest.approx(26, abs=3)
+
+
+# --------------------------------------------------------------------------
+# Meilleurs passages, texte de publication, suivi du visage, nouvelle version
+# --------------------------------------------------------------------------
+
+from autotranscript import faces, keywords, montage, passages, publish, server, updates  # noqa: E402
+from autotranscript.transcript import Transcript, Word  # noqa: E402
+
+TEXT = """Bonjour à tous et bienvenue sur la chaîne.
+Pourquoi 90 % des vidéos courtes ne décollent jamais ? La réponse tient en un mot : l'accroche.
+Si vous ne captez pas l'attention en 3 secondes, c'est fini. Voici le secret que Marie m'a appris à Paris.
+Commencez toujours par une question. Ensuite, coupez tous les blancs, et ajoutez des sous-titres.
+Et donc on a testé cette méthode sur 50 vidéos. Le résultat est incroyable : deux fois plus de vues !
+Mais attention, il y a une erreur que tout le monde fait. Les gens publient au mauvais moment de la journée.
+Vous voulez connaître la meilleure heure ? Regardez vos statistiques, et publiez quand votre audience est en ligne.
+Dernier conseil, restez régulier. Une vidéo par jour pendant 30 jours change tout. Merci et à bientôt."""
+
+
+def spoken(text=TEXT) -> list[Word]:
+    words, t = [], 0.5
+    for line in text.split("\n"):
+        for w in line.split():
+            length = 0.16 + 0.03 * len(w)
+            words.append(Word(round(t, 2), round(t + length, 2), w))
+            t += length + 0.06 + (0.5 if w[-1] in ".?!:" else 0)
+        t += 1.2
+    return words
+
+
+def test_best_passages_start_on_a_hook_and_do_not_overlap():
+    words = spoken()
+    duration = words[-1].end + 1
+    found = passages.propose(words, duration, min_seconds=12, max_seconds=30)
+    assert len(found) >= 2 and found[0]["score"] == 100
+    assert found[0]["title"].startswith("Pourquoi 90 %")  # une question avec un chiffre : la meilleure accroche
+    assert not any(p["title"].startswith(("Bonjour", "Et donc")) for p in found)
+    ordered = sorted(found, key=lambda p: p["start"])
+    assert all(a["end"] <= b["start"] + 0.5 for a, b in zip(ordered, ordered[1:]))
+    assert all(12 <= p["end"] - p["start"] <= 31 for p in found)
+    assert passages.propose(words[:30], 20.0) == []  # vidéo courte : rien à proposer
+
+
+def test_publish_text_is_made_from_the_words():
+    result = publish.suggest(spoken(), lexicon=["accroche"])
+    assert result["titles"] and len(result["description"]) <= publish.MAX_DESCRIPTION + 1
+    assert not result["description"].startswith("Bonjour")
+    assert "#vidéos" in result["hashtags"] and "#marie" in result["hashtags"] and "#paris" in result["hashtags"]
+    assert "#accroche" in result["hashtags"]  # un mot du lexique, même dit une seule fois
+    assert all(tag.startswith("#") and " " not in tag for tag in result["hashtags"])
+    assert publish.hashtag("Marie-Claire") == "#marieclaire"
+    assert publish.suggest([]) == {"titles": [], "description": "", "hashtags": []}
+
+
+def test_zooms_are_suggested_on_strong_moments_and_spaced():
+    cues = [Cue(i * 1.5, i * 1.5 + 1.2, text, [CueWord(i * 1.5, i * 1.5 + 1.2, text)])
+            for i, text in enumerate(["salut", "50 vidéos", "3 idées", "bla", "bla", "vraiment ?", "fin"])]
+    assert keywords.suggest_zooms(cues) == [1, 5]  # « 3 idées » est trop près du zoom précédent
+    cues[1].zoom = True
+    assert keywords.suggest_zooms(cues) == [5]
+
+
+def test_the_frame_follows_the_face_like_a_camera_operator():
+    still = [(t * 0.5, 0.5 + (0.01 if t % 2 else -0.01)) for t in range(20)]
+    assert faces.camera_path(still, 0.32) == [(0.0, pytest.approx(0.5, abs=0.02))]  # petits mouvements : le cadre ne bouge pas
+    moving = [(t * 0.5, 0.3) for t in range(8)] + [(4 + t * 0.5, 0.6) for t in range(8)]
+    path = faces.camera_path(moving, 0.32)
+    assert path[0] == (0.0, 0.3) and path[-1][1] == pytest.approx(0.6) and len(path) == 3
+    assert path[-1][0] - path[-2][0] == pytest.approx(faces.MOVE_SECONDS)  # un glissement, pas un saut
+    jump = [(0.0, 0.2), (0.5, 0.2), (1.0, 0.8), (1.5, 0.8), (2.0, 0.8)]
+    path = faces.camera_path(jump, 0.32)
+    assert path[-1][0] - path[-2][0] == pytest.approx(faces.JUMP_SECONDS)  # changement de plan
+    assert faces.camera_path([(0.0, None), (0.5, None)], 0.32) == []
+    with_gaps = [(0.0, None), (0.5, 0.4), (1.0, None), (1.5, 0.4)]
+    assert faces.camera_path(with_gaps, 0.32) == [(0.0, 0.4)]
+    assert faces.to_positions([(0.0, 0.16), (1.0, 0.5), (2.0, 0.84)], 0.32) == [(0.0, 0.0), (1.0, 0.5), (2.0, 1.0)]
+
+
+def test_the_followed_face_stays_the_same_person():
+    left, right = (0.1, 0.3, 0.22, 0.6, 0.99), (0.6, 0.2, 0.8, 0.6, 0.99)  # celui de droite est plus grand
+    assert faces.main_face([left, right]) == pytest.approx(0.7)
+    assert faces.main_face([left, right], previous=0.7) == pytest.approx(0.7)
+    assert faces.main_face([left, right], previous=0.18) == pytest.approx(0.16)  # déjà suivi : on le garde
+    tiny = (0.1, 0.3, 0.12, 0.33, 0.99)
+    assert faces.main_face([tiny, right], previous=0.11) == pytest.approx(0.7)  # devenu trop petit
+    assert faces.main_face([]) is None
+
+
+def test_face_detection_model_runs():
+    assert faces.detect(np.zeros((faces.MODEL_SIZE[1], faces.MODEL_SIZE[0], 3), dtype=np.uint8)) == []
+
+
+def test_new_version_is_compared_properly():
+    assert updates.parse("v4.2.0") == (4, 2, 0) and updates.parse("bêta") == ()
+    assert updates.newer("4.10.0", "4.9.3") and updates.newer("v5", "4.9")
+    assert not updates.newer("4.1", "4.1.0") and not updates.newer("4.0.9", "4.1.0") and not updates.newer("", "4.1.0")
+
+
+def test_music_formats_are_recognised():
+    assert montage.music_extension(b"ID3\x04\x00\x00\x00\x00\x00\x00") == "mp3"
+    assert montage.music_extension(b"RIFF\x00\x00\x00\x00WAVEfmt ") == "wav"
+    assert montage.music_extension(b"\x00\x00\x00\x20ftypM4A ") == "m4a"
+    assert montage.music_extension(b"fLaC\x00\x00") == "flac" and montage.music_extension(b"OggS\x00") == "ogg"
+    assert montage.music_extension(b"du texte") == ""
+
+
+# --------------------------------------------------------------------------
+# Serveur
+# --------------------------------------------------------------------------
+
+from starlette.testclient import TestClient  # noqa: E402
+
+HEADERS = {"X-Auto-Transcript": "1"}
+
+
+@pytest.fixture
+def client():
+    with TestClient(server.app, base_url="http://127.0.0.1") as client:
+        yield client
+
+
+@pytest.fixture
+def video_job(tmp_path):
+    from autotranscript.jobs import Job, JobOptions
+
+    clip = make_clip(tmp_path / "Ma vidéo.mp4", seconds=8.0)
+    job = Job("Ma vidéo.mp4", JobOptions(model_id="base"), source_path=clip)
+    words = [Word(0.5 + i * 0.5, 0.9 + i * 0.5, t) for i, t in enumerate("Voici 3 idées pour vos vidéos courtes aujourd'hui".split())]
+    job.transcript = Transcript("Ma vidéo.mp4", "fr", 8.0, "Test", words)
+    job.video = video.probe(clip)
+    job.status = "termine"
+    server.jobs._jobs[job.id] = job
+    yield job
+    server.jobs.discard(job)
+
+
+def test_cuts_include_manual_cuts_and_the_excerpt(client, video_job):
+    url = f"/api/jobs/{video_job.id}/cuts"
+    data = client.post(url, json={"silence": 0, "manual": [[2.0, 3.0]], "trim": [1.0, 6.0]}, headers=HEADERS).json()
+    assert data["removed"] == [[0.0, 1.0], [2.0, 3.0], [6.0, 8.0]] and data["trim"] == [1.0, 6.0]
+    assert data["removed_total"] == pytest.approx(4.0)
+    assert client.post(url, json={"manual": [["x", 1]]}, headers=HEADERS).status_code == 400
+    assert client.post(url, json={"trim": [0, 8]}, headers=HEADERS).json()["trim"] is None
+
+
+def test_passages_publish_track_and_update_endpoints(client, video_job, monkeypatch):
+    assert client.get(f"/api/jobs/{video_job.id}/passages").json()["passages"] == []  # vidéo courte
+    text = client.post(f"/api/jobs/{video_job.id}/publish", json={"trim": [0.4, 2.2]}, headers=HEADERS).json()
+    assert set(text) == {"titles", "description", "hashtags"} and text["description"] == "Voici 3 idées"
+    # Pas de visage dans cette vidéo : le suivi renvoie une liste vide (et n'est calculé qu'une fois).
+    calls = []
+    follow = faces.follow
+    monkeypatch.setattr(faces, "follow", lambda *args, **more: calls.append(args) or follow(*args, **more))
+    for _ in range(2):
+        assert client.post(f"/api/jobs/{video_job.id}/track", json={}, headers=HEADERS).json() == {"track": []}
+    assert len(calls) == 1
+    assert client.get("/api/update").json()["available"] is False
+    constants = client.get("/api/fonts").json()["constants"]
+    assert constants["zoom_scale"] == video.ZOOM_SCALE and constants["slide_ms"] == subtitles.SLIDE_MS
+    zooms = client.post(f"/api/jobs/{video_job.id}/suggest", headers=HEADERS,
+                        json={"kind": "zooms", "cues": [{"start": 0.5, "end": 2.0, "text": "Voici 3 idées"}]}).json()
+    assert zooms == {"zooms": [0]}
+
+
+def test_logo_and_music_are_kept_for_the_next_videos(client, tmp_path):
+    assert client.get("/api/montage").json() == {"logo": None, "music": None}
+    ffmpeg("-f", "lavfi", "-i", "color=c=0x00ff00:size=80x40", "-frames:v", "1", str(tmp_path / "logo.png"))
+    ffmpeg("-f", "lavfi", "-i", "sine=frequency=220:duration=1", str(tmp_path / "air.mp3"))
+    state = client.put("/api/montage/logo?name=logo.png", content=(tmp_path / "logo.png").read_bytes(), headers=HEADERS).json()
+    assert state["logo"]["name"] == "logo.png" and state["music"] is None
+    assert client.put("/api/montage/logo", content=b"pas une image", headers=HEADERS).status_code == 400
+    state = client.put("/api/montage/music?name=air.mp3", content=(tmp_path / "air.mp3").read_bytes(), headers=HEADERS).json()
+    assert state["music"]["name"] == "air.mp3" and montage.asset_path("music").suffix == ".mp3"
+    assert client.put("/api/montage/music", content=b"ID3 mais pas de musique", headers=HEADERS).status_code == 400
+    assert montage.asset_path("music") is None  # le fichier illisible n'est pas gardé
+    assert client.get("/api/montage/logo").headers["content-type"] == "image/png"
+    assert client.put("/api/montage/autre", content=b"x", headers=HEADERS).status_code == 404
+    assert client.delete("/api/montage/logo", headers=HEADERS).json()["logo"] is None
+    assert client.get("/api/montage/logo").status_code == 404
+
+
+def wait_for(condition, seconds=60.0):
+    import time
+
+    limit = time.monotonic() + seconds
+    while time.monotonic() < limit:
+        if condition():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_render_with_the_whole_montage(client, video_job, tmp_path):
+    ffmpeg("-f", "lavfi", "-i", "color=c=0x00ff00:size=80x40", "-frames:v", "1", str(tmp_path / "logo.png"))
+    client.put("/api/montage/logo?name=logo.png", content=(tmp_path / "logo.png").read_bytes(), headers=HEADERS)
+    body = {
+        "cues": [{"start": 0.5, "end": 2.0, "text": "Voici 3 idées", "zoom": True}], "style": {},
+        "crop": {"position": 0.5, "follow": True}, "cuts": {"silence": 0, "manual": [[3.0, 4.0]], "trim": [0.0, 6.0]},
+        "sound": {"normalize": True, "denoise": True}, "progress": True, "logo": {"corner": "bl", "size": 0.3},
+        "music": {"volume": 0.3},  # aucune musique gardée : ignorée
+    }
+    frame = client.post(f"/api/jobs/{video_job.id}/frame", json={**body, "time": 1.0}, headers=HEADERS)
+    assert frame.status_code == 200 and decode(frame.content).shape[:2] == (360, 202)
+    assert client.post(f"/api/jobs/{video_job.id}/render", json=body, headers=HEADERS).status_code == 200
+    assert wait_for(lambda: video_job.render.status not in ("en_attente", "en_cours"))
+    assert video_job.render.status == "termine", video_job.render.error
+    result = video.probe(video_job.render.output_path)
+    assert (result.width, result.height) == (202, 360) and result.duration == pytest.approx(5.0, abs=0.2)
+    assert video_job.render.edit.zooms == ((0.5, 2.0),) and video_job.render.edit.logo.corner == "bl"
+    assert video_job.render.edit.music is None and video_job.render.edit.track == ()  # pas de visage : cadrage fixe
+
+
+def test_batch_creates_the_videos_of_the_queue(client, video_job):
+    assert client.post("/api/batch", json={"style": {}}, headers=HEADERS).status_code == 400  # file vide
+    video_job.queued = True
+    body = {"style": {"font": "anton"}, "cutting": {"words_per_subtitle": 2}, "crop": {"position": 0.5},
+            "cuts": {"silence": 0, "manual": [[0, 7]], "trim": [1, 2]}, "progress": True}
+    started = client.post("/api/batch", json=body, headers=HEADERS).json()
+    assert started["running"] and [item["name"] for item in started["items"]] == ["Ma vidéo.mp4"]
+    assert client.post("/api/batch", json=body, headers=HEADERS).status_code == 409  # une série à la fois
+    assert wait_for(lambda: not server.batch.running)
+    item = client.get("/api/batch").json()["items"][0]
+    assert item["status"] == "termine" and item["progress"] == 1.0, item
+    created = Path(item["path"])
+    assert created.parent == video_job.source_path.parent and created.name == "Ma vidéo - sous-titres.mp4"
+    result = video.probe(created)
+    assert result.width == 202 and result.duration == pytest.approx(8.0, abs=0.2)  # ni extrait ni coupe à la main
+    # Une deuxième série n'écrase pas la première vidéo.
+    client.post("/api/batch", json=body, headers=HEADERS)
+    assert wait_for(lambda: not server.batch.running)
+    assert Path(client.get("/api/batch").json()["items"][0]["path"]).name == "Ma vidéo - sous-titres (2).mp4"

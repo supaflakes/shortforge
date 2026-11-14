@@ -1438,6 +1438,7 @@ function renderQueue() {
     ? trn(waiting, "{n} à faire", "{n} à faire") + (done ? ` · ${trn(done, "{n} terminée", "{n} terminées")}` : "")
     : trn(done, "{n} terminée", "{n} terminées");
   $("queue-clear").hidden = !jobs.some((job) => !["en_attente", "en_cours"].includes(job.status));
+  renderBatchButton(); // « Créer toutes les vidéos » (montage.js)
   const list = $("queue-list");
   const existing = new Map([...list.querySelectorAll("li[data-job]")].map((item) => [item.dataset.job, item]));
   const items = [...jobs.map((job) => queueItem(job, existing.get(job.id))), ...sending.map(sendingItem)];

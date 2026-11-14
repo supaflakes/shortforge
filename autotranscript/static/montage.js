@@ -547,6 +547,107 @@ async function openPublish() {
   }
 }
 
+// --- Traitement en série : toutes les vidéos de la file d'attente -------------------
+
+const batchState = { running: false, items: [], timer: null, shown: false };
+
+// Vidéos transcrites de la file d'attente, dont on peut créer la vidéo.
+const batchReady = () => state.queue.filter((job) => job.status === "termine" && job.kind === "video" && job.word_count);
+
+function renderBatchButton() {
+  $("batch-btn").hidden = !studio.style || batchState.running || queueBusy() || !batchReady().length;
+}
+
+async function startBatch() {
+  const count = batchReady().length;
+  if (!count || !studio.style) return;
+  const vertical = studio.crop.enabled ? ` ${tr("Les vidéos horizontales passent au format vertical.")}` : "";
+  if (!(await askConfirm(trn(count, "Créer la vidéo de {n} fichier ?", "Créer les vidéos de {n} fichiers ?"),
+    tr("Chaque vidéo de la file est créée avec le style et les réglages actuels du module Sous-titres (découpage, coupe des blancs, son, logo, musique…), puis enregistrée à côté du fichier d'origine. Un projet dont vous avez déjà corrigé les sous-titres garde ses corrections.")
+      + vertical, tr("Créer les vidéos")))) return;
+  prepareNotifications();
+  const body = {
+    style: studio.style,
+    cutting: cuttingOptions(),
+    hardware: Boolean(studio.hardware && studio.useHardware),
+    ...montageBody(),
+    crop: studio.crop.enabled ? { position: 0.5, follow: montage.follow } : null, // pas de cadrage propre à un projet
+    cuts: studio.cutSettings,
+  };
+  try {
+    const data = await (await api("/api/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })).json();
+    batchState.shown = true;
+    batchChanged(data);
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+function batchChanged(data) {
+  const wasRunning = batchState.running;
+  batchState.running = data.running;
+  batchState.items = data.items;
+  renderBatch();
+  renderBatchButton();
+  clearTimeout(batchState.timer);
+  if (data.running) batchState.timer = setTimeout(pollBatch, 1000);
+  else if (wasRunning) {
+    const done = data.items.filter((item) => item.status === "termine").length;
+    if (done) notifyDone(tr("Vidéos créées"), trn(done, "{n} vidéo créée", "{n} vidéos créées"));
+  }
+}
+
+async function pollBatch() {
+  try {
+    batchChanged(await (await api("/api/batch")).json());
+  } catch (error) {
+    console.error(error);
+    batchState.timer = setTimeout(pollBatch, 3000);
+  }
+}
+
+function renderBatch() {
+  const items = batchState.items;
+  $("batch-status").hidden = !batchState.shown || !items.length;
+  if ($("batch-status").hidden) return;
+  const done = items.filter((item) => item.status === "termine");
+  const failed = items.filter((item) => item.status === "erreur");
+  const current = items.find((item) => item.status === "en_cours");
+  const finished = items.filter((item) => !["en_attente", "en_cours"].includes(item.status)).length;
+  let text;
+  if (batchState.running) {
+    text = tr("Création des vidéos : {done} sur {total}", { done: Math.min(finished + 1, items.length), total: items.length });
+    if (current) text += ` · ${current.name} · ${tr("{percent} %", { percent: Math.floor(current.progress * 100) })}`;
+  } else {
+    text = trn(done.length, "{n} vidéo créée", "{n} vidéos créées");
+    if (done.some((item) => item.path)) text += ` ${tr("(à côté des fichiers d'origine)")}`;
+    else if (done.length) text += ` ${tr("(ouvrez chaque projet pour l'enregistrer)")}`;
+    if (failed.length) text += ` · ${trn(failed.length, "{n} erreur", "{n} erreurs")} : ${tr(failed[0].error)}`;
+    if (items.some((item) => item.status === "annule")) text += ` · ${tr("Annulé")}`;
+  }
+  $("batch-text").textContent = text;
+  const total = items.reduce((sum, item) => sum + (["termine", "erreur", "annule"].includes(item.status) ? 1 : item.progress), 0);
+  $("batch-bar").style.width = `${(total / items.length) * 100}%`;
+  $("batch-meter").hidden = !batchState.running;
+  $("batch-cancel").textContent = batchState.running ? tr("Annuler") : tr("Fermer");
+  const last = [...done].reverse().find((item) => item.path);
+  $("batch-reveal").hidden = batchState.running || !last || !desktopApi();
+  $("batch-reveal").onclick = () => desktopApi().reveal(last.path);
+}
+
+async function cancelBatch() {
+  if (!batchState.running) { // série terminée : le bandeau est fermé
+    batchState.shown = false;
+    renderBatch();
+    return;
+  }
+  await api("/api/batch/cancel", { method: "POST" }).catch((error) => showError(error.message));
+}
+
 // --- Nouvelle version ---------------------------------------------------------------
 
 async function checkForUpdate() {
@@ -601,8 +702,14 @@ function initMontage() {
   const v = videoEl();
   for (const type of ["play", "pause", "seeked", "ended"]) v.addEventListener(type, syncMusic);
   $("music-audio").addEventListener("loadedmetadata", syncMusic);
+  $("batch-btn").addEventListener("click", startBatch);
+  $("batch-cancel").addEventListener("click", cancelBatch);
   loadAssets();
   checkForUpdate();
+  api("/api/batch").then((response) => response.json()).then((data) => { // une série déjà en route (page rechargée)
+    batchState.shown = data.running;
+    batchChanged(data);
+  }).catch(() => {});
 }
 
 // Un projet vient d'être ouvert dans le studio (setupStudio de studio.js).

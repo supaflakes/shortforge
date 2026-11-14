@@ -107,7 +107,21 @@
           <h2 id="queue-title">File d'attente</h2>
           <span class="mono faint" id="queue-count"></span>
           <span class="spacer"></span>
+          <button type="button" class="btn raised small" id="batch-btn" hidden title="Crée la vidéo sous-titrée de chaque vidéo transcrite de la file, l'une après l'autre, avec le style et les réglages actuels du module Sous-titres. Elles sont enregistrées à côté des fichiers d'origine.">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>
+            Créer toutes les vidéos
+          </button>
           <button type="button" class="btn quiet small" id="queue-clear" hidden>Retirer les fichiers terminés</button>
+        </div>
+        <!-- Traitement en série : avancement de la création des vidéos de la file -->
+        <div class="batch-status" id="batch-status" hidden>
+          <div class="render-row">
+            <span id="batch-text"></span>
+            <span class="spacer"></span>
+            <button type="button" class="btn quiet small" id="batch-reveal" hidden>Ouvrir le dossier</button>
+            <button type="button" class="btn quiet small" id="batch-cancel">Annuler</button>
+          </div>
+          <div class="meter" id="batch-meter"><div id="batch-bar"></div></div>
         </div>
         <ul class="history-list" id="queue-list"></ul>
       </section>
