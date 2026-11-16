@@ -1,5 +1,5 @@
 # Lance les tests automatiques à chaque modification du code (envoi sur GitHub
-# ou pull request), sous Linux, Windows et Mac : une casse est signalée tout de
+# ou pull request), sous Linux et Windows : une casse est signalée tout de
 # suite, sans attendre la fabrication de l'installateur Windows.
 name: Tests
 
@@ -25,9 +25,7 @@ jobs:
           # Windows : la version de Python embarquée par l'installateur.
           - os: windows-latest
             python-version: "3.12"
-          # Mac à puce Apple.
-          - os: macos-14
-            python-version: "3.13"
+          # Pas de Mac : GitHub n'en fournit pas pour ce dépôt (tâche annulée aussitôt).
     steps:
       - uses: actions/checkout@v7
 
