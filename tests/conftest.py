@@ -1,5 +1,7 @@
 """Réglages communs aux tests : rien n'est écrit dans les vraies données de l'utilisateur."""
 
+import tempfile
+
 import pytest
 
 from autotranscript import history, i18n, montage, review, subtitles, thumbnail, updates
@@ -18,4 +20,9 @@ def isolated_data_dir(tmp_path, monkeypatch):
     # Pas d'appel à Internet pendant les tests : aucune nouvelle version n'est annoncée.
     monkeypatch.setattr(updates, "_answer", {"current": "0", "latest": "", "available": False, "url": ""})
     monkeypatch.setattr(i18n, "_current", None)
+    # Dossiers de travail temporaires (« autotranscript-* ») créés dans le dossier
+    # du test, pas dans le vrai dossier temporaire de l'ordinateur où ils resteraient.
+    temp = tmp_path / "temporaire"
+    temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
     return folder

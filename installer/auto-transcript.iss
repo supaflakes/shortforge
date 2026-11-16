@@ -53,6 +53,12 @@ Name: "{autodesktop}\ShortForge"; Filename: "{app}\python\pythonw.exe"; Paramete
 Filename: "{app}\python\pythonw.exe"; Parameters: "-B -m autotranscript"; WorkingDir: "{app}"; Description: "Lancer ShortForge"; Flags: postinstall nowait skipifsilent
 
 [InstallDelete]
+; Mise à jour : l'ancien programme est retiré avant d'installer le nouveau, pour ne
+; pas garder de vieux fichiers Python (bibliothèques ou code supprimés depuis).
+; Seuls les dossiers du programme sont concernés : les modèles téléchargés
+; ({app}\modeles) et les données de l'utilisateur (autre dossier) sont gardés.
+Type: filesandordirs; Name: "{app}\python"
+Type: filesandordirs; Name: "{app}\autotranscript"
 ; Raccourcis de l'ancien nom (Auto Transcript), remplacés par ceux de ShortForge.
 Type: filesandordirs; Name: "{autoprograms}\Auto Transcript"
 Type: files; Name: "{autodesktop}\Auto Transcript.lnk"

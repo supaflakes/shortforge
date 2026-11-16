@@ -1,6 +1,6 @@
 # Lance les tests automatiques à chaque modification du code (envoi sur GitHub
-# ou pull request), sur Linux : une casse est signalée tout de suite, sans
-# attendre la fabrication de l'installateur Windows.
+# ou pull request), sous Linux, Windows et Mac : une casse est signalée tout de
+# suite, sans attendre la fabrication de l'installateur Windows.
 name: Tests
 
 on:
@@ -10,13 +10,24 @@ on:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        # La plus ancienne et la plus récente des versions de Python prises en charge.
-        python-version: ["3.10", "3.13"]
+        include:
+          # Linux : la plus ancienne et la plus récente des versions de Python prises en charge.
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          # Windows : la version de Python embarquée par l'installateur.
+          - os: windows-latest
+            python-version: "3.12"
+          # Mac à puce Apple.
+          - os: macos-14
+            python-version: "3.13"
     steps:
       - uses: actions/checkout@v7
 
