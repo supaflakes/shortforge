@@ -1,45 +1,37 @@
-## Nouveautés de la version 4.2.0
+## Nouveautés de la version 4.2.1
 
-Une grosse mise à jour du module **Sous-titres**, pour fabriquer des vidéos courtes de bout en bout.
+Une version de corrections et d'accélérations, sans nouveau bouton.
 
-**Tirer des vidéos courtes d'une longue vidéo**
+**Corrections importantes**
 
-- **Meilleurs passages…** (onglet *Texte*) : l'application propose les meilleurs passages de 20 à
-  60 secondes, d'après le texte (une accroche forte, peu de temps morts). **Garder ce passage** :
-  la vidéo créée ne contient plus que lui.
-- **Retirer un passage à la main** : le bouton barré d'un sous-titre retire ce moment de la vidéo
-  créée (un deuxième clic le remet).
-- **Texte de publication…** : des titres, une description et des mots-dièse (hashtags) proposés
-  d'après ce qui est dit, à copier au moment de publier.
+- Les corrections faites dans un **ancien projet rouvert** ne disparaissent plus quand on
+  transcrit ensuite une nouvelle vidéo.
+- Avec le **format vertical**, la miniature placée au début de la vidéo n'est plus coupée sur
+  les côtés.
+- L'image de la miniature suit maintenant les **corrections des sous-titres**.
+- Ouvrir un autre projet juste après avoir cliqué sur **Créer la vidéo** ne crée plus la vidéo
+  du mauvais projet.
+- Une vidéo **annulée puis relancée** dans la file d'attente n'est plus transcrite deux fois, et
+  les vidéos qui attendent **Créer toutes les vidéos** ne sont plus effacées trop tôt.
+- Relancer **Créer la vidéo** pendant une création, ou cliquer deux fois sur **Créer toutes les
+  vidéos**, ne provoque plus d'erreur.
+- Si la **carte NVIDIA** manque de mémoire pendant une transcription, celle-ci reprend toute
+  seule sur le processeur.
 
-**Une image plus vivante**
+**Plus rapide**
 
-- **Zooms** : le bouton loupe d'un sous-titre agrandit légèrement l'image pendant ce moment.
-  **Zooms automatiques** en place sur les moments forts (chiffre, nom propre, question, mot-clé).
-- **Suivre le visage** (onglet *Style*, sous *Format vertical*) : le cadre se déplace tout seul
-  pour garder la personne au centre.
-- Deux nouvelles apparitions des sous-titres : **Glissé** et **Rebond**.
-- **Barre de progression** en haut de l'image, et votre **logo** dans un coin (gardé pour les
-  vidéos suivantes).
+- **Suivre le visage** est bien plus rapide sur la plupart des vidéos.
+- Les vidéos d'**iPhone** (format H.265) sont créées environ 30 % plus vite.
+- La lecture est plus fluide dans le module **Miniature** et avec le suivi du visage.
+- Moins de mémoire utilisée pour lire le son des longues vidéos.
 
-**Un meilleur son**
+**Plus sûr**
 
-- **Volume au bon niveau** : le son est mis au volume attendu par TikTok, Reels et Shorts.
-- **Réduire le bruit de fond** : le souffle et les ronflements sont atténués.
-- **Musique de fond** : un fichier de votre ordinateur, qui baisse tout seul quand quelqu'un parle.
-
-**Et aussi**
-
-- **Créer toutes les vidéos** (accueil, *File d'attente*) : après avoir transcrit plusieurs
-  vidéos à la suite, elles sont toutes créées avec le même style et les mêmes réglages, puis
-  enregistrées à côté des fichiers d'origine.
-- L'accueil annonce quand une **nouvelle version** est disponible.
-
-À savoir : les passages proposés, les zooms automatiques et le texte de publication viennent de
-règles simples appliquées au texte, sans intelligence artificielle en ligne : tout reste sur
-votre ordinateur. Ce sont des points de départ, à retoucher. L'aperçu montre le zoom, le logo,
-la barre et le cadrage ; la baisse de la musique pendant la parole ne s'entend que dans la vidéo
-créée.
+- Un autre site ouvert dans votre navigateur ne peut plus rien demander à l'application.
+- Les données (historique, styles, lexique) sont enregistrées de façon plus sûre, et les
+  fichiers temporaires ou téléchargements abandonnés sont nettoyés.
+- Le fichier journal garde la trace de la séance précédente (utile après un plantage).
+- La mise à jour par l'installateur retire proprement l'ancienne version.
 
 ## Installer ShortForge sur Windows
 
