@@ -278,3 +278,36 @@ def test_dialogs_follow_the_interface_language(tmp_path):
     desktop.closing_guard(window, lambda: "The transcription of “a.mp4” is in progress.")()
     assert window.localization["global.quitConfirmation"].endswith("Close anyway? The work in progress will be lost.")
     assert window.localization["global.quit"] == "Close"
+
+
+def test_data_folder_is_looked_for_only_once(tmp_path, monkeypatch):
+    new, old = tmp_path / "ShortForge", tmp_path / "Auto Transcript"
+    monkeypatch.setattr(desktop, "data_dirs", lambda: (new, old))
+    monkeypatch.setattr(desktop, "_data_dir_found", {})
+    assert desktop.data_dir() == new and new.is_dir()
+    made = []
+    monkeypatch.setattr(desktop.Path, "mkdir", lambda self, *a, **k: made.append(self))
+    assert desktop.data_dir() == new and made == []  # gardé en mémoire : plus de vérification sur le disque
+
+
+def test_data_files_are_written_whole(tmp_path):
+    target = tmp_path / "styles.json"
+    desktop.write_atomic(target, '{"a": 1}')
+    desktop.write_atomic(target, '{"a": 2}')
+    assert json.loads(target.read_text(encoding="utf-8")) == {"a": 2}
+    assert not list(tmp_path.glob("*.tmp"))  # pas de fichier « .tmp » laissé
+
+
+def test_a_big_journal_is_kept_as_the_old_one(tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setattr(desktop, "data_dir", lambda: tmp_path)
+    (tmp_path / "journal.txt").write_text("plantage d'hier\n" + "x" * 2_000_001, encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    path = desktop.log_to_file_if_no_console()
+    try:
+        assert (tmp_path / "journal-ancien.txt").read_text(encoding="utf-8").startswith("plantage d'hier")
+        assert path.stat().st_size == 0
+    finally:
+        sys.stdout.close()

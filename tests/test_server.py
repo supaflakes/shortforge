@@ -515,3 +515,72 @@ def test_the_video_can_be_replaced_by_a_new_version_of_the_same_edit(client, tmp
     assert response.status_code == 400 and "pas une vidéo" in response.json()["error"]
     assert job.input_path.exists()
     server.jobs.discard(server.jobs.get(job_id))
+
+
+def test_other_websites_cannot_use_the_api_even_to_read(client, tmp_path):
+    """Un autre site ouvert dans le navigateur ne peut rien demander à l'application,
+    pas même une lecture (il pourrait sinon lui faire ouvrir le fichier de son choix)."""
+    audio = tmp_path / "son.wav"
+    audio.write_bytes(b"x")
+    params = {"path": str(audio)}
+    for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"},
+                    {"Origin": "https://exemple.com"}, {"Origin": "http://127.0.0.1:9999"}, {"Origin": "null"}):
+        assert client.get("/api/file-info", params=params, headers=headers).status_code == 403, headers
+        assert client.get("/api/history", headers=headers).status_code == 403, headers
+    # La page elle-même (même site) et la fenêtre de l'application passent.
+    for headers in ({"Sec-Fetch-Site": "same-origin", "Origin": "http://127.0.0.1"}, {"Sec-Fetch-Site": "none"},
+                    {"Origin": "http://localhost"}, {}):
+        assert client.get("/api/history", headers=headers).status_code == 200, headers
+    assert client.get("/", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200  # la page, pas l'API
+
+
+@pytest.mark.parametrize("path", ["\\\\serveur\\partage\\x.mp4", "//serveur/partage/x.mp4"])
+def test_file_info_never_reaches_the_network(client, path, monkeypatch):
+    looked = []
+    monkeypatch.setattr(server.Path, "is_file", lambda self: looked.append(self) or True)
+    assert client.get("/api/file-info", params={"path": path}).status_code == 404
+    assert looked == []
+
+
+def test_huge_numbers_are_a_clear_error(client, finished_job):
+    for body in ('{"format": "srt", "words_per_subtitle": 1e999}', '{"format": "srt", "max_chars": Infinity}'):
+        response = client.post(f"/api/jobs/{finished_job.id}/export", content=body,
+                               headers={**HEADERS, "Content-Type": "application/json"})
+        assert response.status_code == 400, response.text
+
+
+def test_export_preview_gives_the_longest_subtitle(client, finished_job):
+    data = client.post(f"/api/jobs/{finished_job.id}/export", json={"format": "srt", "preview": True},
+                       headers=HEADERS).json()
+    assert data["longest"] and data["text"].startswith("1\n")
+
+
+def test_a_second_batch_request_is_refused_until_the_first_is_read(client):
+    """La série est réservée avant même la lecture de la demande ; une demande
+    invalide la libère."""
+    assert not server.batch.running
+    assert client.post("/api/batch", content=b"{pas du json", headers=HEADERS).status_code == 400
+    assert not server.batch.running
+    server.batch.running = True
+    try:
+        assert client.post("/api/batch", json={}, headers=HEADERS).status_code == 409
+    finally:
+        server.batch.running = False
+
+
+def test_deleting_a_model_does_not_block_the_server(client, monkeypatch):
+    """Le moteur peut être occupé à charger un modèle : la suppression attend à
+    côté, le reste de l'application répond."""
+    release = threading.Event()
+    monkeypatch.setattr(server.jobs.whisper, "unload", lambda model_id: release.wait(5))
+    monkeypatch.setattr(server.downloads, "delete", lambda model_id: None)
+    answers = []
+    slow = threading.Thread(target=lambda: answers.append(client.delete("/api/models/base", headers=HEADERS)))
+    slow.start()
+    time.sleep(0.2)
+    started = time.monotonic()
+    assert client.get("/api/info").status_code == 200
+    assert time.monotonic() - started < 1.0
+    release.set()
+    slow.join(10)
+    assert answers[0].status_code == 200

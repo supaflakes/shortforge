@@ -49,7 +49,10 @@ def save_asset(kind: str, data: bytes, extension: str, name: str = "") -> Path:
     folder = assets_dir()
     folder.mkdir(parents=True, exist_ok=True)
     temporary = folder / f"{kind}.part"
-    temporary.write_bytes(data)
+    with open(temporary, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())  # bien posé sur le disque avant de remplacer l'ancien
     delete_asset(kind)
     target = folder / f"{kind}.{extension}"
     os.replace(temporary, target)

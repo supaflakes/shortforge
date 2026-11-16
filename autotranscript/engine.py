@@ -49,6 +49,18 @@ def _cuda_available() -> bool:
         return False
 
 
+# Messages d'erreur qui montrent que la carte graphique NVIDIA a lâché pendant
+# le calcul (mémoire de la carte pleine, bibliothèque NVIDIA en échec…).
+_GPU_FAILURES = ("cuda", "cublas", "cudnn", "out of memory")
+
+
+def gpu_failure(exc: BaseException) -> bool:
+    """L'erreur vient-elle de la carte graphique NVIDIA ? Le calcul peut alors
+    être refait par le processeur."""
+    text = f"{type(exc).__name__} {exc}".lower()
+    return isinstance(exc, (RuntimeError, OSError)) and any(word in text for word in _GPU_FAILURES)
+
+
 def _spread(start: float, end: float, text: str, segment: int) -> list[tuple]:
     """Pas d'horaire par mot : on répartit la durée du passage."""
     tokens = text.split()
@@ -66,12 +78,23 @@ class WhisperEngine:
         self._model = None
         self.device = "cpu"
         # Pourquoi la carte graphique n'est pas utilisée (vide : rien à dire).
-        self.device_note = ""
+        # Calculé à la première demande seulement : la recherche de la carte
+        # NVIDIA peut prendre du temps et ne doit pas retarder le démarrage.
+        self._device_note: Optional[str] = None
         # Les bibliothèques NVIDIA étaient-elles là au dernier chargement ? Si
         # elles arrivent entre-temps (téléchargées depuis l'accueil), le modèle
         # est rechargé pour passer sur la carte graphique sans redémarrer.
         self._loaded_with_libraries = False
-        self._update_note()
+
+    @property
+    def device_note(self) -> str:
+        if self._device_note is None:
+            self._update_note()
+        return self._device_note or ""
+
+    @device_note.setter
+    def device_note(self, value: str) -> None:
+        self._device_note = value
 
     def _update_note(self) -> None:
         libraries = models.nvidia_libraries_dir()
@@ -81,11 +104,14 @@ class WhisperEngine:
         else:
             self.device_note = ""
 
-    def load(self, model_id: str, path: Path):
+    def load(self, model_id: str, path: Path, cpu: bool = False):
+        """Charge le modèle (sur la carte NVIDIA si possible). `cpu` : sur le
+        processeur, quoi qu'il arrive (la carte a lâché pendant un calcul)."""
         with self._lock:
             libraries = models.nvidia_libraries_dir()
             ready = acceleration.nvidia_libraries_ready(libraries)
-            if self._model_id == model_id and self._model is not None and ready == self._loaded_with_libraries:
+            if (self._model_id == model_id and self._model is not None and ready == self._loaded_with_libraries
+                    and (not cpu or self.device == "cpu")):
                 return self._model
             self._model = None
             self._model_id = None
@@ -99,7 +125,7 @@ class WhisperEngine:
 
             self._update_note()
             model = None
-            if _cuda_available():
+            if not cpu and _cuda_available():
                 # Carte graphique NVIDIA : beaucoup plus rapide, mais il faut
                 # les bibliothèques cuBLAS et cuDNN. On vérifie avec un essai.
                 try:
@@ -245,7 +271,7 @@ class MlxEngine:
         self.device = "mlx"
         self.device_note = ""
 
-    def load(self, model_id: str, path: Path):
+    def load(self, model_id: str, path: Path, cpu: bool = False):
         with self._lock:
             import mlx.core as mx
 

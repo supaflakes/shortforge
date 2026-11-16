@@ -3,6 +3,8 @@ suit le visage, son, musique de fond, logo, barre de progression, animations."""
 
 import io
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import av
@@ -431,3 +433,103 @@ def test_batch_creates_the_videos_of_the_queue(client, video_job):
     client.post("/api/batch", json=body, headers=HEADERS)
     assert wait_for(lambda: not server.batch.running)
     assert Path(client.get("/api/batch").json()["items"][0]["path"]).name == "Ma vidéo - sous-titres (2).mp4"
+
+
+def test_face_track_is_computed_once_even_when_asked_twice_at_once(client, video_job, monkeypatch):
+    calls = []
+
+    def slow_follow(*args, **more):
+        calls.append(args)
+        time.sleep(0.5)
+        return faces.Track([(0.0, 0.5)])
+
+    monkeypatch.setattr(faces, "follow", slow_follow)
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(
+        client.post(f"/api/jobs/{video_job.id}/track", json={"trim": [0, 3]}, headers=HEADERS).json()))
+        for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert answers == [{"track": [[0.0, 0.5]]}] * 2 and len(calls) == 1
+
+
+def test_interrupted_face_track_is_not_kept(client, video_job, monkeypatch):
+    calls = []
+
+    def unfinished(*args, **more):
+        calls.append(args)
+        track = faces.Track([(0.0, 0.5)])
+        track.complete = False  # temps de calcul dépassé
+        return track
+
+    monkeypatch.setattr(faces, "follow", unfinished)
+    for _ in range(2):
+        client.post(f"/api/jobs/{video_job.id}/track", json={"trim": [0, 4]}, headers=HEADERS)
+    assert len(calls) == 2  # recalculé la fois suivante
+
+
+def test_faces_are_sampled_on_keyframes_when_they_are_close(tmp_path):
+    dense = tmp_path / "dense.mp4"
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=6", "-c:v", "libx264", "-g", "25", str(dense))
+    samples = faces.sample_faces(dense, 0.0, 6.0)
+    assert samples.complete and [moment for moment, _ in samples] == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    sparse = tmp_path / "rare.mp4"
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=3", "-c:v", "libx264", "-g", "250", str(sparse))
+    moments = [moment for moment, _ in faces.sample_faces(sparse, 0.0, 3.0)]
+    assert len(moments) >= 6 and all(0.4 <= b - a <= 0.6 for a, b in zip(moments, moments[1:]))  # toutes les ½ s
+    assert faces.sample_faces(sparse, 0.0, 3.0, budget=-1).complete is False
+
+
+def test_faces_see_a_rotated_phone_video_upright():
+    class Frame:
+        rotation = -90
+
+        def to_ndarray(self, width, height, format):
+            image = np.zeros((height, width, 3), dtype=np.uint8)
+            image[0, 0] = 255  # coin en haut à gauche de l'image enregistrée
+            return image
+
+    image = faces._picture(Frame())
+    assert image.shape == (faces.MODEL_SIZE[1], faces.MODEL_SIZE[0], 3)
+    assert image[0, -1, 0] == 255  # tournée d'un quart de tour dans le sens des aiguilles : en haut à droite
+
+
+def test_preview_and_filter_files_are_cleaned_up(client, video_job, tmp_path):
+    body = {"time": 1.0, "style": {}, "cues": [{"start": 0.5, "end": 2.0, "text": "Voici 3 idées"}]}
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(
+        client.post(f"/api/jobs/{video_job.id}/frame", json=body, headers=HEADERS).status_code)) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert answers == [200, 200, 200]
+    assert not list(video_job.work_dir.glob("apercu*.ass"))
+    args = video._graph_args(tmp_path, ["x" * (video.MAX_INLINE_GRAPH + 1)])
+    assert (tmp_path / args[1]).exists()
+    video._remove_graph_files(tmp_path, ["ffmpeg", *args])
+    assert not list(tmp_path.glob("filtres-*.txt"))
+
+
+def test_hevc_is_encoded_with_a_faster_preset():
+    hevc = video.VideoInfo(1080, 1920, 4.0, 30.0, "hevc", "yuv420p", [], ".mp4")
+    h264 = video.VideoInfo(1080, 1920, 4.0, 30.0, "h264", "yuv420p", [], ".mp4")
+    args = video.video_args(hevc)
+    assert args[args.index("-preset") + 1] == video.X265_PRESET == "fast"
+    args = video.video_args(h264)
+    assert args[args.index("-preset") + 1] == video.ENCODER_PRESET
+
+
+def test_batch_video_is_written_next_to_the_original_without_a_copy(client, video_job):
+    video_job.queued = True
+    assert client.post("/api/batch", json={"style": {}}, headers=HEADERS).status_code == 200
+    assert wait_for(lambda: not server.batch.running)
+    item = client.get("/api/batch").json()["items"][0]
+    assert item["status"] == "termine", item
+    folder = video_job.source_path.parent
+    assert sorted(p.name for p in folder.iterdir() if p.suffix in (".mp4", ".part")) == [
+        "Ma vidéo - sous-titres.mp4", "Ma vidéo.mp4"]
+    assert not list(video_job.work_dir.glob("*.mp4"))  # pas de seconde vidéo dans le dossier temporaire
+    assert video_job.render.output_path == Path(item["path"])  # toujours téléchargeable depuis le projet

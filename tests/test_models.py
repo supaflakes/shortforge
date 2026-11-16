@@ -82,3 +82,47 @@ def test_incomplete_file_from_an_older_version_is_downloaded_again(tmp_path, mon
     assert dest.read_bytes() == CONTENT
     download(dest, size=len(CONTENT))  # complet : rien n'est refait
     assert dest.read_bytes() == CONTENT
+
+
+def test_abandoned_downloads_are_removed_after_a_week(tmp_path, monkeypatch):
+    import os
+    import time
+
+    monkeypatch.setattr(models, "MODELS_DIR", tmp_path)
+    old, recent = models.partial_dir("base"), models.partial_dir("small")
+    for folder in (old, recent):
+        folder.mkdir()
+        (folder / "model.bin.part").write_bytes(b"x")
+    long_ago = time.time() - 8 * 86400
+    for path in (old / "model.bin.part", old):
+        os.utime(path, (long_ago, long_ago))
+    assert next(i for i in models.DownloadManager().describe() if i["id"] == "base")["partial"] is True
+    models.remove_abandoned_downloads()
+    assert not old.exists() and (recent / "model.bin.part").exists()
+
+
+def test_a_cancelled_transcription_keeps_the_partial_download(tmp_path, monkeypatch):
+    """Transcription annulée pendant le téléchargement du modèle de séparation
+    des voix : ce qui est déjà reçu est gardé pour la prochaine fois."""
+    monkeypatch.setattr(models, "MODELS_DIR", tmp_path)
+    started = threading.Event()
+
+    def slow_download(url, dest, on_bytes, cancel, size=None):
+        dest.with_name(dest.name + ".part").write_bytes(b"debut")
+        started.set()
+        while not cancel.wait(0.05):
+            pass
+        raise models.DownloadCancelled()
+
+    monkeypatch.setattr(models, "_download_file", slow_download)
+    cancel = threading.Event()
+    manager = models.DownloadManager()
+    threading.Timer(0.3, cancel.set).start()
+    with pytest.raises(models.DownloadCancelled):
+        manager.ensure(models.DIARIZATION_ID, None, cancel)
+    assert started.is_set() and any(models.partial_dir(models.DIARIZATION_ID).glob("*.part"))
+    # Annulé par l'utilisateur dans « Gérer les modèles… » : rien n'est gardé.
+    state = manager.start(models.DIARIZATION_ID)
+    assert started.wait(5)
+    manager.cancel(models.DIARIZATION_ID)
+    assert state.done.wait(5) and not models.partial_dir(models.DIARIZATION_ID).exists()

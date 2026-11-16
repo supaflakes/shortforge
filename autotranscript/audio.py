@@ -67,7 +67,13 @@ def decode_audio(
     if not chunks:
         raise AudioError("La piste audio de ce fichier est vide.")
 
-    audio = np.concatenate(chunks).astype(np.float32) / 32768.0
+    # Peu de mémoire à la fois (une heure de son pèse plus de 200 Mo) : les
+    # morceaux sont libérés dès qu'ils sont réunis, et la conversion se fait sur place.
+    samples = np.concatenate(chunks)
+    chunks.clear()
+    audio = samples.astype(np.float32)
+    del samples
+    audio *= np.float32(1 / 32768.0)
     if on_progress:
         on_progress(1.0)
     return audio

@@ -38,6 +38,8 @@ Object.assign(I18N.en, {
   "Reconnaissance de la parole et traduction en anglais": "Recognizing speech and translating into English",
   "Détection des pauses": "Detecting pauses",
   "Identification des personnes": "Identifying speakers",
+  "La carte graphique a échoué : nouvel essai avec le processeur": "The graphics card failed: trying again with the processor",
+  "Reconnaissance de la parole avec le processeur": "Recognizing speech with the processor",
   "Terminé": "Done",
   "Annulé": "Canceled",
 
@@ -115,6 +117,8 @@ Object.assign(I18N.en, {
     "NVIDIA graphics card detected: install “NVIDIA acceleration” (home screen, “Manage models…”) so it can do the transcription.",
   "La carte graphique NVIDIA n'a pas pu être utilisée ({detail}) : transcription par le processeur.":
     "The NVIDIA graphics card couldn't be used ({detail}): transcribing with the processor instead.",
+  "La carte graphique NVIDIA a échoué pendant la transcription : transcription par le processeur.":
+    "The NVIDIA graphics card failed during the transcription: transcribing with the processor instead.",
 
   // audio.py
   "Impossible de lire ce fichier. Vérifiez qu'il s'agit bien d'un fichier audio ou vidéo.":

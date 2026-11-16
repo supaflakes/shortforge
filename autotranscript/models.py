@@ -424,6 +424,9 @@ class DownloadState:
     error: str = ""
     cancel: threading.Event = field(default_factory=threading.Event)
     done: threading.Event = field(default_factory=threading.Event)
+    # Arrêt demandé par une transcription annulée (et non par l'utilisateur
+    # dans « Gérer les modèles… ») : ce qui est déjà reçu est gardé pour la prochaine fois.
+    keep_partial: bool = False
 
 
 class DownloadManager:
@@ -463,6 +466,7 @@ class DownloadManager:
         state = self.start(model_id)
         while not state.done.wait(0.5):
             if cancel is not None and cancel.is_set():
+                state.keep_partial = True
                 state.cancel.set()
             if on_progress and state.total:
                 on_progress(min(state.downloaded / state.total, 1.0))
@@ -477,7 +481,7 @@ class DownloadManager:
             self._download(model, state)
 
     def _download(self, model: CatalogModel, state: DownloadState) -> None:
-        tmp = MODELS_DIR / f"{model.id}.telechargement"
+        tmp = partial_dir(model.id)
         try:
             tmp.mkdir(parents=True, exist_ok=True)
 
@@ -515,7 +519,8 @@ class DownloadManager:
             state.status = "termine"
         except DownloadCancelled:
             state.status = "annule"
-            shutil.rmtree(tmp, ignore_errors=True)
+            if not state.keep_partial:  # annulé par l'utilisateur : rien n'est gardé
+                shutil.rmtree(tmp, ignore_errors=True)
         except Exception as exc:  # réseau coupé, disque plein…
             state.status = "erreur"
             state.error = _friendly_error(exc)
@@ -533,7 +538,7 @@ class DownloadManager:
             state.done.wait(10)  # le fichier en cours d'écriture est fermé avant la suppression
         folder = model_dir(model_id)
         shutil.rmtree(folder, ignore_errors=True)
-        shutil.rmtree(MODELS_DIR / f"{model_id}.telechargement", ignore_errors=True)
+        shutil.rmtree(partial_dir(model_id), ignore_errors=True)
         with self._lock:
             self._states.pop(model_id, None)
         if folder.exists():
@@ -562,6 +567,8 @@ class DownloadManager:
                 "status": "installe" if installed else "absent",
                 "progress": 0.0,
                 "error": "",
+                # Téléchargement commencé puis interrompu : il reprendra là où il s'est arrêté.
+                "partial": not installed and partial_dir(model.id).is_dir(),
             }
             if installed and _flag_path(model.id).exists():
                 item["status"] = "a_supprimer"  # supprimé au prochain démarrage
@@ -581,6 +588,35 @@ def _available(model: CatalogModel) -> bool:
     if model.kind == "cuda":
         return acceleration.nvidia_supported()
     return True
+
+
+def partial_dir(model_id: str) -> Path:
+    """Dossier d'un téléchargement en cours ou interrompu (repris au prochain essai)."""
+    return MODELS_DIR / f"{model_id}.telechargement"
+
+
+PARTIAL_MAX_AGE_DAYS = 7
+
+
+def remove_abandoned_downloads(max_age_days: float = PARTIAL_MAX_AGE_DAYS) -> None:
+    """Supprime les téléchargements interrompus laissés de côté depuis plus de
+    `max_age_days` jours (ils peuvent peser plusieurs Go). Appelé au démarrage."""
+    import time
+
+    limit = time.time() - max_age_days * 86400
+    try:
+        folders = list(MODELS_DIR.glob("*.telechargement"))
+    except OSError:
+        return
+    for folder in folders:
+        try:
+            if not folder.is_dir():
+                continue
+            newest = max([folder.stat().st_mtime, *(p.stat().st_mtime for p in folder.rglob("*"))])
+            if newest < limit:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def _flag_path(model_id: str) -> Path:

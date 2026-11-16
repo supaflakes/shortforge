@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 import threading
 import uuid
@@ -799,7 +798,7 @@ def load_styles() -> list[dict]:
     for item in (data.get("styles") if isinstance(data, dict) else None) or []:
         try:
             styles.append(clean_saved_style(item))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             continue
     return styles[:MAX_STYLES]
 
@@ -807,9 +806,9 @@ def load_styles() -> list[dict]:
 def _write_styles(styles: list[dict]) -> None:
     path = styles_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps({"styles": styles}, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temporary, path)
+    from .desktop import write_atomic
+
+    write_atomic(path, json.dumps({"styles": styles}, ensure_ascii=False, indent=1))
 
 
 def save_style(data) -> tuple[dict, list[dict]]:

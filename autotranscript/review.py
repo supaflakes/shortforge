@@ -24,7 +24,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Iterable, Optional
 
-from .desktop import data_dir
+from .desktop import data_dir, write_atomic
 from .exporters import WEAK_ENDINGS, clean_subtitle_text
 from .transcript import Transcript, Word, clean_words, ends_sentence, join_words
 
@@ -99,9 +99,8 @@ def load_lexicon() -> list[str]:
 def save_lexicon(entries: Iterable) -> list[str]:
     words = clean_lexicon(entries)
     path = lexicon_path()
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"mots": words}, ensure_ascii=False, indent=1), encoding="utf-8")
-    temporary.replace(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, json.dumps({"mots": words}, ensure_ascii=False, indent=1))
     return words
 
 

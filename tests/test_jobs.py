@@ -113,3 +113,97 @@ def test_turbo_refuses_to_translate(manager, monkeypatch):
     manager._run(job)
     assert job.status == "erreur"
     assert "ne sait pas traduire" in job.error
+
+
+def test_waiting_video_project_cancelled_then_transcribed_runs_once(manager, monkeypatch):
+    """Une vidéo ouverte sans transcription, mise en file puis annulée, redevient
+    le projet qu'elle était ; transcrite ensuite, elle ne l'est qu'une fois."""
+    from autotranscript.transcript import Transcript
+
+    runs = []
+    monkeypatch.setattr(manager, "_pipeline", lambda job: runs.append(job.id) or Transcript("v.mp4", "fr", 1.0, "T"))
+    monkeypatch.setattr(jobs_module.history, "save", lambda job: None)
+    busy = manager.create("long.mp4", JobOptions(model_id="base"), Path(__file__))
+    placeholder = Transcript("v.mp4", "", 1.0, "")
+    job = manager.create("v.mp4", JobOptions(model_id="base"), Path(__file__))
+    job.transcript, job.transcribed, job.status = placeholder, False, "termine"
+    with manager._run_lock:  # une autre transcription occupe le moteur : la vidéo attend son tour
+        manager.start(busy)
+        manager.transcribe(job, JobOptions(model_id="base"))
+        manager.cancel(job)
+        assert job.status == "termine" and job.transcript is placeholder and not job.transcribed
+        manager.transcribe(job, JobOptions(model_id="base"))
+    for _ in range(100):
+        if job.transcribed and manager._waiting.empty():
+            break
+        jobs_module.time.sleep(0.05)
+    jobs_module.time.sleep(0.2)
+    assert runs.count(job.id) == 1 and job.transcribed and job.status == "termine"
+
+
+def test_queued_job_keeps_its_media(manager):
+    queued = finished(manager, "file.mp4")
+    queued.queued = True
+    for i in range(jobs_module.MAX_MEDIA_KEPT + 1):
+        finished(manager, f"autre-{i}.mp4")
+    assert queued.work_dir.is_dir()  # pas supprimé : la série de vidéos peut encore en avoir besoin
+
+
+def test_graphics_card_failure_falls_back_to_the_processor(manager, monkeypatch, tmp_path):
+    """La carte NVIDIA manque de mémoire pendant la transcription : le modèle
+    est rechargé sur le processeur et la transcription aboutit."""
+    import numpy as np
+
+    from autotranscript.transcript import Word
+
+    class FakeWhisper:
+        device, device_note = "cuda", ""
+
+        def __init__(self):
+            self.loads = []
+
+        def load(self, model_id, path, cpu=False):
+            self.loads.append(cpu)
+            if cpu:
+                self.device = "cpu"
+            return "modèle-" + self.device
+
+        def transcribe(self, model, audio, language, update, cancel, hotwords, translate=False):
+            if model == "modèle-cuda":
+                raise RuntimeError("CUDA failed with error out of memory")
+            return [Word(0.0, 0.5, "Bonjour")], "fr"
+
+    manager.whisper = FakeWhisper()
+    monkeypatch.setattr(jobs_module.models, "is_installed", lambda model_id: True)
+    monkeypatch.setattr(jobs_module, "decode_audio", lambda path, update=None: np.zeros(16000, dtype=np.float32))
+    monkeypatch.setattr(jobs_module, "detect_speech", lambda audio, update, cancel: [(0.0, 0.5)])
+    monkeypatch.setattr(jobs_module, "probe", lambda path: None)
+    monkeypatch.setattr(jobs_module.history, "save", lambda job: None)
+    job = manager.create("a.wav", JobOptions(model_id="base"), Path(__file__))
+    manager._run(job)
+    assert job.status == "termine", job.error
+    assert [w.text for w in job.transcript.words] == ["Bonjour"]
+    assert manager.whisper.loads == [False, True] and manager.whisper.device == "cpu"
+    assert "processeur" in manager.whisper.device_note
+
+
+def test_other_errors_are_not_retried_on_the_processor(manager, monkeypatch):
+    import numpy as np
+
+    class FakeWhisper:
+        device, device_note = "cuda", ""
+
+        def load(self, model_id, path, cpu=False):
+            assert not cpu
+            return "modèle"
+
+        def transcribe(self, *args, **kwargs):
+            raise RuntimeError("fichier abîmé")
+
+    manager.whisper = FakeWhisper()
+    monkeypatch.setattr(jobs_module.models, "is_installed", lambda model_id: True)
+    monkeypatch.setattr(jobs_module, "decode_audio", lambda path, update=None: np.zeros(16000, dtype=np.float32))
+    monkeypatch.setattr(jobs_module, "probe", lambda path: None)
+    job = manager.create("a.wav", JobOptions(model_id="base"), Path(__file__))
+    manager._run(job)
+    assert job.status == "erreur" and "abîmé" in job.error

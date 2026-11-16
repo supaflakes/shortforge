@@ -322,3 +322,21 @@ def test_mlx_engine_can_translate(fake_mlx, monkeypatch, tmp_path):
     model = mlx_engine.load("base", tmp_path / "base-mlx")
     mlx_engine.transcribe(model, np.zeros(16000, dtype=np.float32), "fr", lambda f: None, threading.Event(), translate=True)
     assert fake_mlx["options"]["task"] == "translate"
+
+
+def test_graphics_card_note_is_computed_only_when_asked(monkeypatch):
+    """Le moteur se crée sans chercher la carte NVIDIA (ce qui peut prendre du
+    temps) : la remarque est calculée à la première demande."""
+    asked = []
+    monkeypatch.setattr(acceleration, "nvidia_supported", lambda: asked.append(1) or False)
+    whisper = engine.WhisperEngine()
+    assert asked == []
+    assert whisper.device_note == "" and asked == [1]
+
+
+def test_graphics_card_failures_are_recognised():
+    assert engine.gpu_failure(RuntimeError("CUDA failed with error out of memory"))
+    assert engine.gpu_failure(RuntimeError("cuBLAS failed with status CUBLAS_STATUS_ALLOC_FAILED"))
+    assert engine.gpu_failure(RuntimeError("cuDNN failed with status CUDNN_STATUS_EXECUTION_FAILED"))
+    assert not engine.gpu_failure(RuntimeError("fichier abîmé"))
+    assert not engine.gpu_failure(ValueError("CUDA"))

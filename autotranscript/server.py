@@ -130,7 +130,8 @@ async def delete_model(request: Request) -> Response:
     if jobs.is_model_in_use(model_id):
         return _error("Ce modèle est utilisé par une transcription en cours : attendez la fin "
                       "ou annulez-la.", 409)
-    jobs.whisper.unload(model_id)
+    # À côté : le moteur peut être en train de charger un modèle (il attend alors la fin).
+    await run_in_threadpool(jobs.whisper.unload, model_id)
     note = await run_in_threadpool(downloads.delete, model_id)  # attend la fin d'un téléchargement annulé
     return JSONResponse({"ok": True, "note": note or ""})
 
@@ -170,6 +171,42 @@ def _job_options(params) -> JobOptions:
     )
 
 
+UPLOAD_BLOCK = 4 * 1024 * 1024  # le fichier envoyé est écrit sur le disque par morceaux de 4 Mo
+
+
+async def _receive_file(request: Request, path: Path) -> int:
+    """Écrit le fichier envoyé par la page dans `path`, à côté de la boucle du
+    serveur (qui continue de répondre pendant ce temps). Renvoie sa taille ;
+    ValueError si le fichier est vide."""
+    out = await run_in_threadpool(open, path, "wb")
+    size = 0
+    try:
+        pending = bytearray()
+        async for chunk in request.stream():
+            pending.extend(chunk)
+            size += len(chunk)
+            if len(pending) >= UPLOAD_BLOCK:
+                await run_in_threadpool(out.write, bytes(pending))
+                pending.clear()
+        if pending:
+            await run_in_threadpool(out.write, bytes(pending))
+    finally:
+        await run_in_threadpool(out.close)
+    if size == 0:
+        raise ValueError("Le fichier envoyé est vide.")
+    return size
+
+
+async def _read_body(request: Request, limit: int) -> bytearray | None:
+    """Le contenu envoyé par la page, en mémoire (None : plus de `limit` octets)."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > limit:
+            return None
+    return data
+
+
 async def create_job(request: Request) -> Response:
     params = request.query_params
     name = Path(params.get("name", "fichier")).name or "fichier"
@@ -181,28 +218,22 @@ async def create_job(request: Request) -> Response:
 
     # Fenêtre de l'application : le fichier est lu directement là où il est
     # (pas de copie, et la transcription rouverte plus tard retrouvera sa vidéo).
-    source = _source_path(params.get("path", ""))
+    source = await run_in_threadpool(_source_path, params.get("path", ""))
     if params.get("path") and source is None:
         return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
     if source is not None:
-        job = jobs.create(source.name, options, source)
+        job = await run_in_threadpool(jobs.create, source.name, options, source)
         job.queued = queued
         jobs.start(job)
         return JSONResponse({"id": job.id})
 
-    job = jobs.create(name, options)
+    job = await run_in_threadpool(jobs.create, name, options)
     job.queued = queued
     job.stage = "Réception du fichier…"
     try:
-        size = 0
-        with open(job.input_path, "wb") as out:
-            async for chunk in request.stream():
-                out.write(chunk)
-                size += len(chunk)
-        if size == 0:
-            raise ValueError("Le fichier envoyé est vide.")
+        await _receive_file(request, job.input_path)
     except Exception as exc:
-        jobs.discard(job)
+        await run_in_threadpool(jobs.discard, job)
         return _error(str(exc) or "La réception du fichier a échoué.")
 
     job.stage = "En attente…"
@@ -214,7 +245,7 @@ async def open_video_project(request: Request) -> Response:
     """Module Miniature, depuis l'accueil : la vidéo est ouverte sans être
     transcrite (fichier de l'ordinateur « path », ou envoyé par la page)."""
     params = request.query_params
-    source = _source_path(params.get("path", ""))
+    source = await run_in_threadpool(_source_path, params.get("path", ""))
     if params.get("path") and source is None:
         return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
     options = JobOptions(model_id="")
@@ -222,26 +253,20 @@ async def open_video_project(request: Request) -> Response:
         # Cette vidéo a déjà un projet (miniature commencée, ou transcription) : on le reprend.
         entries = await run_in_threadpool(history.list_entries)
         existing = next((e for e in entries if e.get("source_path") == str(source)), None)
-        if existing is not None and _job_or_404_id(existing["id"]) is not None:
+        if existing is not None and await _job_or_404_id(existing["id"]) is not None:
             return JSONResponse({"id": existing["id"], "existing": True})
-        job = jobs.create(source.name, options, source)
+        job = await run_in_threadpool(jobs.create, source.name, options, source)
     else:
-        job = jobs.create(Path(params.get("name", "video")).name or "video", options)
+        job = await run_in_threadpool(jobs.create, Path(params.get("name", "video")).name or "video", options)
         try:
-            size = 0
-            with open(job.input_path, "wb") as out:
-                async for chunk in request.stream():
-                    out.write(chunk)
-                    size += len(chunk)
-            if size == 0:
-                raise ValueError("Le fichier envoyé est vide.")
+            await _receive_file(request, job.input_path)
         except Exception as exc:
-            jobs.discard(job)
+            await run_in_threadpool(jobs.discard, job)
             return _error(str(exc) or "La réception du fichier a échoué.")
     try:
         await run_in_threadpool(jobs.open_video, job)
     except AudioError as exc:
-        jobs.discard(job)
+        await run_in_threadpool(jobs.discard, job)
         return _error(str(exc))
     return JSONResponse({"id": job.id})
 
@@ -249,7 +274,7 @@ async def open_video_project(request: Request) -> Response:
 async def transcribe_project(request: Request) -> Response:
     """Transcrit une vidéo ouverte sans transcription (même projet : la
     miniature est gardée), avec les réglages de l'accueil."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None:
         return _error("Transcription introuvable.", 404)
     if job.transcribed:
@@ -271,7 +296,7 @@ async def replace_video(request: Request) -> Response:
     (volume corrigé…) : fichier de l'ordinateur (« path », lu là où il est) ou
     envoyé par la page. Le texte, les sous-titres et le style sont gardés.
     Durée différente : 409, sauf avec « force=1 » (l'utilisateur a confirmé)."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     if job.video is None:
@@ -280,7 +305,7 @@ async def replace_video(request: Request) -> Response:
         return _error("Attendez la fin de la transcription ou de la création de la vidéo.", 409)
     params = request.query_params
     force = params.get("force") == "1"
-    source = _source_path(params.get("path", ""))
+    source = await run_in_threadpool(_source_path, params.get("path", ""))
     if params.get("path") and source is None:
         return _error("Ce fichier est introuvable. A-t-il été déplacé ou supprimé ?", 404)
     if source is not None:
@@ -290,13 +315,7 @@ async def replace_video(request: Request) -> Response:
         suffix = Path(params.get("name", "")).suffix.lower() or ".mp4"
         path = job.work_dir / f"remplacement-{uuid.uuid4().hex[:6]}{suffix}"
         try:
-            size = 0
-            with open(path, "wb") as out:
-                async for chunk in request.stream():
-                    out.write(chunk)
-                    size += len(chunk)
-            if size == 0:
-                raise ValueError("Le fichier envoyé est vide.")
+            await _receive_file(request, path)
         except Exception as exc:
             path.unlink(missing_ok=True)
             return _error(str(exc) or "La réception du fichier a échoué.")
@@ -314,10 +333,17 @@ async def replace_video(request: Request) -> Response:
     return JSONResponse({"id": job.id})
 
 
-def _source_path(value: str) -> Path | None:
+def _network_path(value: str) -> bool:
+    """Chemin vers un autre ordinateur du réseau (« \\\\serveur\\partage… » ou « //serveur/… ») ?"""
+    return value.startswith(("\\\\", "//", "\\/", "/\\"))
+
+
+def _source_path(value: str, network: bool = True) -> Path | None:
     """Chemin d'un fichier de l'ordinateur donné par la fenêtre de l'application
-    (None s'il est vide, introuvable ou si ce n'est pas un fichier)."""
-    if not value:
+    (None s'il est vide, introuvable ou si ce n'est pas un fichier).
+    `network` : False pour refuser un fichier d'un autre ordinateur du réseau
+    (simple lecture d'informations, qui ne doit jamais aller sur le réseau)."""
+    if not value or (not network and _network_path(value)):
         return None
     try:
         path = Path(value).expanduser()
@@ -331,7 +357,11 @@ def _source_path(value: str) -> Path | None:
 async def file_info(request: Request) -> Response:
     """Durée et nature (audio ou vidéo) d'un fichier de l'ordinateur, avant de
     lancer la transcription (fenêtre de l'application)."""
-    source = _source_path(request.query_params.get("path", ""))
+    # Un fichier d'un autre ordinateur du réseau (\\serveur\partage) seulement
+    # si la demande vient sûrement de notre page (« same-origin ») : une simple
+    # lecture venue d'ailleurs ne doit pas faire sortir l'application sur le réseau.
+    ours = request.headers.get("sec-fetch-site", "").lower() == "same-origin"
+    source = await run_in_threadpool(_source_path, request.query_params.get("path", ""), ours)
     if source is None:
         return _error("Fichier introuvable.", 404)
 
@@ -345,12 +375,16 @@ async def file_info(request: Request) -> Response:
     return JSONResponse(await run_in_threadpool(describe))
 
 
-def _job_or_404(request: Request) -> Job | None:
-    return _job_or_404_id(request.path_params["job_id"])
+async def _job_or_404(request: Request) -> Job | None:
+    return await _job_or_404_id(request.path_params["job_id"])
 
 
-def _job_or_404_id(job_id: str) -> Job | None:
-    return jobs.get(job_id) or jobs.restore(job_id)  # ou rouverte depuis l'historique
+async def _job_or_404_id(job_id: str) -> Job | None:
+    job = jobs.get(job_id)
+    if job is not None:
+        return job
+    # Rouverte depuis l'historique (lecture du disque : à côté, sans bloquer le serveur).
+    return await run_in_threadpool(jobs.restore, job_id)
 
 
 def _media_version(job: Job) -> str:
@@ -408,7 +442,7 @@ def _result(job: Job) -> dict:
 
 
 async def job_status(request: Request) -> Response:
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None:
         return _error("Transcription introuvable.", 404)
     data = {
@@ -436,7 +470,7 @@ async def job_status(request: Request) -> Response:
 
 
 async def cancel_job(request: Request) -> Response:
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None:
         return _error("Transcription introuvable.", 404)
     jobs.cancel(job)
@@ -482,13 +516,13 @@ async def clear_queue(request: Request) -> Response:
 
 async def set_names(request: Request) -> Response:
     """Noms donnés aux personnes (« Personne 1 » → « Marie »), gardés avec la transcription."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
         body = await request.json()
         names = {int(k): str(v).strip()[:60] for k, v in (body.get("names") or {}).items()}
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Noms invalides : {exc}")
     job.names = {k: v for k, v in names.items() if v}
     await run_in_threadpool(_remember, job)
@@ -498,7 +532,7 @@ async def set_names(request: Request) -> Response:
 async def set_cues(request: Request) -> Response:
     """Sous-titres corrigés à la main et style, gardés avec la transcription
     (« cues » : liste, ou null quand il n'y a plus de correction ; « style »)."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
@@ -515,7 +549,7 @@ async def set_cues(request: Request) -> Response:
         if "style" in body:
             style = body["style"]
             job.style = SubtitleStyle.from_dict(style).to_dict() if isinstance(style, dict) else None
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Sous-titres invalides : {exc}")
     await run_in_threadpool(_remember, job)
     return JSONResponse({"ok": True, "edited": job.cues is not None})
@@ -557,7 +591,7 @@ def _text_layout(job: Job, lang: str = "fr") -> dict:
 
 async def job_text(request: Request) -> Response:
     """Le texte complet, mot par mot, pour le texte cliquable (fichiers audio)."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     return JSONResponse(await run_in_threadpool(_text_layout, job, _lang(request)))
@@ -565,7 +599,7 @@ async def job_text(request: Request) -> Response:
 
 async def search_job(request: Request) -> Response:
     """Passages du texte qui correspondent à « q », avec leurs horaires."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     query = request.query_params.get("q", "")[:200]
@@ -580,14 +614,18 @@ async def search_job(request: Request) -> Response:
 
 
 async def list_history(request: Request) -> Response:
-    entries = await run_in_threadpool(history.list_entries)
-    for entry in entries:
-        job = jobs.get(entry["id"])
-        source = entry.get("source_path")
-        entry["has_file"] = (job is not None and job.input_path.exists()) or (
-            isinstance(source, str) and _source_path(source) is not None  # fichier lu là où il est, toujours là
-        )
-    return JSONResponse({"entries": entries})
+    def describe() -> list[dict]:
+        entries = history.list_entries()
+        for entry in entries:
+            job = jobs.get(entry["id"])
+            source = entry.get("source_path")
+            entry["has_file"] = (job is not None and job.input_path.exists()) or (
+                isinstance(source, str) and _source_path(source) is not None  # fichier lu là où il est, toujours là
+            )
+        return entries
+
+    # Lectures du disque (le fichier est-il toujours là ?) : à côté, sans bloquer le serveur.
+    return JSONResponse({"entries": await run_in_threadpool(describe)})
 
 
 async def delete_history(request: Request) -> Response:
@@ -595,7 +633,7 @@ async def delete_history(request: Request) -> Response:
     await run_in_threadpool(history.delete, job_id)
     job = jobs.get(job_id)
     if job is not None and job.status in ("termine", "erreur", "annule"):
-        jobs.discard(job)
+        await run_in_threadpool(jobs.discard, job)
     return JSONResponse({"ok": True})
 
 
@@ -617,7 +655,7 @@ def _export_options(body: dict, lang: str = "fr") -> ExportOptions:
 
 
 async def export_job(request: Request) -> Response:
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
@@ -629,15 +667,20 @@ async def export_job(request: Request) -> Response:
         filename = export_filename(job.transcript, options.format)
         if preview and options.format == "word":
             options.format = "texte"  # aperçu en texte du document Word
-        exported = await run_in_threadpool(export, job.transcript, options)
-    except (ValueError, TypeError, AttributeError) as exc:
+
+        def make() -> tuple:
+            exported = export(job.transcript, options)
+            longest = ""
+            if preview and options.format == "srt":  # le sous-titre le plus long, pour l'aperçu
+                longest = max((c.text for c in build_cues(job.transcript, options)), key=len, default="")
+            return exported, longest
+
+        exported, longest = await run_in_threadpool(make)
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Options d'export invalides : {exc}")
 
     if preview:
         text = exported.content.decode("utf-8")
-        longest = ""
-        if options.format == "srt":
-            longest = max((c.text for c in build_cues(job.transcript, options)), key=len, default="")
         return JSONResponse(
             {
                 "text": text[:PREVIEW_CHARS],
@@ -675,7 +718,7 @@ async def set_lexicon(request: Request) -> Response:
     try:
         body = await request.json()
         words = review.save_lexicon(body.get("words") or [])
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Lexique invalide : {exc}")
     except OSError as exc:
         return _error(f"Le lexique n'a pas pu être enregistré : {exc}", 500)
@@ -689,7 +732,7 @@ async def _doubts(job: Job) -> dict:
 
 
 async def job_doubts(request: Request) -> Response:
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     return JSONResponse(await _doubts(job))
@@ -699,7 +742,7 @@ async def review_doubt(request: Request) -> Response:
     """Un mot à vérifier est juste (« check ») ou corrigé (« fix ») ; un
     sous-titre a été corrigé à la main (« edit », reporté dans le texte) ; une
     correction est annulée ou rétablie (« restore »)."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
@@ -728,7 +771,7 @@ async def review_doubt(request: Request) -> Response:
             review.add_to_lexicon(remember)
     except review.PassageChanged as exc:
         return _error(f"{exc} La liste des mots à vérifier a été mise à jour.", 409)
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Demande invalide : {exc}")
     except OSError as exc:
         return _error(f"Le lexique n'a pas pu être enregistré : {exc}", 500)
@@ -804,8 +847,8 @@ async def list_fonts(request: Request) -> Response:
     })
 
 
-def _video_job(request: Request) -> Job | None:
-    job = _job_or_404(request)
+async def _video_job(request: Request) -> Job | None:
+    job = await _job_or_404(request)
     if job is None or job.transcript is None or job.video is None or not job.input_path.exists():
         return None
     return job
@@ -816,14 +859,14 @@ NO_VIDEO = "La vidéo n'est plus disponible : relancez la transcription du fichi
 
 async def make_cues(request: Request) -> Response:
     """Découpe la transcription en sous-titres, selon les réglages et le style."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
         body = await request.json()
         options = _export_options({**body, "uppercase": False, "max_chars": 0})
         style = SubtitleStyle.from_dict(body.get("style"))
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Réglages invalides : {exc}")
     cues = await run_in_threadpool(
         build_cues, job.transcript, options, measure_for(style), max_text_width(style), style.max_lines,
@@ -900,14 +943,14 @@ def _all_removed(job: Job, settings) -> list[tuple[float, float]]:
 async def cut_spans(request: Request) -> Response:
     """Passages retirés de la vidéo créée (blancs, hésitations, coupes à la
     main, dehors de l'extrait), pour la frise et l'aperçu."""
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     try:
         settings = await request.json()
         removed = _all_removed(job, settings)
         trim = _trim(job, settings)
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Réglages invalides : {exc}")
     return JSONResponse({"removed": removed, "removed_total": round(cuts.removed_total(removed), 3),
                          "duration": job.video.duration, "trim": trim})
@@ -919,6 +962,10 @@ async def cut_spans(request: Request) -> Response:
 
 _tracks: dict[tuple, list] = {}  # cadrages déjà calculés : (projet, fichier, début, fin) → trajet
 MAX_TRACKS = 30
+_tracks_lock = threading.Lock()
+# Un verrou par cadrage en calcul : deux demandes pour la même vidéo attendent
+# le même calcul (jusqu'à 90 s) au lieu de le faire deux fois.
+_track_locks: dict[tuple, threading.Lock] = {}
 
 
 def _frame_share(job: Job) -> float:
@@ -935,12 +982,27 @@ def _face_track(job: Job, trim) -> list[tuple[float, float]]:
         return []
     start, end = trim or (0.0, job.video.duration)
     key = (job.id, _media_version(job), round(start, 2), round(end, 2))
-    if key not in _tracks:
-        path = faces.follow(job.input_path, start, end, share)
-        while len(_tracks) >= MAX_TRACKS:
-            _tracks.pop(next(iter(_tracks)))
-        _tracks[key] = path
-    return _tracks[key]
+    with _tracks_lock:
+        if key in _tracks:
+            return _tracks[key]
+        lock = _track_locks.setdefault(key, threading.Lock())
+    try:
+        with lock:
+            with _tracks_lock:
+                if key in _tracks:  # calculé pendant l'attente, par une autre demande
+                    return _tracks[key]
+            # Arrêté si le projet est oublié (fermeture, place faite pour d'autres projets).
+            path = faces.follow(job.input_path, start, end, share, cancelled=lambda: jobs.get(job.id) is not job)
+            if getattr(path, "complete", True):  # un calcul interrompu n'est pas gardé
+                with _tracks_lock:
+                    while len(_tracks) >= MAX_TRACKS:
+                        _tracks.pop(next(iter(_tracks)))
+                    _tracks[key] = path
+            return path
+    finally:
+        with _tracks_lock:
+            if key in _tracks:
+                _track_locks.pop(key, None)
 
 
 def _track_pixels(job: Job, path) -> tuple[tuple[float, int], ...]:
@@ -951,13 +1013,13 @@ def _track_pixels(job: Job, path) -> tuple[tuple[float, int], ...]:
 async def face_track(request: Request) -> Response:
     """Cadrage qui suit le visage, pour l'aperçu : {"track": [[moment, cadrage]]}
     (liste vide : aucun visage trouvé, le cadrage choisi à la main est gardé)."""
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     try:
         trim = _trim(job, await request.json())
         path = await run_in_threadpool(_face_track, job, trim)
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Réglages invalides : {exc}")
     except Exception as exc:  # fichier illisible, modèle absent…
         traceback.print_exc()
@@ -1043,11 +1105,9 @@ async def upload_asset(request: Request) -> Response:
     except KeyError:
         return _error("Fichier inconnu.", 404)
     limit = montage.MAX_LOGO_BYTES if kind == "logo" else montage.MAX_MUSIC_BYTES
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > limit:
-            return _error("Fichier trop volumineux.")
+    data = await _read_body(request, limit)
+    if data is None:
+        return _error("Fichier trop volumineux.")
     if kind == "logo":
         extension = _image_extension(bytes(data[:16]))
         if not extension:
@@ -1094,7 +1154,7 @@ async def delete_asset(request: Request) -> Response:
 
 async def best_passages(request: Request) -> Response:
     """Meilleurs passages d'une longue vidéo, à transformer en vidéos courtes."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     lexicon = await run_in_threadpool(review.load_lexicon)
@@ -1104,12 +1164,12 @@ async def best_passages(request: Request) -> Response:
 
 async def publish_text(request: Request) -> Response:
     """Titres, description et mots-dièse proposés (« trim » : pour l'extrait seulement)."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
         trim = _trim(job, await request.json())
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Réglages invalides : {exc}")
     words = job.transcript.words
     if trim:
@@ -1125,14 +1185,14 @@ async def update_check(request: Request) -> Response:
 
 async def suggest(request: Request) -> Response:
     """Mots-clés (« keywords »), emojis (« emojis ») ou zooms (« zooms ») proposés pour les sous-titres envoyés."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
         body = await request.json()
         cues = cues_from_json(body.get("cues") or [], max(job.transcript.duration, job.video.duration if job.video else 0))
         kind = body.get("kind")
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Demande invalide : {exc}")
     # cues_from_json remet les sous-titres en ordre et écarte ceux qui sont
     # invalides : chacun retrouve son numéro dans la liste de la page par son début.
@@ -1155,7 +1215,7 @@ async def suggest(request: Request) -> Response:
 
 
 async def video_file(request: Request) -> Response:
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     return FileResponse(job.input_path, media_type=_video_type(job.input_path))
@@ -1163,7 +1223,7 @@ async def video_file(request: Request) -> Response:
 
 async def media_file(request: Request) -> Response:
     """Le fichier audio ou vidéo d'origine, pour le lecteur de la page."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None or not job.input_path.exists():
         return _error("Le fichier n'est plus disponible : relancez la transcription.", 404)
     return FileResponse(job.input_path, media_type=_video_type(job.input_path))
@@ -1183,7 +1243,7 @@ def _video_type(path: Path) -> str:
 
 async def video_frame(request: Request) -> Response:
     """Aperçu exact : une image de la vidéo avec les sous-titres dessinés par FFmpeg."""
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     try:
@@ -1204,7 +1264,7 @@ async def video_frame(request: Request) -> Response:
             video.render_frame, job.input_path, job.work_dir, cues, style, job.video, time_s, 1280, crop,
             video.zoom_at(edit.zooms, time_s), progress_at, edit.logo,
         )
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Réglages invalides : {exc}")
     except video.VideoError as exc:
         return _error(str(exc), 500)
@@ -1224,7 +1284,7 @@ async def start_render(request: Request) -> Response:
     """Crée la vidéo avec les sous-titres ; « intro » (en secondes, 0 pour une
     seule image) : la miniature envoyée juste avant est posée sur le début.
     Sans sous-titres (module Miniature), la vidéo n'a que la miniature au début."""
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     try:
@@ -1240,7 +1300,7 @@ async def start_render(request: Request) -> Response:
                 return _error("La miniature du début de la vidéo n'a pas été préparée.")
             seconds = subtitles.clamp(float(body["intro"]), 0.0, 5.0)
             intro = video.Intro(job.intro_file, video.intro_frame_count(job.video, seconds))
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Réglages invalides : {exc}")
     if not cues and intro is None and not edit.changes_picture and not edit.changes_sound:
         return _error("Il n'y a aucun sous-titre à incruster.")
@@ -1248,31 +1308,64 @@ async def start_render(request: Request) -> Response:
     if hardware:  # la carte doit savoir créer le format de l'original (H.264 ou H.265)
         hevc = video.output_codec(job.video) == "hevc"
         profile = await run_in_threadpool(video.hardware_encoder, None, hevc)
-    if job.render is not None:
-        job.render.cancel_event.set()
-        job.render.output_path.unlink(missing_ok=True)
+    _drop_render(job)
     job.render = video.Render(job.work_dir / video.output_name(job.source_name, job.video, _lang(request),
                                                               subtitles=bool(cues)))
     job.render.start(job.input_path, job.work_dir, cues, style, job.video, profile, intro, edit)
+    _forget_old_intros(job)
     return JSONResponse(job.render.to_dict())
 
 
+def _drop_render(job: Job) -> None:
+    """Arrête la vidéo précédente du projet et supprime son fichier. Si FFmpeg
+    l'écrit encore, c'est lui qui la supprime en s'arrêtant (video.burn) :
+    sous Windows, un fichier ouvert ne peut pas être supprimé."""
+    render = job.render
+    if render is None:
+        return
+    render.cancel_event.set()
+    # Seulement dans le dossier de travail : une vidéo de la série rangée à côté
+    # de l'original appartient désormais à l'utilisateur.
+    if render.status not in ("en_attente", "en_cours") and job.work_dir in render.output_path.parents:
+        try:
+            render.output_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _forget_old_intros(job: Job) -> None:
+    """Supprime les miniatures du début préparées avant la dernière, sauf celle
+    de la vidéo en cours de création (elle la lit encore)."""
+    keep = {job.intro_file}
+    if job.render is not None and job.render.intro is not None:
+        keep.add(job.render.intro.file)
+    try:
+        old = [path for path in job.work_dir.glob("miniature-debut-*.png") if path.name not in keep]
+    except OSError:
+        return
+    for path in old:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:  # encore ouverte (Windows) : supprimée avec le dossier de travail
+            pass
+
+
 async def render_status(request: Request) -> Response:
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.render is None:
         return _error("Aucun export en cours.", 404)
     return JSONResponse(job.render.to_dict())
 
 
 async def cancel_render(request: Request) -> Response:
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is not None and job.render is not None:
         job.render.cancel_event.set()
     return JSONResponse({"ok": True})
 
 
 async def render_file(request: Request) -> Response:
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     render = job.render if job is not None else None
     if render is None or render.status != "termine" or not render.output_path.exists():
         return _error("La vidéo n'est pas disponible.", 404)
@@ -1324,31 +1417,65 @@ def _batch_one(job: Job, item: dict, body: dict, style: SubtitleStyle, options: 
                                   style.max_lines, subtitles.highlight_extra(style))
     edit = _edit(body, job, cues)
     profile = video.hardware_encoder(None, video.output_codec(job.video) == "hevc") if hardware else None
-    if job.render is not None:
-        job.render.cancel_event.set()
-        job.render.output_path.unlink(missing_ok=True)
-    render = video.Render(job.work_dir / video.output_name(job.source_name, job.video, lang, subtitles=bool(cues)))
+    _drop_render(job)
+    name = video.output_name(job.source_name, job.video, lang, subtitles=bool(cues))
+    # Créée directement à côté du fichier d'origine, sous un nom provisoire
+    # (« nom.part.mp4 » : FFmpeg reconnaît encore le format), renommée à la fin :
+    # pas de copie, ni de vidéo en double dans le dossier temporaire.
+    target = partial = None
+    if job.source_path is not None:
+        target = _free_path(job.source_path.parent, name)
+        partial = _writable(target.with_name(f"{target.stem}.part{target.suffix}"))
+    render = video.Render(partial or job.work_dir / name)  # dossier en lecture seule : dans le projet
     render.hardware, render.edit = profile, edit
     job.render = batch.renders[job.id] = render
     if batch.cancel_event.is_set():
         render.cancel_event.set()
-    render._run(job.input_path, job.work_dir, cues, style, job.video)  # (attend la fin de la création)
+    try:
+        render._run(job.input_path, job.work_dir, cues, style, job.video)  # (attend la fin de la création)
+    finally:
+        if partial is not None and render.status != "termine":
+            _remove_quietly(partial)
     if render.status == "annule":
         item["status"] = "annule"
     elif render.status != "termine":
         item["status"], item["error"] = "erreur", render.error or "La vidéo n'a pas pu être créée."
     else:
-        if job.source_path is not None:  # rangée à côté du fichier d'origine, sans rien écraser
-            target = _free_path(job.source_path.parent, render.output_path.name)
+        if target is not None and partial is None:  # pas pu l'écrire à côté de l'original : on essaie de la copier
             temporary = target.with_name(target.name + ".part")
             try:
                 shutil.copyfile(render.output_path, temporary)
                 os.replace(temporary, target)
                 item["path"] = str(target)
             except OSError as exc:  # dossier en lecture seule, disque plein… : elle reste dans le projet
-                temporary.unlink(missing_ok=True)
+                _remove_quietly(temporary)
                 print(f"La vidéo n'a pas pu être rangée à côté de l'original : {exc}")
+        elif target is not None:
+            try:
+                os.replace(partial, target)
+                render.output_path = target
+                item["path"] = str(target)
+            except OSError as exc:  # le nom provisoire reste : la vidéo est quand même là
+                print(f"La vidéo n'a pas pu être renommée : {exc}")
+                item["path"] = str(partial)
         item["status"] = "termine"
+
+
+def _writable(path: Path) -> Path | None:
+    """`path` si un fichier peut y être créé (il est créé, vide), sinon None."""
+    try:
+        with open(path, "xb"):
+            pass
+        return path
+    except OSError:
+        return None
+
+
+def _remove_quietly(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _batch_run(targets: list[Job], body: dict, style: SubtitleStyle, options: ExportOptions,
@@ -1381,27 +1508,35 @@ async def start_batch(request: Request) -> Response:
     (comme pour une seule vidéo, sans extrait ni coupe à la main)."""
     if batch.running:
         return _error("Des vidéos sont déjà en cours de création.", 409)
-    try:
-        body = await request.json()
-        style = SubtitleStyle.from_dict(body.get("style"))
-        cutting = body.get("cutting") if isinstance(body.get("cutting"), dict) else {}
-        options = _export_options({**cutting, "uppercase": False, "max_chars": 0})
-        settings = body.get("cuts") if isinstance(body.get("cuts"), dict) else {}
-        body = {**body, "cuts": {"silence": settings.get("silence", 0), "fillers": settings.get("fillers") is True}}
-        _cut_settings(body["cuts"])
-    except (ValueError, TypeError, AttributeError) as exc:
-        return _error(f"Réglages invalides : {exc}")
-    targets = _batch_targets()
-    if not targets:
-        return _error("Aucune vidéo transcrite dans la file d'attente.")
-    batch.items = [{"id": job.id, "name": job.source_name, "status": "en_attente", "path": "", "error": ""}
-                   for job in targets]
-    batch.renders = {}
-    batch.cancel_event = threading.Event()
+    # La série est réservée tout de suite, avant de lire la demande : deux
+    # clics rapprochés ne lancent pas deux séries.
     batch.running = True
-    args = (targets, body, style, options, bool(body.get("hardware", False)), _lang(request))
-    threading.Thread(target=_batch_run, args=args, daemon=True).start()
-    return JSONResponse(batch.to_dict())
+    started = False
+    try:
+        try:
+            body = await request.json()
+            style = SubtitleStyle.from_dict(body.get("style"))
+            cutting = body.get("cutting") if isinstance(body.get("cutting"), dict) else {}
+            options = _export_options({**cutting, "uppercase": False, "max_chars": 0})
+            settings = body.get("cuts") if isinstance(body.get("cuts"), dict) else {}
+            body = {**body, "cuts": {"silence": settings.get("silence", 0), "fillers": settings.get("fillers") is True}}
+            _cut_settings(body["cuts"])
+        except (ValueError, TypeError, AttributeError, OverflowError) as exc:
+            return _error(f"Réglages invalides : {exc}")
+        targets = _batch_targets()
+        if not targets:
+            return _error("Aucune vidéo transcrite dans la file d'attente.")
+        batch.items = [{"id": job.id, "name": job.source_name, "status": "en_attente", "path": "", "error": ""}
+                       for job in targets]
+        batch.renders = {}
+        batch.cancel_event = threading.Event()
+        args = (targets, body, style, options, bool(body.get("hardware", False)), _lang(request))
+        threading.Thread(target=_batch_run, args=args, daemon=True).start()
+        started = True
+        return JSONResponse(batch.to_dict())
+    finally:
+        if not started:
+            batch.running = False
 
 
 async def batch_status(request: Request) -> Response:
@@ -1440,7 +1575,7 @@ async def save_subtitle_style(request: Request) -> Response:
     try:
         body = await request.json()
         style, mine = await run_in_threadpool(subtitles.save_style, body)
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Style invalide : {exc}")
     except OSError as exc:
         return _error(f"Le style n'a pas pu être enregistré : {exc}", 500)
@@ -1471,7 +1606,7 @@ async def save_thumbnail_style(request: Request) -> Response:
     try:
         body = await request.json()
         style, mine = await run_in_threadpool(thumbnail.save_style, body)
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Style invalide : {exc}")
     except OSError as exc:
         return _error(f"Le style n'a pas pu être enregistré : {exc}", 500)
@@ -1488,7 +1623,7 @@ async def delete_thumbnail_style(request: Request) -> Response:
 
 async def set_thumbnail(request: Request) -> Response:
     """Réglages de la miniature, gardés avec la transcription (« design » : null pour les oublier)."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
@@ -1496,7 +1631,7 @@ async def set_thumbnail(request: Request) -> Response:
         if not isinstance(body, dict):
             raise TypeError("corps invalide")
         job.thumbnail = thumbnail.clean_design(body.get("design"))
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Réglages de la miniature invalides : {exc}")
     await run_in_threadpool(_remember, job)
     return JSONResponse({"ok": True})
@@ -1509,7 +1644,7 @@ def _frame_time(job: Job, value) -> float:
 async def thumbnail_frame(request: Request) -> Response:
     """L'image de la vidéo choisie pour la miniature, en pleine taille (PNG),
     avec les sous-titres si « subtitles » (et « cues », « style »)."""
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     try:
@@ -1519,7 +1654,7 @@ async def thumbnail_frame(request: Request) -> Response:
         image = await run_in_threadpool(
             video.capture_frame, job.input_path, job.work_dir, job.video, time_s, cues, style
         )
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         return _error(f"Réglages invalides : {exc}")
     except video.VideoError as exc:
         return _error(str(exc), 500)
@@ -1530,7 +1665,7 @@ async def thumbnail_frame(request: Request) -> Response:
 
 async def thumbnail_small_frame(request: Request) -> Response:
     """Petite image de la vidéo (images proposées), en JPEG."""
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     try:
@@ -1550,22 +1685,29 @@ async def thumbnail_small_frame(request: Request) -> Response:
 
 async def thumbnail_proposals(request: Request) -> Response:
     """Moments de la vidéo qui feraient une bonne miniature (calculés une fois par vidéo)."""
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
-    if job.proposals is None:
-        duration = max(job.video.duration, job.transcript.duration)
-        try:
-            job.proposals = await run_in_threadpool(thumbnail.propose_frames, job.input_path, duration)
-        except Exception:  # vidéo illisible par PyAV : pas de proposition, le reste fonctionne
-            traceback.print_exc()
-            job.proposals = []
-    return JSONResponse({"frames": job.proposals})
+    return JSONResponse({"frames": await run_in_threadpool(_proposals, job)})
+
+
+def _proposals(job: Job) -> list:
+    """Images proposées pour la miniature, calculées une seule fois même si la
+    page les demande deux fois de suite (la seconde demande attend la première)."""
+    with job.proposals_lock:
+        if job.proposals is None:
+            duration = max(job.video.duration, job.transcript.duration)
+            try:
+                job.proposals = thumbnail.propose_frames(job.input_path, duration)
+            except Exception:  # vidéo illisible par PyAV : pas de proposition, le reste fonctionne
+                traceback.print_exc()
+                job.proposals = []
+        return job.proposals
 
 
 async def job_waveform(request: Request) -> Response:
     """Forme d'onde de la frise ; « pending » : encore en calcul (vidéo ouverte sans transcription)."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     pending = jobs.waveform(job)
@@ -1574,7 +1716,7 @@ async def job_waveform(request: Request) -> Response:
 
 async def thumbnail_titles(request: Request) -> Response:
     """Titres proposés : des phrases courtes de la transcription (« time » : moment de l'image)."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None:
         return _error("Transcription introuvable.", 404)
     try:
@@ -1588,7 +1730,7 @@ async def thumbnail_titles(request: Request) -> Response:
 async def upload_thumbnail_image(request: Request) -> Response:
     """La miniature dessinée par la page : à enregistrer (« kind=export »), ou à
     poser au début de la vidéo (« kind=intro », en PNG)."""
-    job = _video_job(request)
+    job = await _video_job(request)
     if job is None:
         return _error(NO_VIDEO, 404)
     params = request.query_params
@@ -1596,11 +1738,9 @@ async def upload_thumbnail_image(request: Request) -> Response:
     image_format = params.get("format", "")
     if kind not in ("export", "intro") or image_format not in IMAGE_TYPES or (kind == "intro" and image_format != "png"):
         return _error("Demande invalide.")
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > MAX_IMAGE_BYTES:
-            return _error("Image trop volumineuse.")
+    data = await _read_body(request, MAX_IMAGE_BYTES)
+    if data is None:
+        return _error("Image trop volumineuse.")
     if not data.startswith(IMAGE_TYPES[image_format][1]):
         return _error("Image invalide.")
     # Un nom de fichier à chaque fois : une vidéo en cours de création garde la sienne.
@@ -1616,6 +1756,7 @@ async def upload_thumbnail_image(request: Request) -> Response:
         return _error(f"La miniature n'a pas pu être préparée : {exc}", 500)
     if kind == "intro":
         job.intro_file = name
+        await run_in_threadpool(_forget_old_intros, job)
         return JSONResponse({"ok": True})
     if job.thumbnail_file is not None:
         job.thumbnail_file[0].unlink(missing_ok=True)
@@ -1628,14 +1769,12 @@ async def upload_thumbnail_image(request: Request) -> Response:
 async def upload_own_thumbnail(request: Request) -> Response:
     """Sa propre miniature, faite dans un autre logiciel (JPG, PNG ou WebP) :
     gardée avec le projet, elle remplace la précédente."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     if job is None or job.transcript is None or job.video is None:
         return _error("Transcription introuvable.", 404)
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > MAX_IMAGE_BYTES:
-            return _error("Image trop volumineuse.")
+    data = await _read_body(request, MAX_IMAGE_BYTES)
+    if data is None:
+        return _error("Image trop volumineuse.")
     extension = _image_extension(bytes(data[:16]))
     if not extension:
         return _error("Choisissez une image JPG, PNG ou WebP.")
@@ -1648,7 +1787,7 @@ async def upload_own_thumbnail(request: Request) -> Response:
 
 async def own_thumbnail(request: Request) -> Response:
     """La miniature importée pour ce projet."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     path = history.image_path(job.id) if job is not None else None
     if path is None:
         return _error("Aucune miniature importée.", 404)
@@ -1657,7 +1796,7 @@ async def own_thumbnail(request: Request) -> Response:
 
 async def thumbnail_image(request: Request) -> Response:
     """La dernière miniature préparée (« kind=export »), à enregistrer sur l'ordinateur."""
-    job = _job_or_404(request)
+    job = await _job_or_404(request)
     saved = job.thumbnail_file if job is not None else None
     if saved is None or not saved[0].exists():
         return _error("La miniature n'est pas disponible.", 404)
@@ -1680,19 +1819,51 @@ class InterfaceFiles(StaticFiles):
         return response
 
 
-class RequireAppHeader:
-    """Refuse les actions (POST, DELETE…) qui ne viennent pas de notre page.
+def _own_origin(origin: str, scope) -> bool:
+    """L'adresse « Origin » est-elle celle de l'application elle-même
+    (http://127.0.0.1:port ou http://localhost:port, sur le port du serveur) ?"""
+    try:
+        parsed = urllib.parse.urlsplit(origin)
+        port = parsed.port
+    except ValueError:
+        return False
+    server_port = (scope.get("server") or (None, None))[1]
+    if port is None:
+        port = 80
+    if server_port is None:
+        server_port = 80
+    return parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost") and port == server_port
 
-    Un autre site ouvert dans le navigateur ne peut pas ajouter cet en-tête.
+
+class RequireAppHeader:
+    """Refuse les demandes qui ne viennent pas de notre page.
+
+    - Actions (POST, DELETE…) : il faut l'en-tête de l'application, qu'un autre
+      site ouvert dans le navigateur ne peut pas ajouter.
+    - Toutes les demandes à « /api/ », lectures comprises : refusées si le
+      navigateur dit qu'elles viennent d'un autre site (« Sec-Fetch-Site »,
+      « Origin »). Un autre site ne peut donc pas faire lire à l'application un
+      fichier de son choix. Les vidéos et images affichées par la page
+      elle-même viennent du même site : elles passent.
     """
 
     def __init__(self, app) -> None:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD"):
+        if scope["type"] == "http":
             headers = dict(scope["headers"])
-            if headers.get(API_HEADER.encode()) != b"1":
+            refused = False
+            if scope.get("path", "").startswith("/api/"):
+                site = headers.get(b"sec-fetch-site", b"").decode("latin-1").strip().lower()
+                origin = headers.get(b"origin")
+                if site in ("cross-site", "same-site"):
+                    refused = True
+                elif origin is not None and not _own_origin(origin.decode("latin-1"), scope):
+                    refused = True
+            if scope["method"] not in ("GET", "HEAD") and headers.get(API_HEADER.encode()) != b"1":
+                refused = True
+            if refused:
                 response = _error("Requête refusée.", 403)
                 await response(scope, receive, send)
                 return
@@ -1770,10 +1941,20 @@ routes = [
 ]
 
 
+def _tidy_up() -> None:
+    try:
+        models.remove_abandoned_downloads()
+        history.remove_leftovers()
+    except Exception:
+        traceback.print_exc()
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app):
     video.cleanup_old_work_dirs()
     models.remove_flagged()  # suppressions remises au démarrage (bibliothèques NVIDIA en cours d'utilisation)
+    # Téléchargements interrompus oubliés depuis longtemps, fichiers temporaires de l'historique.
+    threading.Thread(target=_tidy_up, name="rangement", daemon=True).start()
     acceleration.prepare_nvidia_libraries(models.nvidia_libraries_dir())
     # La carte NVIDIA est cherchée dès le démarrage, en arrière-plan : la liste
     # des modèles, demandée par la page juste après, n'a souvent plus à l'attendre.

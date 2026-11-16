@@ -28,7 +28,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
-from .desktop import data_dir
+from .desktop import data_dir, write_atomic
 from .subtitles import cue_to_json
 from .transcript import Transcript, Word
 
@@ -43,6 +43,11 @@ def history_dir() -> Path:
     folder = data_dir() / "historique"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+def valid_id(job_id) -> bool:
+    """Un numéro de projet n'a que des lettres et des chiffres (jamais « .. » ni « \\ »)."""
+    return isinstance(job_id, str) and bool(job_id) and all(ch.isalnum() for ch in job_id)
 
 
 def entry_path(job_id: str) -> Path:
@@ -103,10 +108,19 @@ def transcript_from_dict(data: dict) -> Transcript:
 # --------------------------------------------------------------------------
 
 
-def _write_json(path: Path, data: dict) -> None:
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    os.replace(temporary, path)
+def _write_json(path: Path, data) -> None:
+    write_atomic(path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+
+def remove_leftovers() -> None:
+    """Supprime les fichiers « .tmp » laissés par un enregistrement interrompu
+    (coupure de courant, application fermée de force). Appelé au démarrage."""
+    with _lock:
+        try:
+            for path in history_dir().glob("*.tmp"):
+                path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _read_index() -> list[dict]:
@@ -128,6 +142,8 @@ def summary(job) -> dict:
         "id": job.id,
         "name": job.source_name,
         "created_at": job.created_at,
+        # Dernier enregistrement : la liste montre d'abord le projet modifié le plus récemment.
+        "updated_at": getattr(job, "updated_at", None) or job.created_at,
         "duration": transcript.duration,
         "word_count": len(transcript.words),
         "language": transcript.language,
@@ -142,15 +158,30 @@ def summary(job) -> dict:
     }
 
 
+def _recency(entry: dict) -> float:
+    """Moment du dernier enregistrement (les anciens projets n'ont que leur date de création)."""
+    try:
+        return float(entry.get("updated_at") or entry.get("created_at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def save(job) -> None:
-    """Enregistre (ou met à jour) une transcription terminée."""
+    """Enregistre (ou met à jour) une transcription terminée.
+
+    Les projets sont rangés par date du dernier enregistrement : le projet
+    enregistré passe en tête, et ce sont les projets laissés de côté depuis le
+    plus longtemps qui sont supprimés au-delà de MAX_ENTRIES (jamais celui
+    qu'on enregistre)."""
     if job.transcript is None:
         return
+    job.updated_at = max(stamp(), float(getattr(job, "updated_at", 0) or 0))
     entry = {
         "version": VERSION,
         "id": job.id,
         "name": job.source_name,
         "created_at": job.created_at,
+        "updated_at": job.updated_at,
         "started_at": job.started_at,
         "finished_at": job.finished_at,
         "model_id": job.options.model_id,
@@ -167,13 +198,36 @@ def save(job) -> None:
     }
     with _lock:
         _write_json(entry_path(job.id), entry)
-        entries = [e for e in _read_index() if e["id"] != job.id]
-        entries.insert(0, summary(job))
-        entries.sort(key=lambda e: -float(e.get("created_at", 0)))
-        for old in entries[MAX_ENTRIES:]:
+        before = _read_index()
+        entries = [e for e in before if e["id"] != job.id]
+        new = summary(job)
+        entries.insert(0, new)
+        entries.sort(key=lambda e: -_recency(e))
+        kept, removed = entries[:MAX_ENTRIES], entries[MAX_ENTRIES:]
+        for old in removed:
+            if old["id"] == job.id:  # jamais le projet qu'on enregistre
+                continue
             entry_path(old["id"]).unlink(missing_ok=True)
             _remove_image(old["id"])
-        _write_index(entries[:MAX_ENTRIES])
+        if not any(e["id"] == job.id for e in kept):
+            kept = [new, *kept[:MAX_ENTRIES - 1]]
+        if not _same_index(before, kept, job.id):
+            _write_index(kept)
+
+
+def _same_index(before: list[dict], after: list[dict], job_id: str) -> bool:
+    """Vrai si la liste ne change pas (même ordre, mêmes résumés) : inutile de
+    la réécrire. La date du dernier enregistrement du projet enregistré compte
+    seulement s'il n'était pas déjà en tête."""
+    if [e["id"] for e in before] != [e["id"] for e in after]:
+        return False
+    for old, new in zip(before, after):
+        if old["id"] == job_id:
+            old = {k: v for k, v in old.items() if k != "updated_at"}
+            new = {k: v for k, v in new.items() if k != "updated_at"}
+        if old != new:
+            return False
+    return True
 
 
 def list_entries() -> list[dict]:
@@ -184,7 +238,7 @@ def list_entries() -> list[dict]:
 
 
 def load(job_id: str) -> Optional[dict]:
-    if not job_id or not all(ch.isalnum() for ch in job_id):
+    if not valid_id(job_id):
         return None
     try:
         data = json.loads(entry_path(job_id).read_text(encoding="utf-8"))
@@ -194,6 +248,8 @@ def load(job_id: str) -> Optional[dict]:
 
 
 def delete(job_id: str) -> None:
+    if not valid_id(job_id):
+        return
     with _lock:
         entry_path(job_id).unlink(missing_ok=True)
         _remove_image(job_id)
@@ -223,10 +279,15 @@ def save_image(job_id: str, data: bytes, extension: str) -> None:
     """Garde la miniature importée avec le projet (elle remplace la précédente)."""
     if extension not in IMAGE_EXTENSIONS:
         raise ValueError("type d'image inconnu")
+    if not valid_id(job_id):
+        raise ValueError("projet inconnu")
     path = history_dir() / f"{job_id}-miniature.{extension}"
     temporary = path.with_name(path.name + ".tmp")
     with _lock:
-        temporary.write_bytes(data)
+        with open(temporary, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
         _remove_image(job_id)
         os.replace(temporary, path)
 

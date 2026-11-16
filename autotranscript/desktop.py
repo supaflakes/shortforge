@@ -128,17 +128,45 @@ def data_dirs() -> tuple[Path, Path]:
     return root / "shortforge", root / "auto-transcript"
 
 
+_data_dir_found: dict[tuple[Path, Path], Path] = {}  # dossier trouvé la première fois
+
+
 def data_dir() -> Path:
     """Dossier des données de l'application (journal, historique, lexique,
-    mémoire de la fenêtre). Celui d'Auto Transcript est repris tel quel."""
-    base, old = data_dirs()
+    mémoire de la fenêtre). Celui d'Auto Transcript est repris tel quel.
+    Le dossier est cherché (et créé) une seule fois : il est ensuite gardé en mémoire."""
+    dirs = data_dirs()
+    known = _data_dir_found.get(dirs)
+    if known is not None:
+        return known
+    base, old = dirs
     if not base.exists() and old.is_dir():
         try:
             old.rename(base)
         except OSError:
             return old  # dossier occupé (ancienne version encore ouverte ?) : on garde l'ancien
     base.mkdir(parents=True, exist_ok=True)
+    _data_dir_found[dirs] = base
     return base
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Écrit un fichier de données sans risque de le laisser à moitié écrit :
+    le texte va d'abord dans un fichier « .tmp », bien posé sur le disque
+    (fsync), qui remplace ensuite l'ancien fichier d'un seul coup."""
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        with open(temporary, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def log_to_file_if_no_console() -> Optional[Path]:
@@ -147,8 +175,14 @@ def log_to_file_if_no_console() -> Optional[Path]:
     if sys.stdout is not None and sys.stderr is not None:
         return None
     path = data_dir() / "journal.txt"
-    mode = "w" if path.exists() and path.stat().st_size > 2_000_000 else "a"
-    log = open(path, mode, encoding="utf-8", buffering=1)
+    if path.exists() and path.stat().st_size > 2_000_000:
+        # Trop gros : il devient « journal-ancien.txt » (au lieu d'être vidé),
+        # pour garder la trace de la séance précédente, utile après un plantage.
+        try:
+            os.replace(path, path.with_name("journal-ancien.txt"))
+        except OSError:
+            pass
+    log = open(path, "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = log
     return path
 
@@ -246,7 +280,16 @@ class Api:
                 self._tray.Visible = False  # l'icône ne reste pas dans la barre des tâches
 
         form.Invoke(Action(show))
-        threading.Timer(20, lambda: form.Invoke(Action(hide))).start()
+
+        def hide_later() -> None:
+            try:
+                form.Invoke(Action(hide))
+            except Exception:  # fenêtre déjà fermée : rien à cacher
+                pass
+
+        timer = threading.Timer(20, hide_later)
+        timer.daemon = True  # ne garde pas l'application ouverte après la fermeture de la fenêtre
+        timer.start()
         try:
             _flash_window(int(form.Handle.ToInt64()))
         except Exception:

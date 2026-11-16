@@ -22,7 +22,7 @@ from . import history, i18n, models, thumbnail
 from .audio import SAMPLE_RATE, AudioError, decode_audio, peaks
 from .awake import keep_awake
 from .diarize import DiarizationCancelled, DiarizationError, diarize
-from .engine import TranscriptionCancelled, create_engine, detect_speech
+from .engine import TranscriptionCancelled, create_engine, detect_speech, gpu_failure
 from .exporters import Cue
 from .subtitles import SubtitleStyle, cues_from_json
 from .transcript import Transcript, assign_speakers, fit_words_to_speech
@@ -95,13 +95,18 @@ class Job:
         self.render: Optional[Render] = None  # export de la vidéo avec les sous-titres
         self.thumbnail: Optional[dict] = None  # réglages de la miniature (thumbnail.py)
         self.proposals: Optional[list] = None  # images proposées pour la miniature (calculées une fois)
+        self.proposals_lock = threading.Lock()  # une seule recherche d'images proposées à la fois
         self.intro_file = ""  # miniature à poser au début de la vidéo (image du dossier de travail)
         self.thumbnail_file: Optional[tuple[Path, str]] = None  # miniature à enregistrer : (fichier, nom proposé)
         # Fait partie de la file d'attente affichée sur l'accueil (plusieurs fichiers à la suite).
         self.queued = False
 
         self.cancel_event = threading.Event()
+        # Numéro de la dernière demande de transcription : une demande plus
+        # ancienne restée dans la file (annulée puis redemandée) est ignorée.
+        self.run_token = 0
         self.created_at = time.time()
+        self.updated_at = self.created_at  # dernier enregistrement dans l'historique
         self.started_at: Optional[float] = None
         self.finished_at: Optional[float] = None
 
@@ -144,35 +149,44 @@ class JobManager:
         self._jobs: "OrderedDict[str, Job]" = OrderedDict()
         self._lock = threading.Lock()
         self._run_lock = threading.Lock()  # une seule transcription à la fois
-        # Transcriptions à faire, dans l'ordre où elles ont été demandées.
-        self._waiting: "queue.Queue[Job]" = queue.Queue()
+        # Transcriptions à faire, dans l'ordre où elles ont été demandées :
+        # (projet, numéro de la demande).
+        self._waiting: "queue.Queue[tuple[Job, int]]" = queue.Queue()
         self._worker: Optional[threading.Thread] = None
         # Formes d'onde des vidéos ouvertes sans transcription : en calcul, déjà essayées.
         self._waveforms_running: set[str] = set()
         self._waveforms_tried: set[str] = set()
 
     def create(self, source_name: str, options: JobOptions, source_path: Optional[Path] = None) -> Job:
+        """Nouveau projet. Lent (dossiers créés et supprimés sur le disque) : la
+        page l'appelle hors de la boucle du serveur."""
         job = Job(source_name, options, source_path)
         with self._lock:
             self._jobs[job.id] = job
-            self._forget_oldest()
+            forgotten = self._forget_oldest()
             for old in list(self._jobs.values())[:-MAX_MEDIA_KEPT]:
-                if not old.busy:  # pas pendant la transcription ni la création de la vidéo
-                    self._forget_media(old)
+                # Pas pendant la transcription ni la création de la vidéo, ni dans la file d'attente.
+                if not old.busy and not old.queued:
+                    forgotten.append(old)
+        for old in forgotten:  # suppression des fichiers sans bloquer les autres demandes
+            self._forget_media(old)
         return job
 
-    def _forget_oldest(self) -> None:
+    def _forget_oldest(self) -> list[Job]:
         """Oublie les plus anciennes transcriptions au-delà de MAX_JOBS_KEPT (elles
         restent dans l'historique), sauf celles qui sont en plein calcul : une
         transcription ou une vidéo en cours n'est jamais arrêtée pour faire de la place.
-        À appeler avec self._lock."""
+        À appeler avec self._lock. Renvoie les projets oubliés : leurs fichiers
+        sont à supprimer (`_forget_media`), de préférence une fois self._lock libéré."""
+        forgotten = []
         for old in list(self._jobs.values()):
             if len(self._jobs) <= MAX_JOBS_KEPT:
                 break
             if not old.busy and not old.queued:  # la file d'attente garde ses transcriptions
                 del self._jobs[old.id]
                 old.cancel_event.set()
-                self._forget_media(old)
+                forgotten.append(old)
+        return forgotten
 
     @staticmethod
     def _forget_media(job: Job) -> None:
@@ -184,9 +198,10 @@ class JobManager:
     def cleanup(self) -> None:
         """Supprime tous les fichiers de travail (à la fermeture de l'application)."""
         with self._lock:
-            for job in self._jobs.values():
-                job.cancel_event.set()
-                self._forget_media(job)
+            jobs = list(self._jobs.values())
+        for job in jobs:
+            job.cancel_event.set()
+            self._forget_media(job)
 
     def restore(self, job_id: str) -> Optional[Job]:
         """Rouvre une transcription de l'historique : le texte, les sous-titres
@@ -220,6 +235,10 @@ class JobManager:
             return None
         job.status, job.stage, job.progress = "termine", "Terminé", 1.0
         job.created_at = float(data.get("created_at") or job.created_at)
+        try:
+            job.updated_at = float(data.get("updated_at") or job.created_at)
+        except (TypeError, ValueError):
+            job.updated_at = job.created_at
         job.started_at = data.get("started_at")
         job.finished_at = data.get("finished_at")
         with self._lock:
@@ -228,7 +247,9 @@ class JobManager:
                 shutil.rmtree(job.work_dir, ignore_errors=True)
                 return existing
             self._jobs[job.id] = job
-            self._forget_oldest()
+            forgotten = self._forget_oldest()
+        for old in forgotten:
+            self._forget_media(old)
         return job
 
 
@@ -261,19 +282,19 @@ class JobManager:
         info = probe(path)
         if info is None:
             raise AudioError("Ce fichier n'est pas une vidéo : choisissez la nouvelle version de la vidéo.")
-        if info.duration <= 0:
-            try:
-                info.duration = len(decode_audio(str(path))) / SAMPLE_RATE
-            except AudioError:
-                pass
+        # Le son, lu une seule fois : sa durée (si le fichier ne la donne pas) et la forme d'onde.
+        try:
+            sound = decode_audio(str(path))
+        except AudioError:
+            sound = None  # vidéo sans son
+        if info.duration <= 0 and sound is not None:
+            info.duration = len(sound) / SAMPLE_RATE
         old = job.video.duration if job.video is not None else job.transcript.duration
         if not force and old > 0 and abs(info.duration - old) > DURATION_TOLERANCE:
             raise VideoDurationMismatch(old, info.duration)
 
-        try:
-            waveform = peaks(decode_audio(str(path)))
-        except AudioError:
-            waveform = []  # vidéo sans son
+        waveform = peaks(sound) if sound is not None else []
+        del sound
         # L'ancienne vidéo, si c'était une copie envoyée par la page : supprimée.
         if job.source_path is None and job.input_path != path:
             job.input_path.unlink(missing_ok=True)
@@ -290,11 +311,18 @@ class JobManager:
         job.proposals = None  # images proposées pour la miniature : à reprendre dans la nouvelle vidéo
         if job.render is not None:  # vidéo sous-titrée faite avec l'ancienne version : plus valable
             job.render.cancel_event.set()
-            job.render.output_path.unlink(missing_ok=True)
+            try:
+                if job.work_dir in job.render.output_path.parents:  # pas une vidéo rangée près de l'original
+                    job.render.output_path.unlink(missing_ok=True)
+            except OSError:  # encore ouverte par FFmpeg (Windows) : supprimée avec le dossier de travail
+                pass
             job.render = None
         with self._lock:
             self._waveforms_tried.discard(job.id)
-        history.save(job)
+        try:
+            history.save(job)
+        except OSError:  # disque plein, dossier en lecture seule… : le projet reste ouvert
+            traceback.print_exc()
 
     def transcribe(self, job: Job, options: JobOptions) -> None:
         """Transcrit maintenant une vidéo ouverte sans transcription, dans le
@@ -381,13 +409,18 @@ class JobManager:
 
     def cancel(self, job: Job) -> None:
         """Arrête une transcription ; une transcription qui attend son tour est
-        annulée tout de suite."""
+        annulée tout de suite (une vidéo ouverte sans transcription redevient
+        alors le projet qu'elle était, voir `_back_to_project`)."""
         job.cancel_event.set()
         if job.status == "en_attente":
-            job.status = "annule"
-            job.stage = "Annulé"
+            if not job.transcribed and job.transcript is not None:
+                self._back_to_project(job, job.transcript)
+            else:
+                job.status = "annule"
+                job.stage = "Annulé"
 
     def discard(self, job: Job) -> None:
+        """Oublie le projet et supprime ses fichiers (lent : hors de la boucle du serveur)."""
         with self._lock:
             self._jobs.pop(job.id, None)
         shutil.rmtree(job.work_dir, ignore_errors=True)
@@ -395,7 +428,10 @@ class JobManager:
     def start(self, job: Job) -> None:
         """Met la transcription dans la file : elles sont faites une par une,
         dans l'ordre où elles ont été demandées."""
-        self._waiting.put(job)
+        with self._lock:
+            job.run_token += 1
+            token = job.run_token
+        self._waiting.put((job, token))
         with self._lock:
             if self._worker is None or not self._worker.is_alive():
                 self._worker = threading.Thread(target=self._work, daemon=True)
@@ -403,16 +439,22 @@ class JobManager:
 
     def _work(self) -> None:
         while True:
-            job = self._waiting.get()
+            job, token = self._waiting.get()
             try:
-                self._run(job)
+                self._run(job, token)
             except Exception:  # ne doit pas arriver : la file continue quand même
                 traceback.print_exc()
 
-    def _run(self, job: Job) -> None:
+    def _run(self, job: Job, token: Optional[int] = None) -> None:
+        """`token` : numéro de la demande ; une demande remplacée par une plus
+        récente (annulée puis redemandée) est ignorée, pour ne pas transcrire deux fois."""
+        if token is not None and token != job.run_token:
+            return
         # Vidéo ouverte sans transcription : en cas d'échec, le projet reste tel qu'il était.
         placeholder = None if job.transcribed else job.transcript
         with self._run_lock:
+            if token is not None and token != job.run_token:
+                return
             if job.cancel_event.is_set():
                 if placeholder is not None:
                     self._back_to_project(job, placeholder)
@@ -536,10 +578,28 @@ class JobManager:
         else:
             update = job.step("Reconnaissance de la parole", weights[2], weights[3], show_eta=True,
                               name="Transcription")
-        words, language = self.whisper.transcribe(
-            whisper_model, audio, options.language, update, job.cancel_event, options.hotwords,
-            translate=options.translate,
-        )
+        try:
+            words, language = self.whisper.transcribe(
+                whisper_model, audio, options.language, update, job.cancel_event, options.hotwords,
+                translate=options.translate,
+            )
+        except Exception as exc:
+            # La carte graphique NVIDIA a lâché (mémoire pleine…) : nouvel essai, une
+            # seule fois, avec le processeur (plus lent, mais la transcription aboutit).
+            if getattr(self.whisper, "device", "") != "cuda" or not gpu_failure(exc):
+                raise
+            traceback.print_exc()
+            job.step("La carte graphique a échoué : nouvel essai avec le processeur", weights[1], weights[2],
+                     name="Modèle")
+            whisper_model = self.whisper.load(model.id, models.model_dir(model.id), cpu=True)
+            self.whisper.device_note = ("La carte graphique NVIDIA a échoué pendant la transcription : "
+                                        "transcription par le processeur.")
+            update = job.step("Reconnaissance de la parole avec le processeur", weights[2], weights[3],
+                              show_eta=True, name="Traduction" if options.translate else "Transcription")
+            words, language = self.whisper.transcribe(
+                whisper_model, audio, options.language, update, job.cancel_event, options.hotwords,
+                translate=options.translate,
+            )
 
         transcript = Transcript(
             source_name=job.source_name,

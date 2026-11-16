@@ -42,8 +42,10 @@ from .subtitles import SubtitleStyle, build_ass
 # la qualité. 16 est visuellement identique à l'original.
 QUALITY_CRF = 16
 ENCODER_PRESET = "medium"
+# H.265 par le processeur : « medium » est très lent ; « fast » reste d'excellente
+# qualité à ce niveau (CRF 16) et va plusieurs fois plus vite.
+X265_PRESET = "fast"
 ASS_FILE = "sous-titres.ass"
-PREVIEW_ASS_FILE = "apercu.ass"  # fichier à part : un aperçu ne gêne pas un export en cours
 FONTS_SUBDIR = "polices"
 EMOJIS_SUBDIR = "emojis"
 MAX_INLINE_GRAPH = 6000  # au-delà (caractères), le graphe est écrit dans un fichier
@@ -429,7 +431,7 @@ def video_args(info: VideoInfo, hardware: Optional[str] = None, cap: int = 0) ->
     if hardware in HARDWARE_ENCODERS and not ten_bits:
         return HARDWARE_ENCODERS[hardware].args(info, codec == "hevc", cap)
     if codec == "hevc":  # H.265, en 10 bits si l'original l'est (HDR…)
-        return ["-c:v", "libx265", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET, *_cap_args(cap),
+        return ["-c:v", "libx265", "-crf", str(QUALITY_CRF), "-preset", X265_PRESET, *_cap_args(cap),
                 "-pix_fmt", "yuv420p10le" if ten_bits else "yuv420p", "-tag:v", "hvc1",
                 "-x265-params", "log-level=error"]
     return ["-c:v", "libx264", "-crf", str(QUALITY_CRF), "-preset", ENCODER_PRESET, *_cap_args(cap),
@@ -693,6 +695,16 @@ def _graph_args(work_dir: Path, graph: list[str]) -> list[str]:
     return ["-/filter_complex", name]
 
 
+def _remove_graph_files(work_dir: Path, command: list[str]) -> None:
+    """Supprime les fichiers de graphe de filtres (voir _graph_args) une fois FFmpeg terminé."""
+    for option, value in zip(command, command[1:]):
+        if option == "-/filter_complex":
+            try:
+                (work_dir / value).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def _creation_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pas de fenêtre noire en plus sous Windows
 
@@ -710,10 +722,18 @@ def render_frame(input_path: Path, work_dir: Path, cues: list[Cue], style: Subti
     emojis) dessinés par FFmpeg ; `crop` : le recadrage de la vidéo créée à
     ce moment ; `zoom` : l'agrandissement de l'image ; `progress_at` : part
     de la barre de progression déjà remplie (None : pas de barre)."""
-    placed = prepare(work_dir, cues, style, Edit(crop).output(info), PREVIEW_ASS_FILE,
-                     progress=max(info.duration, 1.0) if progress_at is not None else 0.0, progress_at=progress_at)
-    return _grab_frame(input_path, work_dir, info, time_s, PREVIEW_ASS_FILE, max_height,
-                       ["-c:v", "mjpeg", "-q:v", "3"], "L'aperçu n'a pas pu être créé : ", placed, crop, zoom, logo)
+    # Un fichier de sous-titres par aperçu : deux demandes en même temps ne se gênent
+    # pas, et un aperçu ne gêne pas une vidéo en cours de création.
+    ass_file = f"apercu-{uuid.uuid4().hex[:8]}.ass"
+    try:
+        placed = prepare(work_dir, cues, style, Edit(crop).output(info), ass_file,
+                         progress=max(info.duration, 1.0) if progress_at is not None else 0.0,
+                         progress_at=progress_at)
+        return _grab_frame(input_path, work_dir, info, time_s, ass_file, max_height,
+                           ["-c:v", "mjpeg", "-q:v", "3"], "L'aperçu n'a pas pu être créé : ", placed, crop, zoom,
+                           logo)
+    finally:
+        (work_dir / ass_file).unlink(missing_ok=True)
 
 
 def capture_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: float,
@@ -729,8 +749,8 @@ def capture_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: flo
         return _grab_frame(input_path, work_dir, info, time_s, None, max_height, codec, failure)
     # Un fichier de sous-titres par image : deux demandes en même temps ne se gênent pas.
     ass_file = f"miniature-{uuid.uuid4().hex[:8]}.ass"
-    placed = prepare(work_dir, cues, style, info, ass_file)
     try:
+        placed = prepare(work_dir, cues, style, info, ass_file)
         return _grab_frame(input_path, work_dir, info, time_s, ass_file, max_height, codec, failure, placed)
     finally:
         (work_dir / ass_file).unlink(missing_ok=True)
@@ -764,8 +784,11 @@ def _grab_frame(input_path: Path, work_dir: Path, info: VideoInfo, time_s: float
         "-frames:v", "1",
         "-f", "image2pipe", *codec, "pipe:1",
     ]
-    result = subprocess.run(command, cwd=work_dir, capture_output=True, timeout=60,
-                            creationflags=_creation_flags())
+    try:
+        result = subprocess.run(command, cwd=work_dir, capture_output=True, timeout=60,
+                                creationflags=_creation_flags())
+    finally:
+        _remove_graph_files(work_dir, command)
     if result.returncode != 0 or not result.stdout:
         raise VideoError(failure + (result.stderr.decode("utf-8", "replace").strip()[-300:] or "erreur inconnue"))
     return result.stdout
@@ -890,26 +913,32 @@ def burn(input_path: Path, output_path: Path, work_dir: Path, cues: list[Cue], s
         *sound,
         "-fps_mode", "passthrough",  # garde exactement les mêmes images
         "-map_metadata", "0",
-        "-movflags", "+faststart",
+        # Lecture possible avant la fin du téléchargement (MP4, MOV en H.264/H.265) ;
+        # inutile pour le ProRes, un format de montage, qui prendrait juste plus de temps.
+        *(["-movflags", "+faststart"] if output_codec(out) != "prores" and extension in (".mp4", ".mov", ".m4v")
+          else []),
         "-progress", "pipe:1", "-nostats",
         str(output_path),
     ]
     log_path = work_dir / "ffmpeg.log"
-    with open(log_path, "wb") as log:
-        process = subprocess.Popen(command, cwd=work_dir, stdout=subprocess.PIPE, stderr=log,
-                                   creationflags=_creation_flags())
-        watcher = threading.Thread(target=_stop_when_cancelled, args=(process, cancel_event), daemon=True)
-        watcher.start()
-        assert process.stdout is not None
-        for raw in process.stdout:
-            line = raw.decode("utf-8", "replace").strip()
-            if line.startswith("out_time_us=") and on_progress and out.duration > 0:
-                try:
-                    done = int(line.split("=", 1)[1]) / 1e6 / out.duration
-                except ValueError:
-                    continue
-                on_progress(max(0.0, min(done, 1.0)))
-        code = process.wait()
+    try:
+        with open(log_path, "wb") as log:
+            process = subprocess.Popen(command, cwd=work_dir, stdout=subprocess.PIPE, stderr=log,
+                                       creationflags=_creation_flags())
+            watcher = threading.Thread(target=_stop_when_cancelled, args=(process, cancel_event), daemon=True)
+            watcher.start()
+            assert process.stdout is not None
+            for raw in process.stdout:
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith("out_time_us=") and on_progress and out.duration > 0:
+                    try:
+                        done = int(line.split("=", 1)[1]) / 1e6 / out.duration
+                    except ValueError:
+                        continue
+                    on_progress(max(0.0, min(done, 1.0)))
+            code = process.wait()
+    finally:
+        _remove_graph_files(work_dir, command)
 
     if cancel_event is not None and cancel_event.is_set():
         output_path.unlink(missing_ok=True)

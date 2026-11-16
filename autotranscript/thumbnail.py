@@ -28,7 +28,6 @@ from __future__ import annotations
 import copy
 import json
 import math
-import os
 import re
 import threading
 import time
@@ -36,7 +35,7 @@ import uuid
 from pathlib import Path
 from typing import Iterable, Optional
 
-from .desktop import data_dir
+from .desktop import data_dir, write_atomic
 from .fonts import DEFAULT_FONT, all_fonts
 from .transcript import Word, ends_sentence
 from .video import safe_stem
@@ -347,16 +346,14 @@ def load_styles() -> list[dict]:
     for item in (data.get("styles") if isinstance(data, dict) else None) or []:
         try:
             styles.append(clean_style(item))
-        except ValueError:
+        except (ValueError, TypeError, OverflowError):
             continue
     return styles[:MAX_STYLES]
 
 
 def _write_styles(styles: list[dict]) -> None:
     path = styles_path()
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps({"styles": styles}, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temporary, path)
+    write_atomic(path, json.dumps({"styles": styles}, ensure_ascii=False, indent=1))
 
 
 def save_style(data) -> tuple[dict, list[dict]]:

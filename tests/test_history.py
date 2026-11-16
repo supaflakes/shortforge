@@ -185,3 +185,60 @@ def test_translation_is_remembered():
     old = history.load(job.id)["transcript"]
     del old["translated_from"]  # transcription enregistrée par une version précédente
     assert history.transcript_from_dict(old).translated_from == ""
+
+
+def test_reopened_old_project_is_not_deleted_by_its_own_save(isolated_data_dir, monkeypatch):
+    """Rouvrir le plus ancien projet (liste pleine) puis le modifier : il passe
+    en tête de la liste au lieu d'être supprimé juste après son enregistrement."""
+    monkeypatch.setattr(history, "MAX_ENTRIES", 2)
+    old, middle = make_job("Ancien.mp4"), make_job("Milieu.mp4")
+    old.created_at, middle.created_at = 1000.0, 2000.0
+    history.save(old)
+    history.save(middle)
+    new = make_job("Nouveau.mp4")
+    new.created_at = 3000.0
+    history.save(new)  # « Ancien » est le plus ancien : il disparaît
+    assert [e["name"] for e in history.list_entries()] == ["Nouveau.mp4", "Milieu.mp4"]
+    reopened = server.jobs.restore(middle.id)
+    try:
+        newest = make_job("Encore plus récent.mp4")
+        history.save(newest)
+        reopened.names = {0: "Léa"}
+        history.save(reopened)  # modifié après : en tête, et toujours là
+        assert history.load(middle.id)["names"] == {"0": "Léa"}
+        assert [e["name"] for e in history.list_entries()] == ["Milieu.mp4", "Encore plus récent.mp4"]
+        assert history.list_entries()[0]["updated_at"] >= history.list_entries()[1]["updated_at"]
+    finally:
+        server.jobs.discard(reopened)
+
+
+def test_index_is_rewritten_only_when_the_list_changes(monkeypatch):
+    job = make_job()
+    history.save(job)
+    writes = []
+    monkeypatch.setattr(history, "_write_index", lambda entries: writes.append(entries))
+    history.save(job)  # rien de changé dans la liste (déjà en tête)
+    assert writes == []
+    job.names = {0: "Léa"}
+    history.save(job)  # le texte change, pas la liste
+    assert writes == []
+    job.source_name = "Autre nom.mp4"
+    history.save(job)
+    assert len(writes) == 1 and writes[0][0]["name"] == "Autre nom.mp4"
+
+
+def test_delete_refuses_strange_names(isolated_data_dir):
+    outside = isolated_data_dir.parent / "precieux.json"
+    outside.write_text("{}", encoding="utf-8")
+    history.delete("..\\precieux")
+    history.delete("../precieux")
+    history.delete("")
+    assert outside.exists()
+
+
+def test_leftover_temporary_files_are_removed(isolated_data_dir):
+    job = make_job()
+    history.save(job)
+    (isolated_data_dir / "index.json.tmp").write_text("[", encoding="utf-8")
+    history.remove_leftovers()
+    assert not list(isolated_data_dir.glob("*.tmp")) and history.load(job.id) is not None

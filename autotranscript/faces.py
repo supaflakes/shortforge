@@ -37,6 +37,10 @@ JUMP = 0.35  # écart (part de la largeur de la vidéo) au-delà duquel le cadre
 JUMP_SECONDS = 0.04
 SAME_FACE = 0.12  # un visage à moins de … (part de la largeur) du précédent est la même personne
 SMALLER_FACE = 0.4  # … tant qu'il n'est pas beaucoup plus petit que le plus grand visage de l'image
+# Images clés au plus toutes les … secondes : seules elles sont décodées (bien
+# plus rapide, et une mesure par image clé suffit pour suivre un visage).
+KEYFRAME_GAP = 1.0
+KEYFRAME_WINDOW = 30.0  # secondes de vidéo regardées pour mesurer l'écart entre les images clés
 
 _lock = threading.Lock()  # une seule analyse à la fois
 
@@ -93,17 +97,86 @@ def main_face(faces, previous: Optional[float] = None) -> Optional[float]:
     return center(biggest)
 
 
+class Track(list):
+    """Liste de mesures (ou de points du trajet) ; `complete` est faux si le
+    calcul s'est arrêté avant la fin (temps dépassé, demande d'arrêt) : le
+    résultat ne doit alors pas être gardé pour la prochaine fois."""
+
+    complete = True
+
+
+def _video_stream(container):
+    """La vraie piste vidéo (pas la pochette ou l'image d'aperçu jointe au fichier)."""
+    for stream in container.streams.video:
+        if not (stream.disposition & av.stream.Disposition.attached_pic):
+            return stream
+    return None
+
+
+def _seek(container, stream, start: float) -> None:
+    if start > 0.5 and stream.time_base:
+        container.seek(int(max(start - 0.5, 0) / stream.time_base), stream=stream)
+    else:
+        container.seek(0, stream=stream)
+
+
+def _dense_keyframes(container, stream, start: float, end: float) -> bool:
+    """Les images clés sont-elles assez rapprochées (KEYFRAME_GAP) au début du
+    passage ? Seule la lecture des paquets est faite, sans décodage : très rapide."""
+    if not stream.time_base:
+        return False
+    limit = min(end, start + KEYFRAME_WINDOW)
+    keyframes: list[float] = []
+    last = start
+    try:
+        _seek(container, stream, start)
+        for packet in container.demux(stream):
+            if packet.pts is None:
+                continue
+            moment = float(packet.pts * stream.time_base)
+            last = max(last, moment)
+            if packet.is_keyframe:
+                keyframes.append(moment)
+            if moment > limit:
+                break
+    except Exception:
+        return False
+    keyframes = sorted(k for k in keyframes if k >= start - 1.0)
+    if len(keyframes) < 2:
+        return False
+    marks = [max(keyframes[0], start), *keyframes[1:], min(last, limit)]
+    return max(b - a for a, b in zip(marks, marks[1:])) <= KEYFRAME_GAP and keyframes[0] <= start + KEYFRAME_GAP
+
+
+def _picture(frame) -> np.ndarray:
+    """L'image donnée au modèle, à l'endroit (vidéo de téléphone tournée de 90° :
+    l'image est redressée, comme le fait FFmpeg pour la vidéo créée)."""
+    turns = round(int(getattr(frame, "rotation", 0) or 0) / 90) % 4
+    if turns % 2:  # tournée d'un quart de tour : largeur et hauteur échangées avant de la redresser
+        image = frame.to_ndarray(width=MODEL_SIZE[1], height=MODEL_SIZE[0], format="rgb24")
+    else:
+        image = frame.to_ndarray(width=MODEL_SIZE[0], height=MODEL_SIZE[1], format="rgb24")
+    if turns:
+        image = np.ascontiguousarray(np.rot90(image, turns))  # rotation dans le sens inverse des aiguilles
+    return image
+
+
 def sample_faces(path: Path, start: float, end: float, step: float = SAMPLE_STEP, budget: float = BUDGET,
-                 cancelled: Optional[Callable[[], bool]] = None) -> list[tuple[float, Optional[float]]]:
+                 cancelled: Optional[Callable[[], bool]] = None) -> Track:
     """Place du visage principal entre `start` et `end` : [(moment, centre de
-    0 à 1 ou None)], une mesure tous les `step` secondes."""
+    0 à 1 ou None)], une mesure tous les `step` secondes (ou à chaque image clé,
+    quand elles sont assez rapprochées). `complete` faux si le temps de calcul
+    (`budget`) a été dépassé ou si `cancelled` a demandé l'arrêt."""
     deadline = time.monotonic() + budget
-    samples: list[tuple[float, Optional[float]]] = []
+    samples = Track()
     with _lock, av.open(str(path)) as container:
-        stream = container.streams.video[0]
+        stream = _video_stream(container)
+        if stream is None:
+            return samples
         stream.thread_type = "AUTO"
-        if start > 0.5 and stream.time_base:
-            container.seek(int(max(start - 0.5, 0) / stream.time_base), stream=stream)
+        if _dense_keyframes(container, stream, start, end):
+            stream.codec_context.skip_frame = "NONKEY"  # seules les images clés sont décodées
+        _seek(container, stream, start)
         wanted = start
         previous: Optional[float] = None
         for frame in container.decode(stream):
@@ -112,10 +185,12 @@ def sample_faces(path: Path, start: float, end: float, step: float = SAMPLE_STEP
             moment = float(frame.pts * stream.time_base)
             if moment < wanted - 0.02:
                 continue
-            if moment > end or time.monotonic() > deadline or (cancelled and cancelled()):
+            if moment > end:
                 break
-            image = frame.to_ndarray(width=MODEL_SIZE[0], height=MODEL_SIZE[1], format="rgb24")
-            found = main_face(detect(image), previous)
+            if time.monotonic() > deadline or (cancelled and cancelled()):
+                samples.complete = False
+                break
+            found = main_face(detect(_picture(frame)), previous)
             samples.append((round(moment, 3), found))
             previous = found if found is not None else previous
             wanted = moment + step
@@ -164,8 +239,11 @@ def to_positions(path, frame_share: float) -> list[tuple[float, float]]:
 
 
 def follow(path: Path, start: float, end: float, frame_share: float,
-           cancelled: Optional[Callable[[], bool]] = None) -> list[tuple[float, float]]:
+           cancelled: Optional[Callable[[], bool]] = None) -> Track:
     """Cadrage qui suit le visage entre `start` et `end` : [(moment, cadrage
-    de 0 à 1)] ; liste vide si aucun visage n'est trouvé."""
+    de 0 à 1)] ; liste vide si aucun visage n'est trouvé. `complete` faux si
+    le calcul a été interrompu (voir sample_faces)."""
     samples = sample_faces(path, start, min(end, start + MAX_SECONDS), cancelled=cancelled)
-    return to_positions(camera_path(samples, frame_share), frame_share)
+    track = Track(to_positions(camera_path(samples, frame_share), frame_share))
+    track.complete = samples.complete
+    return track
