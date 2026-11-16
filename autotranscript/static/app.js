@@ -276,7 +276,9 @@ async function api(path, options = {}) {
     } catch {
       /* réponse sans détail */
     }
-    throw new Error(message ? tr(message) : tr("Erreur {status}", { status: response.status }));
+    const error = new Error(message ? tr(message) : tr("Erreur {status}", { status: response.status }));
+    error.status = response.status; // l'application a répondu (sinon : pas de status)
+    throw error;
   }
   return response;
 }
@@ -525,7 +527,7 @@ function modelItem(model) {
     );
   } else if (model.status === "en_cours") {
     actions.append(
-      el("span", { class: "mono faint model-percent" }, `${Math.floor(model.progress * 100)} %`),
+      el("span", { class: "mono faint model-percent" }, tr("{percent} %", { percent: Math.floor(model.progress * 100) })),
       el("button", { class: "icon-btn", type: "button", title: tr("Annuler le téléchargement"),
         "aria-label": tr("Annuler le téléchargement"), onclick: () => cancelDownload(model) }, icon("close")),
     );
@@ -552,7 +554,7 @@ function fillModelList(list, models) {
   const items = models.map((model) => {
     const item = existing.get(model.id);
     if (item && item.dataset.state === model.status && model.status === "en_cours") {
-      item.querySelector(".model-percent").textContent = `${Math.floor(model.progress * 100)} %`;
+      item.querySelector(".model-percent").textContent = tr("{percent} %", { percent: Math.floor(model.progress * 100) });
       item.querySelector(".meter > div").style.width = `${model.progress * 100}%`;
       return item;
     }
@@ -930,7 +932,7 @@ async function openVideoProject(file) {
     data = await (await api(`/api/projects?${params}`, { method: "POST", body: file.path ? null : file })).json();
   } catch (error) {
     setFiles([]);
-    showSetupNotice(tr(error.message));
+    showSetupNotice(error.message);
     return;
   }
   state.openModule = "thumbnail";
@@ -1053,7 +1055,7 @@ function showSetupNotice(message) {
 function setProgress(fraction, stage, eta = "") {
   const percent = Math.floor(Math.max(0, Math.min(fraction, 1)) * 100);
   $("progress-bar").style.width = `${percent}%`;
-  $("progress-percent").textContent = `${percent} %`;
+  $("progress-percent").textContent = tr("{percent} %", { percent });
   $("progress-stage").textContent = stage;
   $("progress-eta").textContent = eta;
   const elapsed = state.jobStartedAt ? Math.floor((Date.now() - state.jobStartedAt) / 1000) : 0;
@@ -1187,7 +1189,18 @@ async function pollJob(jobId) {
   try {
     job = await (await api(`/api/jobs/${jobId}`)).json();
   } catch (error) {
-    if (jobId === state.jobId) state.jobTimer = setTimeout(() => pollJob(jobId), 1500);
+    if (jobId !== state.jobId) return;
+    if (!error.status) { // l'application n'a pas répondu : on réessaie un peu plus tard
+      state.jobTimer = setTimeout(() => pollJob(jobId), 1500);
+      return;
+    }
+    // L'application a répondu par une erreur (projet introuvable…) : inutile de réessayer.
+    if (state.jobRunning) {
+      state.jobRunning = false;
+      showOnly("setup-card");
+    }
+    showError(error.message);
+    refreshHistory();
     return;
   }
   if (jobId !== state.jobId) return;
@@ -1277,15 +1290,16 @@ function addToQueue(files) {
 
 async function sendQueued(item) {
   try {
-    if (!item.cancelled) await postQueuedJob(item.file);
+    if (!item.cancelled) await postQueuedJob(item.file, item);
   } catch (error) {
-    showError(tr("« {name} » n'a pas pu être ajouté à la file d'attente : {message}", { name: item.name, message: error.message }));
+    if (!item.cancelled) showError(tr("« {name} » n'a pas pu être ajouté à la file d'attente : {message}", { name: item.name, message: error.message }));
   }
   state.queueSending = state.queueSending.filter((other) => other !== item);
   await refreshQueue();
 }
 
-function postQueuedJob(file) {
+// `item` : le fichier en attente d'envoi ; son bouton « Annuler » arrête l'envoi (item.xhr).
+function postQueuedJob(file, item = null) {
   const params = jobParams(file, true);
   if (file.path) return api(`/api/jobs?${params}`, { method: "POST" });
   return new Promise((resolve, reject) => { // envoi du fichier à l'application
@@ -1304,6 +1318,8 @@ function postQueuedJob(file) {
       else reject(new Error(data.error ? tr(data.error) : tr("L'envoi du fichier a échoué.")));
     };
     xhr.onerror = () => reject(new Error(tr("Impossible de joindre l'application. Est-elle toujours ouverte ?")));
+    xhr.onabort = () => reject(new Error(tr("L'envoi du fichier a échoué.")));
+    if (item) item.xhr = xhr;
     xhr.send(file);
     refreshQueue(); // le fichier apparaît dans la file pendant son envoi
   });
@@ -1349,7 +1365,7 @@ function queueStatus(job) {
       : job.position === 1 ? tr("Prochaine transcription") : tr("En attente");
   }
   if (job.status === "en_cours") {
-    const parts = [tr(job.stage), `${Math.floor(job.progress * 100)} %`];
+    const parts = [tr(job.stage), tr("{percent} %", { percent: Math.floor(job.progress * 100) })];
     if (job.eta_seconds) parts.push(tr("reste {eta}", { eta: formatEta(job.eta_seconds) }));
     return parts.join(" · ");
   }
@@ -1416,6 +1432,7 @@ function sendingItem(item) {
     "aria-label": tr("Annuler la transcription de « {name} »", { name: item.name }) }, icon("close"));
   remove.addEventListener("click", () => {
     item.cancelled = true;
+    if (item.xhr) item.xhr.abort(); // envoi en cours : arrêté
     state.queueSending = state.queueSending.filter((other) => other !== item);
     renderQueue();
   });
@@ -1574,7 +1591,7 @@ async function transcribeProject() {
   try {
     await api(`/api/jobs/${jobId}/transcribe?${params}`, { method: "POST" });
   } catch (error) {
-    showError(tr(error.message));
+    showError(error.message);
     return;
   }
   prepareNotifications();

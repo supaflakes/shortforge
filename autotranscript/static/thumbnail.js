@@ -62,6 +62,8 @@ const thumb = {
   drawQueued: false,
   cardsTimer: null,
   view: 0, // state.view quand le projet a été ouvert
+  liveCanvas: null, // image du lecteur pendant la lecture (réutilisée à chaque image)
+  liveFiltered: null, // la même, retouchée par le navigateur
 };
 
 const thumbCanvas = () => $("thumb-canvas");
@@ -290,16 +292,19 @@ function roundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+const neutralFilters = (f) => f.brightness === 1 && f.contrast === 1 && f.saturation === 1;
+
 // Retouches (luminosité, contraste, couleurs), point par point : les mêmes
-// partout, quel que soit le navigateur de l'ordinateur.
+// partout, quel que soit le navigateur de l'ordinateur. Sans retouche, l'image
+// est renvoyée telle quelle (elle n'est jamais modifiée ensuite).
 function applyFilters(source, filters) {
+  if (neutralFilters(filters)) return source;
   const canvas = document.createElement("canvas");
   canvas.width = source.width;
   canvas.height = source.height;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(source, 0, 0);
   const { brightness: b, contrast: c, saturation: s } = filters;
-  if (b === 1 && c === 1 && s === 1) return canvas;
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const data = image.data;
   const curve = new Float32Array(256);
@@ -335,7 +340,28 @@ function cached(base, key, make) {
 
 const filterKey = (f) => `${f.brightness}|${f.contrast}|${f.saturation}`;
 
+// Pendant la lecture, l'image change environ 60 fois par seconde : les
+// retouches sont faites par le navigateur (rapide, presque identique), dans
+// une seule image réutilisée. À l'arrêt, elles sont faites point par point.
+function quickFilters(source, filters) {
+  if (neutralFilters(filters) || !("filter" in CanvasRenderingContext2D.prototype)) return source;
+  if (!thumb.liveFiltered) thumb.liveFiltered = document.createElement("canvas");
+  const canvas = thumb.liveFiltered;
+  if (canvas.width !== source.width || canvas.height !== source.height) {
+    canvas.width = source.width;
+    canvas.height = source.height;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.filter = `brightness(${filters.brightness}) contrast(${filters.contrast}) saturate(${filters.saturation})`;
+  ctx.drawImage(source, 0, 0);
+  ctx.filter = "none";
+  return canvas;
+}
+
 function filteredSource(base, filters) {
+  if (base.live && !videoEl().paused) {
+    return cached(base, `quick|${filterKey(filters)}`, () => quickFilters(base.canvas, filters));
+  }
   return cached(base, filterKey(filters), () => applyFilters(base.canvas, filters));
 }
 
@@ -693,7 +719,7 @@ function miniOf(base) {
 }
 
 function frameKey(design) {
-  return `${design.time.toFixed(3)}|${design.subtitles ? `s${studio.styleVersion}|${studio.cues.length}` : ""}`;
+  return `${design.time.toFixed(3)}|${design.subtitles ? `s${studio.styleVersion}|c${studio.cuesVersion}` : ""}`;
 }
 
 // Image du lecteur, au moment affiché : pendant qu'on parcourt la frise ou pendant la lecture.
@@ -701,8 +727,21 @@ function captureLive() {
   const v = videoEl();
   if (studio.broken || v.seeking || v.readyState < 2 || !v.videoWidth) return false;
   const ratio = Math.min(1, LIVE_MAX / Math.max(v.videoWidth, v.videoHeight));
-  thumb.base = makeBase(v, Math.round(v.videoWidth * ratio), Math.round(v.videoHeight * ratio),
-    { time: v.currentTime, exact: false, key: "" });
+  const width = Math.round(v.videoWidth * ratio);
+  const height = Math.round(v.videoHeight * ratio);
+  const extra = { time: v.currentTime, exact: false, key: "" };
+  if (v.paused) {
+    thumb.base = makeBase(v, width, height, extra);
+  } else { // pendant la lecture : une seule image, réutilisée à chaque fois
+    if (!thumb.liveCanvas) thumb.liveCanvas = document.createElement("canvas");
+    const canvas = thumb.liveCanvas;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    canvas.getContext("2d").drawImage(v, 0, 0, width, height);
+    thumb.base = { canvas, width, height, cache: new Map(), mini: null, live: true, ...extra };
+  }
   scheduleThumbDraw();
   return true;
 }
@@ -1435,17 +1474,27 @@ async function saveThumbnailImage() {
   }
 }
 
-// Appelé par startRender (studio.js) : la miniature, au format de la vidéo, est
-// envoyée à l'application juste avant la création de la vidéo. Renvoie sa
-// durée à l'écran (en secondes, 0 pour une seule image), ou null sans miniature.
-async function prepareIntro() {
+// Appelé par startRender (studio.js) : la miniature, au format de la vidéo
+// créée (format vertical compris), est envoyée à l'application juste avant la
+// création de la vidéo. Renvoie sa durée à l'écran (en secondes, 0 pour une
+// seule image), null sans miniature, ou undefined si un autre projet a été
+// ouvert entre-temps (rien n'est envoyé).
+async function prepareIntro(jobId, view) {
   const design = thumb.design;
   if (!design || !design.intro || !studio.video || !thumb.ready) return null;
+  // Taille de la vidéo créée (nombres pairs, comme vertical_crop de video.py) :
+  // la mise en page (large ou haute) est celle de la vidéo finale.
+  const frame = outputFrame(); // (studio.js)
+  const width = Math.max(2, Math.floor(frame.width / 2) * 2);
+  const height = Math.max(2, Math.floor(frame.height / 2) * 2);
   const base = design.own_image ? await ownPicture() : await exactBase();
-  const blob = await thumbnailBlob(design, base, studio.video.width, studio.video.height, "image/png");
-  await api(`/api/jobs/${thumb.jobId}/thumbnail/image?kind=intro&format=png`, {
+  if (!stillShowing(view) || thumb.jobId !== jobId) return undefined;
+  const blob = await thumbnailBlob(design, base, width, height, "image/png");
+  if (!stillShowing(view) || thumb.jobId !== jobId) return undefined;
+  await api(`/api/jobs/${jobId}/thumbnail/image?kind=intro&format=png`, {
     method: "PUT", headers: { "Content-Type": "image/png" }, body: blob,
   });
+  if (!stillShowing(view)) return undefined;
   return design.intro_seconds;
 }
 

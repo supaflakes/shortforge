@@ -29,6 +29,8 @@ const montage = {
   track: [], // cadrage qui suit le visage : [[moment, cadrage de 0 à 1]]
   trackState: "", // "", "loading", "ok", "none" (aucun visage), "error"
   trackRequest: 0,
+  trackTrim: "", // extrait sur lequel le visage a été suivi (trimKey) : recalculé seulement s'il change
+  logoSrc: "", // adresse de l'image du logo posée sur l'aperçu (changée seulement si besoin)
   zoomSpans: null, // zooms réunis (début, fin), recalculés quand les sous-titres changent
   zoomShown: 1,
 };
@@ -172,8 +174,11 @@ function renderFollowOption() {
     || tr("Le cadre se déplace tout seul pour garder la personne au centre.");
 }
 
+const trimKey = () => (montage.trim ? montage.trim.join("|") : "");
+
 async function loadTrack() {
   const request = ++montage.trackRequest;
+  montage.trackTrim = trimKey();
   montage.track = [];
   montage.trackState = "";
   if (!montage.follow || !studio.crop.enabled || !canCrop() || !state.jobId) {
@@ -256,7 +261,11 @@ function renderLogo() {
   const left = montage.logo.corner[1] === "l" ? frame.x + margin : frame.x + frame.width - width - margin;
   const top = montage.logo.corner[0] === "t" ? margin : frame.height - height - margin;
   for (const [name, value] of [["x", left], ["y", top], ["width", width], ["height", height]]) image.setAttribute(name, value);
-  image.setAttribute("href", `/api/montage/logo?v=${montage.assets.logo.version}`);
+  const src = `/api/montage/logo?v=${montage.assets.logo.version}`;
+  if (src !== montage.logoSrc) { // (pas à chaque image : l'image serait rechargée)
+    montage.logoSrc = src;
+    image.setAttribute("href", src);
+  }
   image.setAttribute("opacity", montage.logo.opacity);
   image.removeAttribute("visibility");
 }
@@ -267,12 +276,20 @@ function measureLogo() {
     renderLogo();
     return;
   }
+  const src = `/api/montage/logo?v=${montage.assets.logo.version}`;
+  const current = () => montage.assets.logo && `/api/montage/logo?v=${montage.assets.logo.version}` === src;
   const probe = new Image();
   probe.onload = () => {
+    if (!current()) return; // un autre logo a été choisi entre-temps
     montage.logoRatio = probe.naturalWidth ? probe.naturalHeight / probe.naturalWidth : 0;
     renderLogo();
   };
-  probe.src = `/api/montage/logo?v=${montage.assets.logo.version}`;
+  probe.onerror = () => {
+    if (!current()) return;
+    montage.logoRatio = 0; // image illisible : pas de logo sur l'aperçu
+    renderLogo();
+  };
+  probe.src = src;
 }
 
 // --- Musique de fond : jouée avec l'aperçu -------------------------------------
@@ -430,7 +447,8 @@ function projectCutsChanged() {
   $("cue-list").scrollTop = scroll;
   renderTrimChip();
   loadCuts();
-  if (montage.follow) loadTrack(); // l'extrait a pu changer : le visage est suivi sur lui
+  // L'extrait a changé : le visage est suivi sur lui (une coupe à la main ne change rien au suivi).
+  if (montage.follow && trimKey() !== montage.trackTrim) loadTrack();
 }
 
 // --- Meilleurs passages ----------------------------------------------------------

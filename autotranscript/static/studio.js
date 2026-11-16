@@ -19,6 +19,7 @@ const studio = {
   defaultStyle: null,
   style: null, // mêmes champs que SubtitleStyle (subtitles.py)
   styleVersion: 0, // change à chaque réglage : l'aperçu est redessiné
+  cuesVersion: 0, // change à chaque modification des sous-titres : l'image exacte de la miniature est refaite
   cues: [], // [{ start, end, text, speaker, words: [{ id, start, end, text, color }] }]
   edited: false, // le texte a été corrigé à la main
   undo: [], // états précédents des sous-titres : [{ cues, edited, transcript }]
@@ -587,7 +588,7 @@ function formatClock(seconds) {
 
 function formatCueTime(seconds) {
   const m = Math.floor(seconds / 60);
-  const s = (seconds % 60).toFixed(1).padStart(4, "0").replace(".", LANG === "fr" ? "," : "."); // virgule en français
+  const s = (seconds % 60).toFixed(1).padStart(4, "0").replace(".", DECIMAL); // virgule en français
   return `${m}:${s}`;
 }
 
@@ -595,11 +596,14 @@ function updateTimeUi() {
   const duration = studio.player ? studio.player.duration : 0;
   const t = currentTime();
   const percent = duration > 0 ? Math.min(100, (t / duration) * 100) : 0;
-  $("time").textContent = `${formatClock(t)} / ${formatClock(duration)}`;
+  // Pendant la lecture (environ 60 fois par seconde) : on ne réécrit que ce qui change.
+  const clock = `${formatClock(t)} / ${formatClock(duration)}`;
+  if ($("time").textContent !== clock) $("time").textContent = clock;
   if (document.activeElement !== $("seek") && duration > 0) $("seek").value = Math.round((t / duration) * 1000);
   $("playhead").style.left = `${percent}%`;
   $("wave-played").style.clipPath = `inset(0 ${(100 - percent).toFixed(2)}% 0 0)`; // partie déjà lue
-  $("play-icon").setAttribute("d", videoEl().paused ? "M8 5v14l11-7z" : "M6 5h4v14H6zM14 5h4v14h-4z");
+  const playPath = videoEl().paused ? "M8 5v14l11-7z" : "M6 5h4v14H6zM14 5h4v14h-4z";
+  if ($("play-icon").getAttribute("d") !== playPath) $("play-icon").setAttribute("d", playPath);
   syncTranscript(t); // le texte cliquable suit la lecture (fichiers audio : transcript.js)
   thumbTimeChanged(t); // l'image de la miniature suit le moment choisi (thumbnail.js)
 }
@@ -817,6 +821,7 @@ async function showExact() {
     const url = URL.createObjectURL(blob);
     const img = $("exact-img");
     img.onload = () => URL.revokeObjectURL(url);
+    img.onerror = () => URL.revokeObjectURL(url); // image illisible : l'adresse est libérée aussi
     img.src = url;
     img.hidden = false;
     $("exact-label").hidden = false;
@@ -1322,6 +1327,7 @@ async function makeCues() {
       studio.cuesDirty = true; // plus de corrections : l'application le note
     }
     studio.cues = data.cues;
+    studio.cuesVersion += 1;
     studio.edited = false;
     studio.colorsIndex = -1;
     studio.emojiIndex = -1;
@@ -1335,6 +1341,8 @@ async function makeCues() {
 }
 
 function markEdited() {
+  studio.cuesVersion += 1;
+  montage.zoomSpans = null; // horaires ou zooms ont pu changer : recalculés (montage.js)
   studio.edited = true;
   studio.cuesDirty = true;
   studio.listWord = null; // le texte affiché dans la liste a pu changer
@@ -1483,8 +1491,7 @@ function snapshot() {
 
 // Renvoie l'état enregistré : on peut y attacher ensuite de quoi annuler
 // dans la transcription (attachTranscriptOps).
-function pushUndo() {
-  const entry = snapshot();
+function pushUndo(entry = snapshot()) {
   studio.undo.push(entry);
   if (studio.undo.length > UNDO_LIMIT) studio.undo.shift();
   studio.redo = [];
@@ -1494,6 +1501,7 @@ function pushUndo() {
 
 function restoreSnapshot(saved) {
   studio.cues = saved.cues;
+  studio.cuesVersion += 1;
   studio.edited = saved.edited;
   studio.cuesDirty = true;
   studio.listWord = null;
@@ -1684,7 +1692,7 @@ function mergeCue(index) {
 }
 
 function formatSeconds(seconds) {
-  return `${seconds.toFixed(1).replace(".", LANG === "fr" ? "," : ".")} s`; // virgule en français
+  return `${seconds.toFixed(1).replace(".", DECIMAL)} s`; // virgule en français
 }
 
 // Couleur de la personne qui parle (la même que dans l'export), ou null.
@@ -2029,15 +2037,18 @@ function onCueListChange(event) {
     applyCueText(index, event.target.value); // reporté dans le texte exporté
     return;
   }
-  // Horaires modifiés
-  pushUndo();
+  // Horaires modifiés : l'état d'avant est gardé seulement s'ils sont acceptés
+  const before = snapshot();
   const start = Number(item.querySelector(".cue-start").value);
   const end = Number(item.querySelector(".cue-end").value);
-  if (!setCueTimes(index, start, end)) showError(tr("Horaires impossibles : le sous-titre doit durer au moins 0,1 seconde, sans chevaucher ses voisins."));
+  const accepted = setCueTimes(index, start, end);
+  if (!accepted) showError(tr("Horaires impossibles : le sous-titre doit durer au moins 0,1 seconde, sans chevaucher ses voisins."));
   item.querySelector(".cue-start").value = cue.start.toFixed(2);
   item.querySelector(".cue-end").value = cue.end.toFixed(2);
   item.querySelector(".cue-time").textContent = formatCueTime(cue.start);
   item.querySelector(".cue-dur").textContent = formatSeconds(cue.end - cue.start);
+  if (!accepted) return;
+  pushUndo(before);
   markEdited();
 }
 
@@ -2159,6 +2170,8 @@ async function startRender(options = {}) {
   const intro = options.intro ?? thumbnailIntroWanted(); // miniature au tout début de la vidéo (thumbnail.js)
   const cues = options.cues ?? studio.cues;
   if (!cues.length && !intro) return;
+  const jobId = state.jobId; // le projet peut changer pendant la préparation : on s'arrête alors
+  const view = state.view;
   videoEl().pause();
   prepareNotifications();
   setRenderBusy(true);
@@ -2169,23 +2182,27 @@ async function startRender(options = {}) {
     const body = { cues, style: studio.style, hardware, ...montageBody() }; // (montage.js)
     if (intro) {
       try {
-        const seconds = await prepareIntro(); // la miniature, au format de la vidéo, envoyée à l'application
+        const seconds = await prepareIntro(jobId, view); // la miniature, au format de la vidéo, envoyée à l'application
+        if (seconds === undefined || !stillShowing(view)) return; // un autre projet a été ouvert
         if (seconds !== null) body.intro = seconds;
       } catch (error) {
+        if (!stillShowing(view)) return;
         throw new Error(tr("La miniature du début de la vidéo n'a pas pu être préparée : {message}", { message: error.message }));
       }
     }
-    await api(`/api/jobs/${state.jobId}/render`, {
+    await api(`/api/jobs/${jobId}/render`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    if (!stillShowing(view)) return; // la création continue : on la retrouve en rouvrant le projet
     studio.rendering = true;
     $("render-progress").hidden = false;
     $("render-cancel").disabled = false;
     setRenderProgress(0, hardware ? tr("Création de la vidéo (carte graphique)…") : tr("Création de la vidéo…"));
     pollRender();
   } catch (error) {
+    if (!stillShowing(view)) return;
     setRenderBusy(false);
     showRenderNotice(error.message, "error");
   }
@@ -2477,6 +2494,7 @@ async function initStudio() {
   });
   for (const type of ["pause", "seeked", "timeupdate", "loadeddata"]) {
     v.addEventListener(type, () => {
+      if (type === "timeupdate" && !v.paused) return; // pendant la lecture, loop() redessine déjà
       drawOverlay();
       updateTimeUi();
     });
@@ -2723,6 +2741,7 @@ function setupStudio(job) {
     renderSpeakerColorControls();
     if (Array.isArray(job.result.cues)) { // sous-titres corrigés à la main, gardés avec la transcription
       studio.cues = job.result.cues;
+      studio.cuesVersion += 1;
       studio.edited = true;
       renderCueList();
       drawOverlay(true);
@@ -2756,6 +2775,7 @@ function resetStudio() {
   studio.video = null;
   studio.player = null;
   studio.cues = [];
+  studio.cuesVersion += 1;
   studio.edited = false;
   studio.cuesDirty = false;
   studio.saveFor = null;
